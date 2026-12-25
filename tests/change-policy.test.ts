@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import { contactChannel, validTelNumber, validWhatsappDigits, whatsappLink } from "../lib/contact";
+import { cancellationPolicyText, cancellationWindow, CHANGE_POLICY } from "../lib/policy-copy";
+import { assertCustomerCancellationAllowed, canCustomerCancel } from "../lib/status-policy";
+import { faqItems, brand } from "../lib/brand";
+
+/** BR-03: one cancellation/change policy, the same in every view and in the server decision. */
+
+describe("cancellation window copy", () => {
+  it("covers 0, 1, a typical value, whole days and the 720-hour maximum", () => {
+    expect(cancellationWindow(0)).toBe("hasta la hora de inicio de tu cita");
+    expect(cancellationWindow(1)).toBe("hasta 1 hora antes de tu cita");
+    expect(cancellationWindow(4)).toBe("hasta 4 horas antes de tu cita");
+    expect(cancellationWindow(24)).toBe("hasta 24 horas antes de tu cita");
+    expect(cancellationWindow(48)).toBe("hasta 2 días antes de tu cita");
+    expect(cancellationWindow(720)).toBe("hasta 30 días antes de tu cita");
+    expect(cancellationPolicyText(1)).toBe("Puedes cancelar en línea hasta 1 hora antes de tu cita.");
+  });
+
+  it("is the sentence the homepage promise and the FAQ use", () => {
+    expect(CHANGE_POLICY).toBe("Cancela en línea. Para cambiar tu horario, comunícate con el estudio.");
+    expect(brand.trust.some((item) => item.text === CHANGE_POLICY)).toBe(true);
+    const answer = faqItems(4).find((item) => /cancelar o cambiar/i.test(item.q))!.a;
+    expect(answer).toContain(CHANGE_POLICY);
+    expect(answer).toContain("hasta 4 horas antes de tu cita");
+    expect(faqItems(null).find((item) => /cancelar o cambiar/i.test(item.q))!.a).not.toMatch(/\d+ horas/);
+  });
+});
+
+describe("server cancellation eligibility at the cutoff", () => {
+  const start = new Date("2026-12-20T18:00:00.000Z");
+  const cutoffHours = 4;
+  const T = new Date(start.getTime() - cutoffHours * 3_600_000);
+
+  it("is inclusive at the cutoff: earlier and exactly at T are eligible, 1 ms later is not", () => {
+    expect(canCustomerCancel("CONFIRMED", start, cutoffHours, new Date(T.getTime() - 1))).toBe(true);
+    expect(canCustomerCancel("CONFIRMED", start, cutoffHours, T)).toBe(true);
+    expect(canCustomerCancel("CONFIRMED", start, cutoffHours, new Date(T.getTime() + 1))).toBe(false);
+    expect(() => assertCustomerCancellationAllowed("CONFIRMED", start, cutoffHours, new Date(T.getTime() + 1))).toThrow(
+      "La cancelación en línea era hasta 4 horas antes de tu cita.",
+    );
+  });
+
+  it("with a cutoff of 0 a client can cancel up to the start time", () => {
+    expect(canCustomerCancel("PENDING", start, 0, start)).toBe(true);
+    expect(canCustomerCancel("PENDING", start, 0, new Date(start.getTime() + 1))).toBe(false);
+  });
+
+  it("only pending and confirmed visits have a customer cancel path", () => {
+    const early = new Date(start.getTime() - 10 * 86_400_000);
+    const statuses = ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_SERVICE", "COMPLETED", "CANCELLED", "NO_SHOW"] as const;
+    expect(statuses.filter((status) => canCustomerCancel(status, start, cutoffHours, early))).toEqual(["PENDING", "CONFIRMED"]);
+  });
+});
+
+describe("contact channel for a change request", () => {
+  const message = "Hola, quiero cambiar el horario de mi cita BR-20261220-ABC.";
+
+  it("prefers WhatsApp, then a phone call, then plain guidance", () => {
+    expect(contactChannel({ whatsapp: "+52 33 1234 5678", phone: "33 1111 2222", message }).kind).toBe("whatsapp");
+    expect(contactChannel({ whatsapp: null, phone: "33 1111 2222", message })).toEqual({ kind: "phone", href: "tel:3311112222", label: "Llamar al estudio" });
+    expect(contactChannel({ whatsapp: "", phone: "", message })).toEqual({ kind: "none" });
+  });
+
+  it("never builds a dead link from an invalid number", () => {
+    expect(validWhatsappDigits("12345")).toBeNull();
+    expect(whatsappLink("12345")).toBeNull();
+    expect(validTelNumber("abc")).toBeNull();
+    expect(contactChannel({ whatsapp: "12345", phone: "+52 (33) 1111-2222", message })).toEqual({ kind: "phone", href: "tel:+523311112222", label: "Llamar al estudio" });
+    expect(contactChannel({ whatsapp: "12", phone: "99", message })).toEqual({ kind: "none" });
+  });
+
+  it("may carry the booking reference but nothing else", () => {
+    const channel = contactChannel({ whatsapp: "+523312345678", phone: null, message });
+    expect(channel.kind).toBe("whatsapp");
+    if (channel.kind === "whatsapp") {
+      expect(decodeURIComponent(channel.href)).toContain("BR-20261220-ABC");
+      expect(channel.href).not.toMatch(/#|token|m%3A|a%3A/i);
+    }
+  });
+});
