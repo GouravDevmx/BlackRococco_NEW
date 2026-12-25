@@ -1,0 +1,51 @@
+# Dependencies
+node_modules/
+
+# Next.js generated output
+.next/
+out/
+next-env.d.ts
+
+# Test and tooling output
+coverage/
+*.tsbuildinfo
+.cache/
+.turbo/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Hosting metadata
+.vercel/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Local databases and temporary files
+prisma/dev.db
+prisma/dev.db-journal
+tmp/
+temp/
+*.tmp
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local release archives and reports
+*.zip
+*.tar
+*.tar.gz
+*.sha256
+VERIFICATION_REPORT.md
+SOURCE_MANIFEST.sha256
+test-results.json
+.upgrade-check/

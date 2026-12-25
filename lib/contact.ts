@@ -1,0 +1,41 @@
+/** Contact links. Safe for client components (no server imports). */
+
+/** Builds a wa.me link with a friendly prefilled message, or null for a missing/invalid number. */
+export function whatsappLink(raw: string | null | undefined, message = "Hola, me gustaría reservar una cita en Black Rococó.") {
+  const digits = validWhatsappDigits(raw);
+  if (!digits) return null;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
+
+/** WhatsApp needs a full international number: 10 to 15 digits. */
+export function validWhatsappDigits(raw: string | null | undefined) {
+  const digits = raw?.replace(/\D/g, "") ?? "";
+  return digits.length >= 10 && digits.length <= 15 ? digits : null;
+}
+
+/** A dialable number for a tel: link, or null. */
+export function validTelNumber(raw: string | null | undefined) {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/[^\d+]/g, "");
+  const digits = cleaned.replace(/\D/g, "");
+  if (digits.length < 7 || digits.length > 15) return null;
+  return cleaned.startsWith("+") ? `+${digits}` : digits;
+}
+
+export type ContactChannel =
+  | { kind: "whatsapp"; href: string; label: string }
+  | { kind: "phone"; href: string; label: string }
+  | { kind: "none" };
+
+/**
+ * Best way to reach the studio: WhatsApp when configured, then a phone call,
+ * otherwise none (callers show plain guidance instead of a dead link).
+ * `message` may name a booking reference; never pass access credentials.
+ */
+export function contactChannel(input: { whatsapp?: string | null; phone?: string | null; message: string }): ContactChannel {
+  const wa = whatsappLink(input.whatsapp, input.message);
+  if (wa) return { kind: "whatsapp", href: wa, label: "Escribir por WhatsApp" };
+  const tel = validTelNumber(input.phone);
+  if (tel) return { kind: "phone", href: `tel:${tel}`, label: "Llamar al estudio" };
+  return { kind: "none" };
+}

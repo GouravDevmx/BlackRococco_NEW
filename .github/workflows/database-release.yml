@@ -1,0 +1,47 @@
+name: Database Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_seed:
+        description: Load the starter catalogue for a new installation
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-database-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SALON_NAME: ${{ vars.SALON_NAME }}
+      SALON_ADDRESS: ${{ vars.SALON_ADDRESS }}
+      SALON_PHONE: ${{ vars.SALON_PHONE }}
+      SALON_WHATSAPP: ${{ vars.SALON_WHATSAPP }}
+      SALON_TIMEZONE: ${{ vars.SALON_TIMEZONE }}
+      SALON_CURRENCY: ${{ vars.SALON_CURRENCY }}
+      SALON_LOCALE: ${{ vars.SALON_LOCALE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+      - run: npm run db:deploy
+      - if: ${{ inputs.run_seed }}
+        run: npm run db:seed

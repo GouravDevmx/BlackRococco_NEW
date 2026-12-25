@@ -1,0 +1,66 @@
+name: Database backup
+
+# Daily encrypted copy of the app's data, kept for 30 days as a download on this page.
+# Off until two repository secrets exist (Settings > Secrets and variables > Actions):
+#   BACKUP_DATABASE_URL  the same Supabase Session pooler string the app uses
+#   BACKUP_PASSPHRASE    a long passphrase; without it a backup cannot be opened, so keep it safe
+# Restoring is described in DEPLOY.md ("Backups").
+
+on:
+  schedule:
+    - cron: "17 9 * * *" # every day, 03:17 in Mexico City
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Check that backups are set up
+        id: config
+        run: |
+          if [ -z "$BACKUP_DATABASE_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::notice::Backups are off. Add BACKUP_DATABASE_URL and BACKUP_PASSPHRASE under Settings > Secrets and variables > Actions."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          elif [ "${#BACKUP_PASSPHRASE}" -lt 16 ]; then
+            echo "::error::BACKUP_PASSPHRASE must be at least 16 characters."
+            exit 1
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Copy and encrypt the data
+        if: steps.config.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +%Y-%m-%d)"
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+          # pg_dump 17 reads PostgreSQL 15 to 17 (Supabase). Only the app's own schema.
+          docker run --rm -e PGURL="$BACKUP_DATABASE_URL" postgres:17-alpine \
+            sh -c 'pg_dump "$PGURL" --schema=public --no-owner --no-privileges --format=custom' > data.dump
+          test -s data.dump
+          umask 077
+          printf '%s' "$BACKUP_PASSPHRASE" > passphrase.txt
+          gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase-file passphrase.txt \
+            --output "blackrococo-$stamp.dump.gpg" data.dump
+          rm -f passphrase.txt data.dump
+          ls -l "blackrococo-$stamp.dump.gpg"
+
+      - name: Keep the encrypted copy for 30 days
+        if: steps.config.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: blackrococo-database-${{ env.STAMP }}
+          path: blackrococo-*.dump.gpg
+          retention-days: 30
+          if-no-files-found: error

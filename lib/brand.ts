@@ -1,0 +1,160 @@
+/**
+ * Customer-facing brand copy for Black Rococó.
+ *
+ * Everything a visitor reads on the homepage lives here so the wording can be
+ * refined without touching layout code. Keep claims factual: before launch,
+ * confirm every trust point and pillar describes what the studio really does.
+ * Do not add ratings, client counts or years of experience unless they can be
+ * shown (for example, a linked Google Business profile).
+ */
+
+import { cancellationPolicyText, CHANGE_POLICY } from "./policy-copy";
+
+export type Review = { name: string; text: string; service?: string; source?: string };
+
+export const brand = {
+  name: "Black Rococó",
+  tagline: "Manicura rusa en Guadalajara",
+
+  hero: {
+    eyebrow: "Nail atelier · Guadalajara",
+    titleStart: "Uñas impecables que",
+    titleAccent: "duran semanas.",
+    lede:
+      "Manicura rusa en seco, cutícula perfecta y un esmaltado ultrafino que no se levanta. Atención con cita, una clienta a la vez, en un estudio privado.",
+    primaryCta: "Reservar mi cita",
+    secondaryCta: "Ver precios",
+    badge: "Agenda en línea · reserva en 2 minutos",
+  },
+
+  // Short, verifiable practices. Confirm each one before launch.
+  trust: [
+    { icon: "shield", title: "Instrumental esterilizado", text: "Kit sellado y limas nuevas en cada cita." },
+    { icon: "tag", title: "Precios claros", text: "Ves el total antes de confirmar. Sin sorpresas." },
+    { icon: "calendar", title: "Cambios sin estrés", text: CHANGE_POLICY },
+    { icon: "chat", title: "Te respondemos por WhatsApp", text: "Recordatorio y dudas en el mismo chat." },
+  ],
+
+  services: {
+    eyebrow: "Menú de servicios",
+    title: "Elige tu servicio",
+    lede: "Precio y duración a la vista. Cada servicio incluye diagnóstico, preparación de cutícula y acabado.",
+    cta: "Ver todos y reservar",
+    fallbackDescription: "Preparación meticulosa y un acabado pensado para durar.",
+  },
+
+  why: {
+    eyebrow: "Por qué Black Rococó",
+    titleStart: "El detalle es",
+    titleAccent: "nuestro estándar.",
+    pillars: [
+      {
+        title: "Higiene de clínica",
+        text: "Instrumental esterilizado y limas de un solo uso en cada cita. Tu tranquilidad es la base de todo lo demás.",
+      },
+      {
+        title: "Técnica rusa en seco",
+        text: "Preparación con fresa de precisión que limpia la cutícula a fondo y permite un esmaltado más fino y duradero.",
+      },
+      {
+        title: "Materiales profesionales",
+        text: "Bases, geles y esmaltes elegidos por su acabado y su respeto a la uña natural.",
+      },
+      {
+        title: "Diseño a tu medida",
+        text: "Empezamos con una breve consulta: forma, largo y color pensados para tus manos y la ocasión.",
+      },
+    ],
+  },
+
+  portfolio: {
+    eyebrow: "Portafolio",
+    title: "Trabajo real, hecho en el estudio",
+    lede: "Sin fotos de catálogo: cada imagen es de una clienta de Black Rococó.",
+    cta: "Ver galería completa",
+  },
+
+  steps: {
+    eyebrow: "Así de fácil",
+    title: "Tu cita en tres pasos",
+    items: [
+      { title: "Elige servicio y horario", text: "Ves los horarios libres en tiempo real y el precio total." },
+      { title: "Revisa el total y reserva", text: "Nombre y WhatsApp. Ves el total exacto, y el anticipo si tu servicio lo pide, antes de reservar." },
+      { title: "Llega y relájate", text: "Tu cita se confirma al reservar, o al recibir el anticipo si aplica. Te enviamos un recordatorio." },
+    ],
+  },
+
+  ritual: {
+    eyebrow: "La experiencia",
+    titleStart: "Más que un servicio.",
+    titleAccent: "Un ritual.",
+    lede: "Una hora pensada para pausar. Llegas, te escuchamos y te vas con unas manos que se notan.",
+    steps: [
+      { title: "Bienvenida", text: "Te recibimos a tiempo, sin esperas y con tu bebida preferida." },
+      { title: "Consulta", text: "Definimos juntas forma, largo, tono y diseño." },
+      { title: "Precisión", text: "Preparación en seco y aplicación capa por capa." },
+      { title: "Cuidado final", text: "Hidratación, revisión del acabado y recomendaciones." },
+    ],
+  },
+
+  reviews: {
+    eyebrow: "Clientas",
+    title: "Lo que dicen de nosotras",
+    // Paste real reviews only (for example, copied from Google with permission).
+    // The section stays hidden while this list is empty.
+    items: [] as Review[],
+    googleCta: "Leer reseñas en Google",
+  },
+
+  faq: {
+    eyebrow: "Antes de tu cita",
+    title: "Preguntas frecuentes",
+  },
+
+  finalCta: {
+    eyebrow: "Agenda limitada",
+    titleStart: "Tu próxima manicura",
+    titleAccent: "te está esperando.",
+    lede: "Trabajamos con pocas citas al día para dedicarte el tiempo que mereces. Elige tu horario en línea en menos de dos minutos.",
+    primary: "Reservar en línea",
+    whatsapp: "Escríbenos por WhatsApp",
+  },
+} as const;
+
+/** Questions people ask before booking. Built from live settings so policies stay accurate. */
+/** `cancellationCutoffHours` is null when settings could not be read: the answer then omits the number. */
+export function faqItems(cancellationCutoffHours: number | null) {
+  return [
+    {
+      q: "¿Qué es la manicura rusa?",
+      a: "Es una técnica en seco: la cutícula se limpia con fresas de precisión en lugar de remojar la mano. El esmalte queda más cerca de la piel, se ve más limpio y crece de forma más pareja.",
+    },
+    {
+      q: "¿Cuánto dura el resultado?",
+      a: "Depende de tu uña y tu rutina; en tu primera cita te decimos qué esperar y cómo cuidarla para que dure.",
+    },
+    {
+      q: "¿Puedo cancelar o cambiar mi cita?",
+      a: `${CHANGE_POLICY} ${cancellationCutoffHours === null ? "El plazo para cancelar en línea aparece en tu reserva." : cancellationPolicyText(cancellationCutoffHours)} Cancela desde “Mi cita” o “Mi cuenta”; para el cambio, ten a la mano tu referencia.`,
+    },
+    {
+      q: "¿Tengo que dejar anticipo?",
+      a: "Algunos servicios lo piden. Ves el monto y el plazo para pagarlo antes de reservar, y se descuenta del total. Tu cita queda confirmada cuando lo recibimos.",
+    },
+    {
+      q: "¿Necesito crear una cuenta?",
+      a: "No. Puedes reservar como invitada. Con tu cuenta ves tu historial, tus fotos, tus cupones y tu próxima cita en un solo lugar.",
+    },
+  ];
+}
+
+/** Instagram handle without "@", set with SALON_INSTAGRAM. Server-side only. */
+export function salonInstagram() {
+  return process.env.SALON_INSTAGRAM?.trim().replace(/^@/, "") || "";
+}
+
+/** Public Google reviews link, set with SALON_GOOGLE_REVIEWS_URL. Server-side only. */
+export function googleReviewsUrl() {
+  const value = process.env.SALON_GOOGLE_REVIEWS_URL?.trim() || "";
+  return /^https:\/\//.test(value) ? value : "";
+}
