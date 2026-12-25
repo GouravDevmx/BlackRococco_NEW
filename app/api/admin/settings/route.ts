@@ -1,0 +1,129 @@
+import { z } from "zod";
+import { isSupportedCurrency } from "@/lib/format-money";
+import { requirePermission, requireStaff } from "@/lib/auth";
+import { writeAudit } from "@/lib/audit";
+import { AppError } from "@/lib/errors";
+import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
+import { getSalonSettings } from "@/lib/settings";
+import { lockSalonConfiguration, withSerializableRetry } from "@/lib/transaction";
+
+const schema = z.object({
+  name: z.string().trim().min(2).max(120),
+  address: z.string().trim().max(300),
+  phone: z.union([z.string().trim().max(30), z.literal(""), z.null()]).optional(),
+  whatsapp: z.union([z.string().trim().max(30), z.literal(""), z.null()]).optional(),
+  timezone: z.string().trim().min(3).max(100),
+  currency: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z]{3}$/, "Usa un código ISO de tres letras, por ejemplo MXN.")
+    .transform((value) => value.toUpperCase())
+    .refine(isSupportedCurrency, "Solo se admiten monedas con centavos (dos decimales), por ejemplo MXN o USD."),
+  locale: z.string().trim().min(2).max(20),
+  slotMinutes: z.number().int().min(5).max(120),
+  bookingHorizonDays: z.number().int().min(1).max(365),
+  minLeadMinutes: z.number().int().min(0).max(10_080),
+  cancellationCutoffHours: z.number().int().min(0).max(720),
+  paymentHoldMinutes: z.number().int().min(5).max(10_080),
+  waitlistOfferMinutes: z.number().int().min(5).max(1440),
+  customerLoginCodeMinutes: z.number().int().min(5).max(60),
+  loyaltyEarnEveryCents: z.number().int().min(1).max(1_000_000),
+  loyaltyRedemptionCents: z.number().int().min(1).max(100_000),
+  loyaltyMinimumRedeemPoints: z.number().int().min(1).max(1_000_000),
+  allowNegativeInventory: z.boolean(),
+  manualPaymentInstructions: z.union([z.string().trim().max(1000), z.literal(""), z.null()]).optional(),
+});
+
+function assertTimezone(timezone: string) {
+  try {
+    new Intl.DateTimeFormat("es-MX", { timeZone: timezone }).format(new Date());
+  } catch {
+    throw new AppError("La zona horaria no es válida.", 400, "INVALID_TIMEZONE");
+  }
+}
+
+function assertLocale(locale: string) {
+  try {
+    const supported = Intl.DateTimeFormat.supportedLocalesOf([locale]);
+    if (!supported.length) throw new Error("unsupported locale");
+    new Intl.DateTimeFormat(locale).format(new Date());
+  } catch {
+    throw new AppError("La configuración regional no es válida.", 400, "INVALID_LOCALE");
+  }
+}
+
+export async function GET(request: Request) {
+  return apiHandler(request, async () => {
+    if (!await requireStaff()) {
+      throw new AppError("Inicia sesión para continuar.", 401, "UNAUTHORIZED");
+    }
+    return jsonResponse({ settings: await getSalonSettings() });
+  });
+}
+
+export async function PATCH(request: Request) {
+  return apiHandler(request, async () => {
+    assertSameOrigin(request);
+    const user = await requirePermission("settings:write");
+    const parsed = schema.safeParse(await readJson(request));
+    if (!parsed.success) {
+      throw new AppError("Revisa la configuración del salón.", 400, "INVALID_SETTINGS_INPUT", {
+        fields: parsed.error.flatten().fieldErrors,
+      });
+    }
+    assertTimezone(parsed.data.timezone);
+    assertLocale(parsed.data.locale);
+
+    const settings = await withSerializableRetry(async (tx) => {
+      await lockSalonConfiguration(tx);
+      const current = await getSalonSettings(tx);
+      if (current.timezone !== parsed.data.timezone || current.currency !== parsed.data.currency) {
+        const appointmentCount = await tx.appointment.count();
+        if (appointmentCount > 0) {
+          if (current.timezone !== parsed.data.timezone) {
+            throw new AppError(
+              "No se puede cambiar la zona horaria después de crear citas. Esto alteraría sus horas históricas.",
+              409,
+              "TIMEZONE_LOCKED_BY_APPOINTMENTS",
+            );
+          }
+          throw new AppError(
+            "No se puede cambiar la moneda después de crear citas. Esto alteraría sus importes históricos.",
+            409,
+            "CURRENCY_LOCKED_BY_APPOINTMENTS",
+          );
+        }
+      }
+
+      const updated = await tx.salonSettings.upsert({
+        where: { id: "primary" },
+        create: {
+          id: "primary",
+          ...parsed.data,
+          phone: parsed.data.phone || null,
+          whatsapp: parsed.data.whatsapp || null,
+          manualPaymentInstructions: parsed.data.manualPaymentInstructions || null,
+        },
+        update: {
+          ...parsed.data,
+          phone: parsed.data.phone || null,
+          whatsapp: parsed.data.whatsapp || null,
+          manualPaymentInstructions: parsed.data.manualPaymentInstructions || null,
+        },
+      });
+      await writeAudit(tx, {
+        staffUserId: user.id,
+        action: "settings.update",
+        entityType: "SalonSettings",
+        entityId: "primary",
+        details: {
+          timezone: updated.timezone,
+          currency: updated.currency,
+          slotMinutes: updated.slotMinutes,
+        },
+      });
+      return updated;
+    });
+    return jsonResponse({ settings });
+  });
+}
