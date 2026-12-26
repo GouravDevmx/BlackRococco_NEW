@@ -1,3 +1,4 @@
+import { instagramHandle } from "./contact";
 import { isSupportedCurrency } from "./format-money";
 
 function integerFromEnv(
@@ -67,5 +68,6 @@ export function salonEnvironmentDefaults() {
     paymentHoldMinutes: integerFromEnv("PAYMENT_HOLD_MINUTES", 30, 5, 10_080),
     customerLoginCodeMinutes: integerFromEnv("CUSTOMER_LOGIN_CODE_MINUTES", 10, 5, 60),
     manualPaymentInstructions: process.env.MANUAL_PAYMENT_INSTRUCTIONS?.trim() || null,
+    instagram: instagramHandle(process.env.SALON_INSTAGRAM),
   };
 }

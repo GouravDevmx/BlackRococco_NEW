@@ -16,6 +16,12 @@ type CatalogSubcategory = { id: string; name: string; services: CatalogService[]
 export type CatalogCategory = { id: string; name: string; subcategories: CatalogSubcategory[] };
 export type CatalogTechnician = { id: string; name: string; serviceIds: string[] };
 
+/** The studio's work for the public "Galería", in the order chosen in the admin. */
+export async function publicGallery(): Promise<CatalogPhoto[]> {
+  const photos = await db.galleryPhoto.findMany({ orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] });
+  return photos.map((photo) => ({ url: photoUrl(photo.path), width: photo.width, height: photo.height }));
+}
+
 /**
  * What clients can book: active categories, subcategories and services that at
  * least one active specialist with working hours offers. Empty branches are left out,

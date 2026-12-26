@@ -90,6 +90,7 @@ model SalonSettings {
   paymentHoldMinutes         Int      @default(30)
   customerLoginCodeMinutes   Int      @default(10)
   manualPaymentInstructions  String?
+  instagram                  String?
   createdAt                  DateTime @default(now())
   updatedAt                  DateTime @default(now()) @updatedAt
 }
@@ -157,6 +158,18 @@ model Service {
 }
 
 /// Up to six photos per service, stored in the Supabase Storage bucket.
+/// Photos of the studio's work, shown in the public "Galería". Files live in Supabase Storage.
+model GalleryPhoto {
+  id        String   @id @default(cuid())
+  path      String   @unique
+  width     Int
+  height    Int
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([sortOrder])
+}
+
 model ServicePhoto {
   id        String   @id @default(cuid())
   serviceId String

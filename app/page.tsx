@@ -1,8 +1,8 @@
 import { configuredAppUrl } from "@/lib/app-url";
 import { formatMoney } from "@/lib/format-money";
-import { brand, faqItems, googleReviewsUrl, salonInstagram } from "@/lib/brand";
+import { brand, faqItems, googleReviewsUrl } from "@/lib/brand";
 import { whatsappLink } from "@/lib/contact";
-import { publicCatalog } from "@/lib/public-catalog";
+import { publicCatalog, publicGallery } from "@/lib/public-catalog";
 import { getSalonSettings } from "@/lib/settings";
 import { Icon, type IconName } from "@/components/Icons";
 import { HeroNailArt, ServiceSwatch } from "@/components/NailArt";
@@ -37,23 +37,24 @@ function StructuredData({ data }: { data: object }) {
 }
 
 export default async function HomePage() {
-  const [catalog, settings] = await Promise.all([
+  const [catalog, settings, gallery] = await Promise.all([
     safe(publicCatalog(), { categories: [], technicians: [] }),
     getSalonSettings().catch(() => null),
+    safe(publicGallery(), []),
   ]);
   const services = catalog.categories.flatMap((category) => category.subcategories.flatMap((sub) => sub.services));
-  // Real work only: the photos the studio uploaded for its services.
-  const photos = services.flatMap((service) => service.photos.map((photo) => ({ ...photo, service })));
 
   const locale = settings?.locale || "es-MX";
   const currency = settings?.currency || "MXN";
   const salonName = settings?.name || brand.name;
+  // Real work only: gallery photos first, then the photos of each service.
+  const photos = [...gallery.map((photo) => ({ ...photo, label: salonName })), ...services.flatMap((service) => service.photos.map((photo) => ({ ...photo, label: service.name })))];
   const waLink = whatsappLink(settings?.whatsapp);
-  const instagram = salonInstagram();
+  const instagram = settings?.instagram;
   const reviewsUrl = googleReviewsUrl();
   const faq = faqItems(settings?.cancellationCutoffHours ?? null);
   const [heroImage, whyImage] = photos;
-  const portfolio = photos.slice(2, 8);
+  const portfolio = gallery.slice(0, 6);
   const fromPrice = services.length ? Math.min(...services.map((service) => service.priceCents)) : null;
   const address = settings?.address && !/pendiente/i.test(settings.address) ? settings.address : null;
   const appUrl = configuredAppUrl() ?? "";
@@ -117,7 +118,7 @@ export default async function HomePage() {
             ) : null}
           </div>
           <div className="hx-arch">
-            {heroImage ? <img src={heroImage.url} alt={heroImage.service.name} fetchPriority="high" /> : <HeroNailArt />}
+            {heroImage ? <img src={heroImage.url} alt={heroImage.label} fetchPriority="high" /> : <HeroNailArt />}
             <div className="hx-arch-card">
               <Icon name="sparkle" />
               <div>
@@ -227,7 +228,7 @@ export default async function HomePage() {
             </ul>
           </div>
           <div className="hx-arch dark reveal">
-            {whyImage ? <img src={whyImage.url} alt={whyImage.service.name} loading="lazy" /> : <HeroNailArt className="muted-art" />}
+            {whyImage ? <img src={whyImage.url} alt={whyImage.label} loading="lazy" /> : <HeroNailArt className="muted-art" />}
           </div>
         </div>
       </section>
@@ -244,15 +245,13 @@ export default async function HomePage() {
               <p>{brand.portfolio.lede}</p>
             </header>
             <div className="lux-portfolio">
-              {portfolio.map((item) => (
-                <a key={item.url} className="reveal" href={`/booking?service=${encodeURIComponent(item.service.id)}`}>
-                  <figure style={{ margin: 0, height: "100%" }}>
-                    <img src={item.url} alt={item.service.name} loading="lazy" />
-                    <figcaption><strong>{item.service.name}</strong></figcaption>
-                  </figure>
+              {portfolio.map((item, index) => (
+                <a key={item.url} className="reveal" href="/galeria">
+                  <img src={item.url} alt={`Trabajo de ${salonName} ${index + 1}`} loading="lazy" />
                 </a>
               ))}
             </div>
+            <p className="hx-more"><a className="button secondary" href="/galeria">Ver la galería completa</a></p>
           </div>
         </section>
       ) : null}

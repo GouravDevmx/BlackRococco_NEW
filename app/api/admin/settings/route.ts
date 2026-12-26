@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { instagramHandle, validWhatsappDigits } from "@/lib/contact";
 import { isSupportedCurrency } from "@/lib/format-money";
 import { requirePermission, requireStaff } from "@/lib/auth";
 import { AppError } from "@/lib/errors";
@@ -26,6 +27,7 @@ const schema = z.object({
   paymentHoldMinutes: z.number().int().min(5).max(10_080),
   customerLoginCodeMinutes: z.number().int().min(5).max(60),
   manualPaymentInstructions: z.union([z.string().trim().max(1000), z.literal(""), z.null()]).optional(),
+  instagram: z.union([z.string().trim().max(100), z.literal(""), z.null()]).optional(),
 });
 
 function assertTimezone(timezone: string) {
@@ -67,6 +69,13 @@ export async function PATCH(request: Request) {
     }
     assertTimezone(parsed.data.timezone);
     assertLocale(parsed.data.locale);
+    if (parsed.data.whatsapp && !validWhatsappDigits(parsed.data.whatsapp)) {
+      throw new AppError("Escribe el WhatsApp con código de país, por ejemplo +52 33 1234 5678.", 400, "INVALID_WHATSAPP");
+    }
+    const instagram = parsed.data.instagram ? instagramHandle(parsed.data.instagram) : null;
+    if (parsed.data.instagram && !instagram) {
+      throw new AppError("Escribe tu usuario de Instagram, por ejemplo blackrococo.gdl.", 400, "INVALID_INSTAGRAM");
+    }
 
     const settings = await withSerializableRetry(async (tx) => {
       await lockSalonConfiguration(tx);
@@ -97,12 +106,14 @@ export async function PATCH(request: Request) {
           phone: parsed.data.phone || null,
           whatsapp: parsed.data.whatsapp || null,
           manualPaymentInstructions: parsed.data.manualPaymentInstructions || null,
+          instagram,
         },
         update: {
           ...parsed.data,
           phone: parsed.data.phone || null,
           whatsapp: parsed.data.whatsapp || null,
           manualPaymentInstructions: parsed.data.manualPaymentInstructions || null,
+          instagram,
         },
       });
       return updated;

@@ -14,8 +14,8 @@ from playwright.sync_api import sync_playwright
 BASE = os.environ.get("BASE_URL", "http://localhost:3100").rstrip("/")
 OWNER = {"email": "owner@blackrococo.test", "password": "Rococo-Segura-2026!"}
 VIEWPORTS = [(320, 640), (390, 844), (1366, 900)]
-PUBLIC = ["/", "/booking", "/appointment", "/appointment/manage", "/customer", "/admin/login", "/esta-pagina-no-existe"]
-ADMIN_TABS = ["Agenda", "Servicios", "Equipo", "Clientes", "Configuración", "Personal"]
+PUBLIC = ["/", "/booking", "/galeria", "/appointment", "/appointment/manage", "/customer", "/admin/login", "/esta-pagina-no-existe"]
+ADMIN_TABS = ["Agenda", "Servicios", "Galería", "Equipo", "Clientes", "Configuración", "Personal"]
 # Raw values and English UI words that should never reach a Spanish-speaking client or staff member.
 BAD_TEXT = re.compile(r"\b(undefined|NaN|null|\[object Object\]|Invalid Date|Failed to fetch|Loading\.\.\.|Something went wrong|Submit|Unauthorized|Internal Server Error)\b")
 # Expected answers: signed-out probes of the client and staff session endpoints.

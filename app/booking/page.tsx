@@ -15,8 +15,8 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
 
   return (
     <main>
-      <section className="page-hero compact-hero">
-        <div className="container narrow">
+      <section className="page-hero compact-hero booking-hero">
+        <div className="container">
           <h1>Reserva tu cita</h1>
           <p>Elige tu servicio, el día y la hora. Ves el total exacto antes de confirmar.</p>
           {help.kind !== "none" ? (

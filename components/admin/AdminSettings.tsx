@@ -52,6 +52,7 @@ export default function AdminSettingsPanel() {
           <label>WhatsApp con código de país<input value={settings.whatsapp || ""} onChange={(event) => update("whatsapp", event.target.value || null)} placeholder="+52 33 1234 5678" /></label>
           <label className="span-two">Dirección<input value={settings.address} onChange={(event) => update("address", event.target.value)} /></label>
           <label>Teléfono<input value={settings.phone || ""} onChange={(event) => update("phone", event.target.value || null)} /></label>
+          <label>Instagram<input value={settings.instagram || ""} onChange={(event) => update("instagram", event.target.value || null)} placeholder="blackrococo.gdl" /></label>
         </div>
         <label>Datos para el anticipo<textarea rows={3} maxLength={1000} value={settings.manualPaymentInstructions || ""} onChange={(event) => update("manualPaymentInstructions", event.target.value || null)} placeholder="Banco, CLABE y a nombre de quién" /></label>
         <h3>Reservas</h3>

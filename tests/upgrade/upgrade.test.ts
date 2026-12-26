@@ -6,7 +6,7 @@ import { publicCatalog } from "../../lib/public-catalog";
 import { getSalonSettings } from "../../lib/settings";
 
 /**
- * A database with 1.4.x data, upgraded to 1.5, still works.
+ * A database with 1.4.x data, upgraded through 1.5 to this release, still works.
  * Run by scripts/upgrade-check.sh (UPGRADE_CHECK=true) against a disposable database.
  */
 describe("upgrade from 1.4.x data", () => {
@@ -52,8 +52,13 @@ describe("upgrade from 1.4.x data", () => {
 
   it("new tables are closed to the public Supabase API", async () => {
     const tables = await db.$queryRaw<{ relname: string; relrowsecurity: boolean }[]>`
-      SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('ServiceCategory', 'ServicePhoto') ORDER BY relname`;
-    expect(tables).toEqual([{ relname: "ServiceCategory", relrowsecurity: true }, { relname: "ServicePhoto", relrowsecurity: true }]);
+      SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('GalleryPhoto', 'ServiceCategory', 'ServicePhoto') ORDER BY relname`;
+    expect(tables).toEqual(["GalleryPhoto", "ServiceCategory", "ServicePhoto"].map((relname) => ({ relname, relrowsecurity: true })));
+  });
+
+  it("1.6 adds an empty gallery and an empty Instagram setting", async () => {
+    expect(await db.galleryPhoto.count()).toBe(0);
+    expect((await getSalonSettings()).instagram).toBeNull();
   });
 
   it("a pending message queued before the upgrade is delivered by the new worker", async () => {

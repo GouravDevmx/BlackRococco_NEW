@@ -4,7 +4,7 @@ import { useCallback, useState } from "react";
 import { useLoad } from "@/lib/use-load";
 import { userMessage } from "@/lib/user-message";
 import { adminApi, money } from "./api";
-import { resizePhoto } from "./photo-resize";
+import { uploadPhotos } from "./photo-resize";
 import type { AdminCategory, AdminService, AdminTechnician } from "./types";
 
 const MAX_PHOTOS = 6;
@@ -100,16 +100,7 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
     if (!chosen.length) return;
     setError(""); setNotice("");
     try {
-      for (const [index, file] of chosen.entries()) {
-        setUploading(`Subiendo foto ${index + 1} de ${chosen.length}…`);
-        const { blob, width, height } = await resizePhoto(file);
-        const form = new FormData();
-        form.set("serviceId", serviceId);
-        form.set("width", String(width));
-        form.set("height", String(height));
-        form.set("file", blob, blob.type === "image/webp" ? "foto.webp" : "foto.jpg");
-        await adminApi("/api/admin/services/photos", { method: "POST", body: form });
-      }
+      await uploadPhotos(chosen, "/api/admin/services/photos", { serviceId }, setUploading);
       setNotice(chosen.length === 1 ? "Foto agregada." : `${chosen.length} fotos agregadas.`);
     } catch (reason) {
       setError(userMessage(reason, "No se pudo subir la foto."));

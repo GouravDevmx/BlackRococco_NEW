@@ -113,7 +113,7 @@ def main():
             owner.wait_for_url(re.compile(r"/admin(/login)?$|/admin\?"), timeout=15000)
         _()
 
-        @step("Owner logs in and sees six simple sections")
+        @step("Owner logs in and sees seven simple sections")
         def _():
             if "/admin/login" in owner.url or owner.locator('input[type="password"]').count():
                 owner.goto(f"{BASE}/admin/login")
@@ -121,7 +121,7 @@ def main():
                 owner.get_by_label("Contraseña", exact=True).fill(OWNER["password"])
                 owner.get_by_role("button", name="Entrar").click()
             tabs = owner.locator(".admin-tabs button")
-            expect(tabs).to_have_text(["Agenda", "Servicios", "Equipo", "Clientes", "Configuración", "Personal"], timeout=15000)
+            expect(tabs).to_have_text(["Agenda", "Servicios", "Galería", "Equipo", "Clientes", "Configuración", "Personal"], timeout=15000)
             shot(owner, "01-admin-agenda")
         _()
 
@@ -182,18 +182,71 @@ def main():
             expect(owner.locator(".catalog-category h3")).to_have_text(["Manos", "Pies"], timeout=15000)
         _()
 
-        @step("A new specialist starts with Monday–Saturday hours and every service, so clients can book her at once")
+        @step("A new specialist starts with Monday–Saturday 10:00–19:00 and every service; a lunch break is one tap")
         def _():
             tab("Equipo")
-            owner.get_by_role("button", name=re.compile("Nueva especialista|Agregar especialista|\\+")).first.click()
+            owner.get_by_role("button", name="+ Nueva especialista").click()
             owner.get_by_label("Nombre", exact=True).fill("Lucía")
-            expect(owner.get_by_label("Día del turno 1")).to_have_value("1")
-            expect(owner.get_by_label("Día del turno 6")).to_have_value("6")
+            for day in ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"]:
+                expect(owner.get_by_label(day, exact=True)).to_be_checked()
+            expect(owner.get_by_label("Domingo", exact=True)).not_to_be_checked()
+            expect(owner.get_by_label("Lunes, desde")).to_have_value("10:00")
+            expect(owner.get_by_label("Lunes, hasta")).to_have_value("19:00")
             expect(owner.get_by_label("Gelish con diseño")).to_be_checked()
+            # Saturday ends early with a break: shorter day, then one tap for the break.
+            owner.get_by_label("Sábado, hasta").fill("15:00")
+            owner.locator(".week-day", has_text="Sábado").get_by_role("button", name="+ Descanso").click()
+            expect(owner.get_by_label("Sábado, después del descanso, desde")).to_be_visible()
+            shot(owner, "02b-new-specialist")
             owner.get_by_role("button", name="Guardar especialista").click()
             card = owner.locator(".panel", has=owner.locator("h3", has_text="Lucía"))
             expect(card).to_contain_text("Activa", timeout=15000)
-            expect(card.locator(".schedule-summary span")).to_have_count(6)
+            expect(card.locator(".schedule-summary span")).to_have_text(["Lun–Vie 10:00–19:00", "Sáb 10:00–12:00 y 13:00–15:00"])
+            assert sql("select count(*) from \"WorkSchedule\" w join \"Technician\" t on t.id=w.\"technicianId\" where t.name='Lucía'") == "7"
+        _()
+
+        @step("Configuración saves the studio WhatsApp and Instagram; a WhatsApp number without the country code is explained")
+        def _():
+            tab("Configuración")
+            owner.get_by_label("WhatsApp con código de país").fill("1234 5678")
+            owner.get_by_role("button", name="Guardar configuración").click()
+            expect(owner.locator(".alert.error")).to_contain_text("código de país", timeout=15000)
+            owner.get_by_label("WhatsApp con código de país").fill("+52 33 1234 5678")
+            owner.get_by_label("Instagram").fill("https://www.instagram.com/blackrococo.gdl/")
+            owner.get_by_role("button", name="Guardar configuración").click()
+            expect(owner.locator(".alert.success")).to_contain_text("Configuración guardada", timeout=15000)
+            expect(owner.get_by_label("Instagram")).to_have_value("blackrococo.gdl")
+        _()
+
+        @step("Galería in the admin explains that photos need the storage key; the public Galería invites to Instagram")
+        def _():
+            tab("Galería")
+            expect(owner.locator(".notice", has_text="Las fotos aún no están conectadas")).to_be_visible(timeout=15000)
+            expect(owner.locator(".photo-picker")).to_have_count(0)
+            page = owner_ctx.new_page()
+            page.goto(f"{BASE}/galeria")
+            expect(page.get_by_role("heading", name="Muy pronto verás aquí nuestros trabajos")).to_be_visible()
+            expect(page.get_by_role("link", name="Seguir @blackrococo.gdl en Instagram")).to_have_attribute("href", "https://instagram.com/blackrococo.gdl")
+            page.close()
+        _()
+
+        @step("Gallery photos show as a grid, open full screen, move with the arrow keys and close with Escape")
+        def _():
+            sql("insert into \"GalleryPhoto\" (id, path, width, height, \"sortOrder\") select 'e2e-g' || n, 'gallery/e2e-' || n || '.jpg', 1200, 1600, n from generate_series(1, 5) n")
+            page = owner_ctx.new_page()
+            page.goto(f"{BASE}/galeria")
+            expect(page.locator(".gallery-grid li")).to_have_count(5)
+            page.get_by_role("button", name="Ver trabajo 2 de 5").click()
+            viewer = page.get_by_role("dialog")
+            expect(viewer).to_contain_text("2 / 5")
+            page.keyboard.press("ArrowRight")
+            expect(viewer).to_contain_text("3 / 5", timeout=5000)
+            page.keyboard.press("Escape")
+            expect(viewer).to_have_count(0)
+            page.goto(f"{BASE}/")
+            expect(page.get_by_role("link", name="Ver la galería completa")).to_have_attribute("href", "/galeria")
+            page.close()
+            sql("delete from \"GalleryPhoto\" where id like 'e2e-g%'")  # their files do not exist here
         _()
 
         @step("A service nobody with hours performs is flagged in Servicios and hidden from clients")
@@ -205,7 +258,7 @@ def main():
                 expect(owner.locator(".notice", has_text="Nadie con horario realiza «Servicio sin especialista»")).to_be_visible(timeout=15000)
                 page = owner_ctx.new_page()
                 page.goto(f"{BASE}/booking")
-                expect(page.locator(".bk-menu-item").first).to_be_visible()
+                expect(page.locator(".bk-pick").first).to_be_visible()
                 assert "Servicio sin especialista" not in page.content()
                 page.close()
             finally:
@@ -217,51 +270,42 @@ def main():
         guest_ctx = browser.new_context(**phone)
         guest = guest_ctx.new_page()
 
-        @step("The booking menu opens on categories with counts and the lowest price")
+        @step("The menu opens straight on the services, with a tab per category and nothing to scroll sideways")
         def _():
             guest.goto(f"{BASE}/booking")
-            items = guest.locator(".bk-menu-item")
-            expect(items).to_have_count(2)
-            expect(items.nth(0)).to_contain_text("Manos")
-            expect(items.nth(0)).to_contain_text("4 servicios, desde $180")
-            expect(items.nth(1)).to_contain_text("Pies")
-            expect(guest.locator(".bk-bar")).to_have_count(0)
-            shot(guest, "03-booking-categories")
+            expect(guest.locator(".bk-cats button")).to_have_text(["Manos", "Pies"])
+            expect(guest.locator(".bk-sub h3")).to_have_text(["Gel", "Extensiones", "Retiro de producto", "Gelish"])
+            expect(guest.locator(".bk-bar")).to_be_hidden()
+            assert guest.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            shot(guest, "03-booking-menu")
         _()
 
-        @step("Inside Manos the subcategory tabs filter the services; choosing one shows the visit bar")
+        @step("One tap adds a service: it is ticked and the bar shows it with its price")
         def _():
-            guest.locator(".bk-menu-item", has_text="Manos").click()
-            tabs = guest.get_by_role("tab")
-            expect(tabs).to_have_text(["Todo", "Gel", "Extensiones", "Retiro de producto", "Gelish"])
-            guest.get_by_role("tab", name="Gelish").click()
-            expect(guest.locator(".bk-service h4")).to_have_text(["Gelish con diseño"])
-            card = guest.locator(".bk-service", has_text="Gelish con diseño")
-            expect(card).to_contain_text("$450.50")
-            expect(card).to_contain_text("Anticipo de $150 para apartar")
-            card.get_by_role("button", name="Elegir").click()
-            expect(card.get_by_role("button", name="Elegido")).to_have_attribute("aria-pressed", "true")
+            item = guest.locator(".bk-item", has_text="Gelish con diseño")
+            expect(item).to_contain_text("$450.50")
+            expect(item).to_contain_text("Anticipo de $150 para apartar")
+            item.locator(".bk-pick").click()
+            expect(item.locator(".bk-pick")).to_have_attribute("aria-pressed", "true")
+            expect(guest.locator(".bk-cats button", has_text="Manos")).to_contain_text("1")
             expect(guest.locator(".bk-bar")).to_contain_text("Gelish con diseño")
             expect(guest.locator(".bk-bar")).to_contain_text("$450.50")
-            assert guest.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal scrolling on the service step"
             shot(guest, "04-booking-service")
         _()
 
-        @step("“+ Agregar otro servicio” adds a pedicure from Pies; the bar adds up time and price")
+        @step("Another category's service adds to the same visit; the bar adds up time and price")
         def _():
-            guest.get_by_role("button", name="+ Agregar otro servicio").click()
-            expect(guest.locator(".bk-menu-item", has_text="Manos")).to_contain_text("1 elegido")
-            guest.locator(".bk-menu-item", has_text="Pies").click()
-            guest.locator(".bk-service", has_text="Pedicure spa").get_by_role("button", name="Elegir").click()
+            guest.get_by_role("tab", name="Pies").click()
+            guest.locator(".bk-item", has_text="Pedicure spa").locator(".bk-pick").click()
             bar = guest.locator(".bk-bar")
             expect(bar).to_contain_text("Gelish con diseño + Pedicure spa")
-            expect(bar).to_contain_text("135 min")
+            expect(bar).to_contain_text("2 h 15 min")
             expect(bar).to_contain_text("$1,000.50")
         _()
 
         @step("Times come grouped by part of the day, with specialists who do both services")
         def _():
-            guest.get_by_role("button", name="Elegir horario").click()
+            guest.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
             expect(guest.get_by_role("heading", name="¿Cuándo te esperamos?")).to_be_visible()
             chips = guest.locator(".bk-field", has_text="Con quién").locator("button")
             expect(chips).to_have_text(["Sin preferencia", "Camila", "Lucía", "Mariana", "Sofía"])
@@ -274,14 +318,15 @@ def main():
             first = guest.locator(".visit-plan-option").first
             state["guest_start"] = first.get_attribute("data-start") or ""
             state["guest_clock"] = clock(first.inner_text())
-            first.click()
-            expect(guest.locator(".hold-banner")).to_contain_text("Apartamos este horario para ti", timeout=15000)
             shot(guest, "05-booking-times")
+            first.click()
+            # Choosing a time holds it and goes straight to her details.
+            expect(guest.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)
+            expect(guest.locator(".hold-banner")).to_contain_text("Tu horario sigue apartado")
         _()
 
         @step("Her details step shows the exact total, the deposit and what she pays at the salon")
         def _():
-            guest.locator(".bk-bar").get_by_role("button", name="Continuar").click()
             guest.get_by_label("Nombre completo").fill(GUEST["name"])
             guest.get_by_label("Teléfono", exact=True).fill(GUEST["phone"])
             expect(guest.get_by_test_id("summary-when")).to_have_attribute("data-start", state["guest_start"])
@@ -307,7 +352,7 @@ def main():
         @step("On Sunday (closed) she is offered the next days with times, and one tap opens them")
         def _():
             guest.goto(f"{BASE}/booking?service=seed-retiro-gel&date={sunday}")
-            guest.get_by_role("button", name="Elegir horario").click()
+            guest.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
             expect(guest.locator(".bk-none")).to_contain_text("No quedan horarios este día", timeout=20000)
             suggestions = guest.locator(".bk-none button")
             expect(suggestions).to_have_count(3)
@@ -319,7 +364,7 @@ def main():
         def _():
             guest.route("**/api/public/availability", lambda route: route.fulfill(status=503, content_type="application/json", body='{"error":"x"}'))
             guest.goto(f"{BASE}/booking?service=seed-retiro-gel&date={wednesday}")
-            guest.get_by_role("button", name="Elegir horario").click()
+            guest.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
             alert = guest.locator(".alert.error")
             expect(alert).to_contain_text("x", timeout=15000)
             guest.unroute("**/api/public/availability")
@@ -406,11 +451,10 @@ def main():
             guest.locator("section", has=guest.get_by_role("heading", name="Historial")).get_by_role("link", name="Reservar de nuevo").first.click()
             guest.wait_for_url(re.compile(r"/booking\?service="))
             expect(guest.locator(".bk-bar")).to_contain_text("Gelish con diseño")
-            guest.get_by_role("button", name="Elegir horario").click()
+            guest.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
             guest.locator(".bk-other-date input").fill(friday)
             guest.locator(".visit-plan-option").first.click(timeout=20000)
             expect(guest.locator(".hold-banner")).to_be_visible(timeout=15000)
-            guest.locator(".bk-bar").get_by_role("button", name="Continuar").click()
             guest.get_by_label("Nombre completo").fill(GUEST["name"])
             guest.get_by_label("Teléfono", exact=True).fill(GUEST["phone"])
             guest.locator(".policy-check input").check()
@@ -445,7 +489,7 @@ def main():
             inside = "el => !!el.closest('#mobile-menu, .menu-toggle')"
             page.goto(f"{BASE}/")
             page.get_by_role("button", name="Abrir menú").click()
-            expect(page.locator("#mobile-menu nav a")).to_have_text(["Servicios", "Mi cita", "Mi cuenta"])
+            expect(page.locator("#mobile-menu nav a")).to_have_text(["Servicios", "Galería", "Mi cita", "Mi cuenta"])
             for key in ("Tab", "Shift+Tab"):
                 for _ in range(12):
                     page.keyboard.press(key)
@@ -511,8 +555,15 @@ def main():
 
         def open_day(day: str, service: str = "seed-retiro-gel"):
             slots.goto(f"{BASE}/booking?service={service}&date={day}")
-            slots.get_by_role("button", name="Elegir horario").click()
+            slots.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
             expect(slots.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
+
+        def back_to_times():
+            slots.locator(".bk-steps").get_by_role("button", name="Horario").click()
+            expect(slots.locator(".visit-plan-option").first).to_be_visible(timeout=15000)
+
+        def option(start: str):
+            return slots.locator(f'.visit-plan-option[data-start="{start}"]').first
 
         def two_times():
             options = slots.locator(".visit-plan-option")
@@ -524,7 +575,7 @@ def main():
             raise AssertionError("need two different times")
 
         def finish(name: str, phone_number: str):
-            slots.locator(".bk-bar").get_by_role("button", name="Continuar").click()
+            expect(slots.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)
             slots.get_by_label("Nombre completo").fill(name)
             slots.get_by_label("Teléfono", exact=True).fill(phone_number)
             slots.locator(".policy-check input").check()
@@ -541,15 +592,17 @@ def main():
             first.click()
             slots.wait_for_function("window.__delayedServed === true", timeout=15000)
             second.click()
-            expect(second).to_have_attribute("aria-pressed", "true", timeout=15000)
+            expect(slots.get_by_test_id("summary-when")).to_have_attribute("data-start", second_start, timeout=15000)
             slots.wait_for_function("window.__holdScript.length === 0")
             slots.wait_for_timeout(1500)  # the earlier reply has now arrived
+            expect(slots.get_by_test_id("summary-when")).to_have_attribute("data-start", second_start)
+            assert held_at(first_start) == "0", "the hold for the abandoned time was not released"
+            assert held_at(second_start) == "1"
+            back_to_times()
             selected = slots.locator(".visit-plan-option.selected")
             expect(selected).to_have_count(1)
             assert selected.get_attribute("data-start") == second_start, "the selection jumped back to the earlier time"
-            expect(slots.locator(".hold-banner")).to_be_visible()
-            assert held_at(first_start) == "0", "the hold for the abandoned time was not released"
-            assert held_at(second_start) == "1"
+            slots.locator(".bk-bar").get_by_role("button", name="Continuar").click()
             finish("Daniela Ruiz", "33 5555 6601")
             expect(slots.get_by_test_id("summary-when")).to_have_attribute("data-start", second_start, timeout=15000)
             assert second_clock in slots.get_by_test_id("summary-when").inner_text()
@@ -602,10 +655,11 @@ def main():
             open_day(wednesday)
             first, first_start, second, second_start = two_times()
             first.click()
-            expect(first).to_have_attribute("aria-pressed", "true", timeout=15000)
+            expect(slots.get_by_test_id("summary-when")).to_have_attribute("data-start", first_start, timeout=15000)
             assert held_at(first_start) == "1"
+            back_to_times()
             slots.evaluate("window.__holdScript = ['offline']")
-            second.click()
+            option(second_start).click()
             expect(slots.locator(".alert.error").filter(has_text="No pudimos apartar ese horario")).to_be_visible(timeout=15000)
             expect(slots.get_by_text("Failed to fetch")).to_have_count(0)
             expect(slots.locator(".visit-plan-option.selected")).to_have_count(0)
@@ -614,8 +668,8 @@ def main():
             expect(slots.locator(f'.visit-plan-option[data-start="{second_start}"]').first).to_be_visible()  # a dropped connection does not remove the time
             slots.wait_for_timeout(800)
             assert held_at(first_start) == "0", "the earlier hold was kept after the client chose another time"
-            second.click()
-            expect(second).to_have_attribute("aria-pressed", "true", timeout=15000)
+            option(second_start).click()
+            expect(slots.get_by_test_id("summary-when")).to_have_attribute("data-start", second_start, timeout=15000)
             expect(slots.locator(".hold-banner")).to_be_visible()
             assert held_at(second_start) == "1"
         _()
@@ -642,15 +696,13 @@ def main():
             first.click()
             slots.wait_for_function("window.__delayedServed === true", timeout=15000)
             second.click()
-            expect(second).to_have_attribute("aria-pressed", "true", timeout=15000)
+            expect(slots.get_by_test_id("summary-when")).to_have_attribute("data-start", second_start, timeout=15000)
             expect(slots.locator(".alert.error")).to_have_count(0)
             assert held_at(first_start) == "0", "the client's own 10:00 hold was not replaced"
             assert held_at(second_start) == "1"
             slots.evaluate("window.__releaseDelayed()")
             slots.wait_for_timeout(1200)
-            selected = slots.locator(".visit-plan-option.selected")
-            expect(selected).to_have_count(1)
-            assert selected.get_attribute("data-start") == second_start
+            expect(slots.get_by_test_id("summary-when")).to_have_attribute("data-start", second_start)
             assert held_at(first_start) == "0" and held_at(second_start) == "1"
             finish("Lucía Méndez", "33 5555 6612")
             expect(slots.get_by_test_id("summary-when")).to_have_attribute("data-start", second_start, timeout=15000)
@@ -660,19 +712,33 @@ def main():
             expect(slots.locator("dt", has_text="Inicio").locator("xpath=following-sibling::dd")).to_contain_text(second_clock, timeout=15000)
         _()
 
-        @step("Quick back-and-forth between 10:00 and 10:30 with normal replies ends on the last choice, with one hold and no error")
+        @step("Going back and forth between 10:00 and 10:30 ends on the last choice, with one hold and no error")
         def _():
             open_day(saturday, "seed-manicure-gel")
-            first, first_start, second, second_start = same_specialist_half_hour_apart()
-            for option in (first, second, first, second):
-                option.click()
-            expect(second).to_have_attribute("aria-pressed", "true", timeout=15000)
-            slots.wait_for_timeout(1500)
-            expect(slots.locator(".visit-plan-option.selected")).to_have_count(1)
+            _first, first_start, _second, second_start = same_specialist_half_hour_apart()
+            for index, start in enumerate((first_start, second_start, first_start, second_start)):
+                if index:
+                    back_to_times()
+                option(start).click()
+                expect(slots.get_by_test_id("summary-when")).to_have_attribute("data-start", start, timeout=15000)
             expect(slots.locator(".alert.error")).to_have_count(0)
             assert held_at(first_start) == "0", "a hold for 10:00 was left behind"
             assert held_at(second_start) == "1"
-            expect(slots.locator(".hold-banner")).to_be_visible()
+        _()
+
+        @step("After booking, the browser's Back button never brings back the filled-in form")
+        def _():
+            open_day(friday)
+            slots.locator(".visit-plan-option").nth(4).click()
+            finish("Renata Back", "33 5555 6633")
+            slots.get_by_role("button", name=BOOK_BUTTON).click()
+            slots.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
+            slots.go_back()
+            slots.wait_for_load_state()
+            if "/booking" in slots.url:
+                expect(slots.get_by_role("heading", name="¿Qué te consentimos hoy?").or_(slots.get_by_role("heading", name="¿Cuándo te esperamos?"))).to_be_visible(timeout=15000)
+                expect(slots.get_by_role("heading", name="Tus datos")).to_have_count(0)
+                expect(slots.get_by_label("Nombre completo")).to_have_count(0)
         _()
 
         @step("At 320 and 390 px nothing fixed covers the times, summary, policy, checkbox or button, also with the keyboard open")
@@ -693,16 +759,16 @@ def main():
                 ctx = browser.new_context(viewport={"width": width, "height": height}, is_mobile=True, has_touch=True, locale="es-MX", timezone_id="America/Mexico_City")
                 page = ctx.new_page()
                 page.goto(f"{BASE}/booking?service=seed-retiro-gel&date={friday}")
-                expect(page.locator(".whatsapp-fab")).to_have_count(0)
+                expect(page.locator(".wa.floating")).to_be_hidden()
                 expect(page.locator(".booking-help a")).to_have_attribute("href", re.compile(r"^https://wa\.me/"))
-                page.get_by_role("button", name="Elegir horario").click()
+                page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
                 times = page.locator(".visit-plan-option")
                 expect(times.first).to_be_visible(timeout=20000)
                 hits = times.last.evaluate(covered_js)
                 assert not hits, f"{width}px: the last time is covered by {hits}"
                 times.nth(2).click()
                 expect(page.locator(".hold-banner")).to_be_visible(timeout=15000)
-                page.locator(".bk-bar").get_by_role("button", name="Continuar").click()
+                page.wait_for_function("window.scrollY === 0")  # the move to her details scrolls up smoothly
                 page.get_by_label("Nombre completo").fill("Paula Ortiz")
                 page.get_by_label("Teléfono", exact=True).fill(f"33 5555 66{width % 100:02d}")
                 expect(page.get_by_test_id("final-total")).to_be_visible(timeout=15000)
@@ -726,6 +792,48 @@ def main():
                 if width == 390:
                     page.set_viewport_size({"width": 390, "height": 844})
                     shot(page, "10-booking-details-390")
+                ctx.close()
+        _()
+
+        @step("On tablets and laptops the summary sits beside the menu, and no step scrolls sideways")
+        def _():
+            for width, height, beside in [(768, 1024, False), (1024, 768, True), (1440, 900, True)]:
+                ctx = browser.new_context(viewport={"width": width, "height": height}, locale="es-MX", timezone_id="America/Mexico_City")
+                page = ctx.new_page()
+                page.goto(f"{BASE}/booking?date={friday}")
+                page.locator(".bk-pick").first.click()
+                bar, main = page.locator(".bk-bar").bounding_box(), page.locator(".bk-main").bounding_box()
+                assert bar and main
+                assert (bar["x"] >= main["x"] + main["width"]) == beside, f"{width}px: summary beside = {not beside}"
+                for label in ["service", "time", "details"]:
+                    if label == "time":
+                        page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
+                        expect(page.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
+                    if label == "details":
+                        page.locator(".visit-plan-option").nth(6).click()
+                        expect(page.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), f"{width}px {label}: horizontal scrolling"
+                if width == 1440:
+                    shot(page, "11-details-1440")
+                ctx.close()
+        _()
+
+        @step("The WhatsApp button opens ready-made messages for the studio (computer and phone)")
+        def _():
+            for viewport, mobile in [({"width": 1366, "height": 900}, False), ({"width": 390, "height": 844}, True)]:
+                ctx = browser.new_context(viewport=viewport, is_mobile=mobile, has_touch=mobile, locale="es-MX")
+                page = ctx.new_page()
+                page.goto(f"{BASE}/galeria")
+                toggle = page.locator(".mobile-book-bar .wa-toggle" if mobile else ".wa.floating .wa-toggle")
+                toggle.click()
+                menu = page.get_by_role("dialog", name="Escríbenos por WhatsApp")
+                expect(menu.get_by_role("link")).to_have_text(["Quiero reservar una cita", "Precios y diseños", "Cambiar o cancelar mi cita", "Tengo otra pregunta"])
+                href = menu.get_by_role("link", name="Quiero reservar una cita").get_attribute("href") or ""
+                assert href.startswith("https://wa.me/523312345678?text=") and "quiero%20reservar%20una%20cita" in href, href
+                if not mobile:
+                    shot(page, "12-whatsapp-menu")
+                page.keyboard.press("Escape")
+                expect(menu).to_have_count(0)
                 ctx.close()
         _()
 

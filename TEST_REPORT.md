@@ -1,3 +1,34 @@
+# Test report — Black Rococó 1.6.0
+
+## What changed
+
+- **Screens fit every size.** On laptops and landscape tablets the time step stretched the page sideways (a 1.5 bug in the visit bar). Fixed, and checked at 320, 390, 768, 1024, 1366, 1440 and 1920 px. On computers the visit summary now sits beside the menu, and the details step shows the summary beside the form.
+- **Simpler service choice.** The menu opens straight on the services, with a tab per category. Each service is one row: photo, name, short description, time, price and a round + that turns into ✓. Tap the photo to see all its photos full screen (swipe, or arrows on a computer). Big photos no longer fill the screen.
+- **Booking.** Choosing a time goes straight to her details. Email and note are folded away as optional. "Cambiar horario" sits on the summary. With no specialist preference each time appears once.
+- **No leftover booking.** After booking, the browser's Back button no longer brings back the filled-in form with the service already chosen.
+- **Team.** A weekly calendar: tick the days she works, set from and to, add a lunch break with one tap, or copy one day's hours to every working day. Services are tap-to-select chips with "Elegir todos".
+- **Galería.** A new admin section to upload up to 60 photos from the phone, order and delete them; a public Galería tab with full-screen viewing; the first photos also show on the home page.
+- **Instagram and WhatsApp.** Instagram is set in Configuración (pasted as @handle or link) and shown in the Galería and footer. A floating WhatsApp button opens four ready-made messages (book, prices and designs, change or cancel, another question). Configuración now refuses a WhatsApp number without the country code, so the button always works.
+
+## Results
+
+| Check | Result |
+| --- | --- |
+| Code tests (unit and PostgreSQL), database session in UTC and in Mexico City time | 34 files, 180 tests: 180 passed, 0 skipped, each |
+| Upgrade check: 1.4 data → 1.5 → 1.6 | 7/7; schema matches with no extra columns; the new table is closed to Supabase's public API |
+| Browser journeys (production build) | 33/33, including Back after booking, laptop and tablet layouts, the WhatsApp menu, the gallery viewer and the team calendar |
+| Page sweep: every page and staff section at 320, 390 and 1366 px | 0 problems |
+| Security probe | 41/41 |
+| First-day acceptance on an empty production-like database with the live settings | 34/34 |
+| TypeScript / ESLint / unused code (knip) | 0 errors / 0 errors, 10 deliberate `<img>` warnings / nothing unused |
+
+## Not tested here
+
+- A real upload to Supabase Storage (this workspace cannot reach it): the storage calls are tested with a stand-in that checks the address, headers and file paths.
+- Real WhatsApp sending through Meta: not set up yet.
+
+---
+
 # Test report — Black Rococó 1.5.0 "simple"
 
 ## What changed

@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import PhotoLightbox from "@/components/PhotoLightbox";
 import { sameVisit, type VisitRef } from "@/lib/booking/visit-match";
 import { formatMoney } from "@/lib/format-money";
 import { cancellationPolicyText, CHANGE_POLICY } from "@/lib/policy-copy";
-import type { CatalogCategory, CatalogPhoto, CatalogService, CatalogTechnician } from "@/lib/public-catalog";
+import type { CatalogCategory, CatalogService, CatalogTechnician } from "@/lib/public-catalog";
 import { userMessage } from "@/lib/user-message";
 
 type Settings = { timezone: string; locale: string; currency: string; cancellationCutoffHours: number; paymentHoldMinutes: number };
@@ -37,43 +38,6 @@ function addDays(date: string, days: number) {
 }
 const nowMs = () => Date.now();
 
-function Gallery({ photos, name, onOpen }: { photos: CatalogPhoto[]; name: string; onOpen: (index: number) => void }) {
-  const [index, setIndex] = useState(0);
-  if (!photos.length) return null;
-  return (
-    <div className="bk-gallery">
-      <div className="bk-gallery-track" onScroll={(event) => { const track = event.currentTarget; setIndex(Math.round(track.scrollLeft / track.clientWidth)); }}>
-        {photos.map((photo, position) => (
-          <button type="button" key={photo.url} className="bk-gallery-photo" onClick={() => onOpen(position)} aria-label={`Ver foto ${position + 1} de ${photos.length} de ${name}`}>
-            <img src={photo.url} alt="" width={photo.width} height={photo.height} loading={position ? "lazy" : "eager"} />
-          </button>
-        ))}
-      </div>
-      {photos.length > 1 ? <div className="bk-gallery-progress" aria-hidden="true"><span style={{ width: `${100 / photos.length}%`, transform: `translateX(${index * 100}%)` }} /></div> : null}
-    </div>
-  );
-}
-
-function Lightbox({ photos, start, name, onClose }: { photos: CatalogPhoto[]; start: number; name: string; onClose: () => void }) {
-  const track = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  useEffect(() => { close.current = onClose; });
-  useEffect(() => {
-    track.current?.scrollTo({ left: start * track.current.clientWidth });
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") close.current(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [start]);
-  return (
-    <div className="bk-lightbox" role="dialog" aria-modal="true" aria-label={`Fotos de ${name}`}>
-      <button type="button" className="bk-lightbox-close" onClick={onClose} autoFocus>Cerrar</button>
-      <div className="bk-lightbox-track" ref={track}>
-        {photos.map((photo) => <img key={photo.url} src={photo.url} alt={name} width={photo.width} height={photo.height} />)}
-      </div>
-    </div>
-  );
-}
-
 export default function BookingForm({
   categories,
   technicians,
@@ -98,8 +62,7 @@ export default function BookingForm({
   }, [categories]);
   const preselected = initialServiceIds.filter((id) => services.has(id)).slice(0, MAX_SERVICES);
   const [step, setStep] = useState<Step>("service");
-  const [openCategoryId, setOpenCategoryId] = useState(preselected[0] ? services.get(preselected[0])!.categoryId : categories.length === 1 ? categories[0].id : "");
-  const [subFilter, setSubFilter] = useState("all");
+  const [categoryId, setCategoryId] = useState(preselected[0] ? services.get(preselected[0])!.categoryId : categories[0]?.id ?? "");
   const [serviceIds, setServiceIds] = useState<string[]>(preselected);
   const [technicianId, setTechnicianId] = useState("");
   const [date, setDate] = useState(initialDate || today);
@@ -165,6 +128,10 @@ export default function BookingForm({
   useEffect(() => {
     managementToken.current = randomToken();
     idempotencyKey.current = crypto.randomUUID();
+    // Coming back with the browser's Back button must not show an earlier, already booked visit.
+    const onShow = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
   }, []);
 
   const releaseToken = useCallback((token: string, keepalive = false) => {
@@ -232,6 +199,11 @@ export default function BookingForm({
     return () => window.clearInterval(timer);
   }, [heldQuote, clearSelection]);
 
+  function goTo(next: Step) {
+    setError(""); setStep(next);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   function toggleService(id: string) {
     setError("");
     setServiceIds((current) => {
@@ -280,6 +252,7 @@ export default function BookingForm({
       }
       setClock(nowMs()); setSelectedPlanId(plan.id); setQuote(data.quote); setHeldToken(token);
       idempotencyKey.current = crypto.randomUUID();
+      goTo("details");
     } catch (reason) {
       // A dropped connection may or may not have reached the server: the token stays listed.
       inFlight.current.delete(token);
@@ -325,7 +298,8 @@ export default function BookingForm({
       }
       if (!response.ok || !data.managePath) throw new Error(data.error || "No fue posible crear la cita.");
       activeToken.current = "";
-      window.location.assign(data.managePath);
+      // Replace, so Back from the confirmation never returns to this filled-in form.
+      window.location.replace(data.managePath);
     } catch (reason) {
       setError(userMessage(reason, "No fue posible crear la cita.")); setSubmitting(false);
     }
@@ -335,12 +309,12 @@ export default function BookingForm({
     return <div className="bk-empty"><h2>Las reservas abren muy pronto</h2><p>Estamos preparando nuestro menú de servicios.</p></div>;
   }
 
-  const openCategory = categories.find((category) => category.id === openCategoryId) || null;
+  const category = categories.find((item) => item.id === categoryId) || categories[0];
   const days = Array.from({ length: 21 }, (_, index) => addDays(today, index)).filter((day) => day <= maxDate);
   const periods = [["Mañana", 0, 12], ["Tarde", 12, 17], ["Noche", 17, 24]] as const;
   const hourOf = (plan: Plan) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: settings.timezone, hour: "2-digit", hourCycle: "h23" }).format(new Date(plan.startAt)));
   const stepIndex = { service: 0, time: 1, details: 2 }[step];
-  const goTo = (next: Step) => { setError(""); setStep(next); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const minutes = (total: number) => (total < 60 ? `${total} min` : `${Math.floor(total / 60)} h${total % 60 ? ` ${total % 60} min` : ""}`);
 
   return (
     <form className="bk" onSubmit={submit}>
@@ -355,192 +329,191 @@ export default function BookingForm({
       {error ? <p className="alert error" role="alert">{error}{availability === "error" ? <> <button type="button" className="text-button" onClick={() => setAvailabilityRetry((value) => value + 1)}>Reintentar</button></> : null}</p> : null}
       {notice ? <p className="notice notice-warm" role="status">{notice}</p> : null}
 
-      {step === "service" ? (
-        <section className="bk-panel">
-          {!openCategory ? (
-            <>
+      <div className="bk-layout">
+        <div className="bk-main">
+          {step === "service" ? (
+            <section className="bk-panel">
               <h2 className="bk-title">¿Qué te consentimos hoy?</h2>
-              <ul className="bk-menu">
-                {categories.map((category) => {
-                  const all = category.subcategories.flatMap((sub) => sub.services);
-                  const cover = all.find((service) => service.photos.length)?.photos[0];
-                  const count = all.filter((service) => serviceIds.includes(service.id)).length;
-                  return (
-                    <li key={category.id}>
-                      <button type="button" className="bk-menu-item" onClick={() => { setOpenCategoryId(category.id); setSubFilter("all"); }}>
-                        <span className="bk-menu-text">
-                          <strong>{category.name}</strong>
-                          <small>{all.length} {all.length === 1 ? "servicio" : "servicios"}, desde {money(Math.min(...all.map((service) => service.priceCents)))}</small>
-                          {count ? <em>{count} {count === 1 ? "elegido" : "elegidos"}</em> : null}
-                        </span>
-                        {cover ? <img src={cover.url} alt="" className="bk-menu-cover" /> : <span className="bk-menu-cover placeholder" aria-hidden="true" />}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          ) : (
-            <>
-              {categories.length > 1 ? <button type="button" className="bk-back" onClick={() => setOpenCategoryId("")}>Todas las categorías</button> : null}
-              <h2 className="bk-title">{openCategory.name}</h2>
-              {openCategory.subcategories.length > 1 ? (
-                <div className="bk-tabs" role="tablist" aria-label={`Tipos de ${openCategory.name}`}>
-                  {[{ id: "all", name: "Todo" }, ...openCategory.subcategories].map((sub) => (
-                    <button type="button" role="tab" key={sub.id} aria-selected={subFilter === sub.id} onClick={() => setSubFilter(sub.id)}>{sub.name}</button>
-                  ))}
-                </div>
-              ) : null}
-              {openCategory.subcategories.filter((sub) => subFilter === "all" || sub.id === subFilter).map((sub) => (
-                <div className="bk-sub" key={sub.id}>
-                  {openCategory.subcategories.length > 1 ? <h3>{sub.name}</h3> : null}
-                  {sub.services.map((service) => {
-                    const chosen = serviceIds.includes(service.id);
+              {categories.length > 1 ? (
+                <div className="bk-cats" role="tablist" aria-label="Categorías">
+                  {categories.map((item) => {
+                    const chosen = item.subcategories.flatMap((sub) => sub.services).filter((service) => serviceIds.includes(service.id)).length;
                     return (
-                      <article className={`bk-service ${chosen ? "chosen" : ""}`} key={service.id}>
-                        <Gallery photos={service.photos} name={service.name} onOpen={(index) => setLightbox({ service, index })} />
-                        <div className="bk-service-body">
-                          <h4>{service.name}</h4>
-                          {service.description ? <p>{service.description}</p> : null}
-                          <div className="bk-service-facts">
-                            <span>{service.durationMinutes} min</span>
-                            <strong>{money(service.priceCents)}</strong>
-                          </div>
-                          {service.depositCents > 0 ? <small className="bk-deposit-note">Anticipo de {money(service.depositCents)} para apartar</small> : null}
-                          <button type="button" className={`button ${chosen ? "" : "secondary"} bk-choose`} aria-pressed={chosen} onClick={() => toggleService(service.id)} data-service={service.id}>
-                            {chosen ? "Elegido" : "Elegir"}
-                          </button>
-                        </div>
-                      </article>
+                      <button type="button" role="tab" key={item.id} aria-selected={item.id === category.id} onClick={() => setCategoryId(item.id)}>
+                        {item.name}{chosen ? <span className="bk-count" aria-label={`${chosen} elegido${chosen === 1 ? "" : "s"}`}>{chosen}</span> : null}
+                      </button>
                     );
                   })}
                 </div>
+              ) : null}
+              {category.subcategories.map((sub) => (
+                <div className="bk-sub" key={sub.id}>
+                  <h3>{sub.name}</h3>
+                  <ul className="bk-list">
+                    {sub.services.map((service) => {
+                      const chosen = serviceIds.includes(service.id);
+                      const cover = service.photos[0];
+                      return (
+                        <li className={`bk-item ${chosen ? "chosen" : ""}`} key={service.id}>
+                          {cover ? (
+                            <button type="button" className="bk-thumb" onClick={() => setLightbox({ service, index: 0 })} aria-label={`Ver ${service.photos.length === 1 ? "la foto" : `las ${service.photos.length} fotos`} de ${service.name}`}>
+                              <img src={cover.url} alt="" width={cover.width} height={cover.height} loading="lazy" />
+                              {service.photos.length > 1 ? <span>{service.photos.length}</span> : null}
+                            </button>
+                          ) : <span className="bk-thumb empty" aria-hidden="true">{service.name.slice(0, 1)}</span>}
+                          <button type="button" className="bk-pick" aria-pressed={chosen} onClick={() => toggleService(service.id)} data-service={service.id}>
+                            <span className="bk-pick-text">
+                              <strong>{service.name}</strong>
+                              {service.description ? <small>{service.description}</small> : null}
+                              <span className="bk-facts"><span>{minutes(service.durationMinutes)}</span><b>{money(service.priceCents)}</b></span>
+                              {service.depositCents > 0 ? <small className="bk-deposit-note">Anticipo de {money(service.depositCents)} para apartar</small> : null}
+                            </span>
+                            <span className="bk-check" aria-hidden="true">{chosen ? "✓" : "+"}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               ))}
-            </>
-          )}
-        </section>
-      ) : null}
-
-      {step === "time" ? (
-        <section className="bk-panel">
-          <h2 className="bk-title">¿Cuándo te esperamos?</h2>
-          {specialists.length ? (
-            <fieldset className="bk-field">
-              <legend>Con quién</legend>
-              <div className="bk-chips">
-                {[{ id: "", name: "Sin preferencia" }, ...specialists].map((technician) => (
-                  <button type="button" key={technician.id || "any"} aria-pressed={chosenTechnician === technician.id} onClick={() => setTechnicianId(technician.id)}>{technician.name}</button>
-                ))}
-              </div>
-            </fieldset>
+            </section>
           ) : null}
-          <fieldset className="bk-field">
-            <legend>Qué día</legend>
-            <div className="bk-days">
-              {days.map((day) => (
-                <button type="button" key={day} aria-pressed={date === day} onClick={() => setDate(day)} aria-label={dayLabel(day, { weekday: "long", day: "numeric", month: "long" })}>
-                  <small>{dayLabel(day, { weekday: "short" }).replace(".", "")}</small>
-                  <strong>{dayLabel(day, { day: "numeric" })}</strong>
-                </button>
-              ))}
-            </div>
-            <label className="bk-other-date">Otra fecha<input type="date" min={today} max={maxDate} value={date} onChange={(event) => event.target.value && setDate(event.target.value)} /></label>
-          </fieldset>
-          <div className="bk-field" aria-live="polite">
-            <p className="bk-legend">{dayLabel(date, { weekday: "long", day: "numeric", month: "long" })}</p>
-            {availability === "loading" ? <p className="bk-quiet"><span className="spinner" /> Buscando horarios…</p> : null}
-            {availability === "ready" && !plans.length ? (
-              <div className="bk-none">
-                <p>No quedan horarios este día{chosenTechnician ? ` con ${specialists.find((item) => item.id === chosenTechnician)?.name}` : ""}.</p>
-                {nextDates.length ? (
-                  <>
-                    <p className="bk-quiet">Próximos días con horario:</p>
-                    <div className="bk-chips">{nextDates.map((day) => <button type="button" key={day} onClick={() => setDate(day)}>{dayLabel(day, { weekday: "long", day: "numeric", month: "short" })}</button>)}</div>
-                  </>
-                ) : <p className="bk-quiet">Prueba otra fecha o escríbenos y te buscamos un espacio.</p>}
-              </div>
-            ) : null}
-            {periods.map(([label, from, to]) => {
-              const group = shownPlans.filter((plan) => hourOf(plan) >= from && hourOf(plan) < to);
-              if (!group.length) return null;
-              return (
-                <div className="bk-period" key={label}>
-                  <h3>{label}</h3>
-                  <div className="time-grid" role="group" aria-label={`Horarios de la ${label.toLowerCase()}`}>
-                    {group.map((plan) => (
-                      <button type="button" key={plan.id} className={`visit-plan-option ${selectedPlanId === plan.id ? "selected" : ""}`} aria-pressed={selectedPlanId === plan.id} aria-busy={holdingPlanId === plan.id}
-                        data-start={plan.startAt} data-technicians={plan.items.map((item) => item.technicianId).join(",")} onClick={() => selectPlan(plan)} disabled={holdingPlanId === plan.id}>
-                        <strong>{timeOf(plan.startAt)}</strong>
-                        {!chosenTechnician ? <small>{holdingPlanId === plan.id ? "Apartando…" : [...new Set(plan.items.map((item) => item.technicianName.split(" ")[0]))].join(" y ")}</small> : null}
-                      </button>
+
+          {step === "time" ? (
+            <section className="bk-panel">
+              <h2 className="bk-title">¿Cuándo te esperamos?</h2>
+              {specialists.length ? (
+                <fieldset className="bk-field">
+                  <legend>Con quién</legend>
+                  <div className="bk-chips">
+                    {[{ id: "", name: "Sin preferencia" }, ...specialists].map((technician) => (
+                      <button type="button" key={technician.id || "any"} aria-pressed={chosenTechnician === technician.id} onClick={() => setTechnicianId(technician.id)}>{technician.name}</button>
                     ))}
                   </div>
-                </div>
-              );
-            })}
-          </div>
-          {heldQuote ? <p className="hold-banner" role="status">Apartamos este horario para ti por {Math.floor(holdSeconds / 60)}:{String(holdSeconds % 60).padStart(2, "0")} min.</p> : null}
-        </section>
-      ) : null}
-
-      {step === "details" && selectedPlan && heldQuote ? (
-        <section className="bk-panel">
-          <h2 className="bk-title">Tus datos</h2>
-          <div className="field-grid">
-            <label>Nombre completo<input name="name" value={name} onChange={(event) => setName(event.target.value)} required minLength={2} maxLength={100} autoComplete="name" /></label>
-            <label>Teléfono<input name="phone" aria-label="Teléfono" value={phone} onChange={(event) => setPhone(event.target.value)} required minLength={10} maxLength={30} inputMode="tel" autoComplete="tel" placeholder="33 1234 5678" aria-invalid={phoneIncomplete || undefined} aria-describedby="phone-hint" />
-              {phoneIncomplete
-                ? <small className="field-error" id="phone-hint" data-testid="phone-hint">Escribe tu teléfono completo, a 10 dígitos (ej. 33 1234 5678).</small>
-                : <small className="field-hint" id="phone-hint">Te escribiremos por WhatsApp a este número.</small>}</label>
-            <label>Correo (opcional)<input name="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" /></label>
-            <label>Notas para el salón (opcional)<textarea name="notes" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} placeholder="Diseño, color, retiro previo o lo que debamos saber" /></label>
-          </div>
-          <section className="bk-review price-summary" aria-label="Resumen de tu visita">
-            <p className="summary-when" data-testid="summary-when" data-start={heldQuote.items[0]?.startAt}>{longDay(selectedPlan.startAt)}, {timeOf(selectedPlan.startAt)}</p>
-            <dl>
-              {selectedPlan.items.map((item) => (
-                <div key={item.position}><dt>{item.serviceName}<small>con {item.technicianName}, {timeOf(item.startAt)}</small></dt><dd>{money(services.get(item.serviceId)?.priceCents ?? 0)}</dd></div>
-              ))}
-              <div className="total"><dt>Total</dt><dd data-testid="final-total">{money(heldQuote.totalCents)}</dd></div>
-              {heldQuote.depositCents > 0 ? (
-                <>
-                  <div className="due-now"><dt>Anticipo para apartar</dt><dd data-testid="deposit-due">{money(heldQuote.depositCents)}</dd></div>
-                  <div><dt>Pagas en el salón</dt><dd data-testid="balance-due">{money(heldQuote.balanceCents)}</dd></div>
-                </>
+                </fieldset>
               ) : null}
-            </dl>
-            <p className="bk-quiet">{heldQuote.depositCents > 0
-              ? `Tu cita queda confirmada cuando recibimos el anticipo. Tendrás ${settings.paymentHoldMinutes} minutos para transferirlo.`
-              : "Sin anticipo: tu cita queda confirmada al reservar y pagas en el salón."}</p>
-          </section>
-          <label className="policy-check checkbox-line"><input type="checkbox" checked={policyAccepted} onChange={(event) => setPolicyAccepted(event.target.checked)} /><span>{cancellationPolicyText(settings.cancellationCutoffHours)} {CHANGE_POLICY}</span></label>
-          <p className="hold-banner" role="status">Tu horario sigue apartado por {Math.floor(holdSeconds / 60)}:{String(holdSeconds % 60).padStart(2, "0")} min.</p>
-          <button className="button large full" disabled={submitting || !policyAccepted || phoneDigits.length < 10}>{submitting ? "Reservando…" : heldQuote.depositCents > 0 ? "Reservar y pagar anticipo" : "Confirmar reserva"}</button>
-        </section>
-      ) : null}
+              <fieldset className="bk-field">
+                <legend>Qué día</legend>
+                <div className="bk-days">
+                  {days.map((day) => (
+                    <button type="button" key={day} aria-pressed={date === day} onClick={() => setDate(day)} aria-label={dayLabel(day, { weekday: "long", day: "numeric", month: "long" })}>
+                      <small>{dayLabel(day, { weekday: "short" }).replace(".", "")}</small>
+                      <strong>{dayLabel(day, { day: "numeric" })}</strong>
+                    </button>
+                  ))}
+                </div>
+                <label className="bk-other-date">Otra fecha<input type="date" min={today} max={maxDate} value={date} onChange={(event) => event.target.value && setDate(event.target.value)} /></label>
+              </fieldset>
+              <div className="bk-field" aria-live="polite">
+                <p className="bk-legend">{dayLabel(date, { weekday: "long", day: "numeric", month: "long" })}</p>
+                {availability === "loading" ? <p className="bk-quiet"><span className="spinner" /> Buscando horarios…</p> : null}
+                {availability === "ready" && !plans.length ? (
+                  <div className="bk-none">
+                    <p>No quedan horarios este día{chosenTechnician ? ` con ${specialists.find((item) => item.id === chosenTechnician)?.name}` : ""}.</p>
+                    {nextDates.length ? (
+                      <>
+                        <p className="bk-quiet">Próximos días con horario:</p>
+                        <div className="bk-chips">{nextDates.map((day) => <button type="button" key={day} onClick={() => setDate(day)}>{dayLabel(day, { weekday: "long", day: "numeric", month: "short" })}</button>)}</div>
+                      </>
+                    ) : <p className="bk-quiet">Prueba otra fecha o escríbenos y te buscamos un espacio.</p>}
+                  </div>
+                ) : null}
+                {periods.map(([label, from, to]) => {
+                  const group = shownPlans.filter((plan) => hourOf(plan) >= from && hourOf(plan) < to);
+                  if (!group.length) return null;
+                  return (
+                    <div className="bk-period" key={label}>
+                      <h3>{label}</h3>
+                      <div className="time-grid" role="group" aria-label={`Horarios de la ${label.toLowerCase()}`}>
+                        {group.map((plan) => (
+                          <button type="button" key={plan.id} className={`visit-plan-option ${selectedPlanId === plan.id ? "selected" : ""}`} aria-pressed={selectedPlanId === plan.id} aria-busy={holdingPlanId === plan.id}
+                            data-start={plan.startAt} data-technicians={plan.items.map((item) => item.technicianId).join(",")} onClick={() => selectPlan(plan)} disabled={holdingPlanId === plan.id}>
+                            <strong>{timeOf(plan.startAt)}</strong>
+                            {!chosenTechnician ? <small>{holdingPlanId === plan.id ? "Apartando…" : [...new Set(plan.items.map((item) => item.technicianName.split(" ")[0]))].join(" y ")}</small> : null}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              {heldQuote ? <p className="hold-banner" role="status">Apartamos este horario para ti por {Math.floor(holdSeconds / 60)}:{String(holdSeconds % 60).padStart(2, "0")} min.</p> : null}
+            </section>
+          ) : null}
 
-      {step !== "details" && serviceIds.length ? (
-        <aside className="bk-bar" aria-label="Tu visita">
-          <div className="bk-bar-text">
-            <strong>{selected.map((service) => service.name).join(" + ")}</strong>
-            <span>{listedMinutes} min</span>
-            <span>{money(listedTotal)}</span>
-          </div>
-          {step === "service" ? (
-            <div className="bk-bar-actions">
-              {openCategory && categories.length > 1 ? <button type="button" className="text-button" onClick={() => { setOpenCategoryId(""); window.scrollTo({ top: 0, behavior: "smooth" }); }}>+ Agregar otro servicio</button> : null}
-              <button type="button" className="button" onClick={() => goTo("time")}>Elegir horario</button>
-            </div>
-          ) : (
-            <div className="bk-bar-actions">
-              <button type="button" className="text-button" onClick={() => goTo("service")}>Cambiar servicios</button>
-              <button type="button" className="button" disabled={!heldQuote} onClick={() => goTo("details")}>Continuar</button>
-            </div>
-          )}
-        </aside>
-      ) : null}
+          {step === "details" && selectedPlan && heldQuote ? (
+            <section className="bk-panel bk-details">
+              <h2 className="bk-title">Tus datos</h2>
+              <section className="bk-review price-summary" aria-label="Resumen de tu visita">
+                <div className="bk-review-head">
+                  <p className="summary-when" data-testid="summary-when" data-start={heldQuote.items[0]?.startAt}>{longDay(selectedPlan.startAt)}, {timeOf(selectedPlan.startAt)}</p>
+                  <button type="button" className="text-button" onClick={() => goTo("time")}>Cambiar horario</button>
+                </div>
+                <dl>
+                  {selectedPlan.items.map((item) => (
+                    <div key={item.position}><dt>{item.serviceName}<small>con {item.technicianName}, {timeOf(item.startAt)}</small></dt><dd>{money(services.get(item.serviceId)?.priceCents ?? 0)}</dd></div>
+                  ))}
+                  <div className="total"><dt>Total</dt><dd data-testid="final-total">{money(heldQuote.totalCents)}</dd></div>
+                  {heldQuote.depositCents > 0 ? (
+                    <>
+                      <div className="due-now"><dt>Anticipo para apartar</dt><dd data-testid="deposit-due">{money(heldQuote.depositCents)}</dd></div>
+                      <div><dt>Pagas en el salón</dt><dd data-testid="balance-due">{money(heldQuote.balanceCents)}</dd></div>
+                    </>
+                  ) : null}
+                </dl>
+                <p className="bk-quiet">{heldQuote.depositCents > 0
+                  ? `Tu cita queda confirmada cuando recibimos el anticipo. Tendrás ${settings.paymentHoldMinutes} minutos para transferirlo.`
+                  : "Sin anticipo: tu cita queda confirmada al reservar y pagas en el salón."}</p>
+              </section>
+              <div className="field-grid">
+                <label>Nombre completo<input name="name" value={name} onChange={(event) => setName(event.target.value)} required minLength={2} maxLength={100} autoComplete="name" /></label>
+                <label>Teléfono<input name="phone" aria-label="Teléfono" value={phone} onChange={(event) => setPhone(event.target.value)} required minLength={10} maxLength={30} inputMode="tel" autoComplete="tel" placeholder="33 1234 5678" aria-invalid={phoneIncomplete || undefined} aria-describedby="phone-hint" />
+                  {phoneIncomplete
+                    ? <small className="field-error" id="phone-hint" data-testid="phone-hint">Escribe tu teléfono completo, a 10 dígitos (ej. 33 1234 5678).</small>
+                    : <small className="field-hint" id="phone-hint">Te escribiremos por WhatsApp a este número.</small>}</label>
+              </div>
+              <details className="bk-more" open={Boolean(email || notes)}>
+                <summary>Agregar correo o una nota para el salón (opcional)</summary>
+                <div className="field-grid">
+                  <label>Correo<input name="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" /></label>
+                  <label>Nota para el salón<textarea name="notes" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} placeholder="Diseño, color, retiro previo o lo que debamos saber" /></label>
+                </div>
+              </details>
+              <label className="policy-check checkbox-line"><input type="checkbox" checked={policyAccepted} onChange={(event) => setPolicyAccepted(event.target.checked)} /><span>{cancellationPolicyText(settings.cancellationCutoffHours)} {CHANGE_POLICY}</span></label>
+              <p className="hold-banner" role="status">Tu horario sigue apartado por {Math.floor(holdSeconds / 60)}:{String(holdSeconds % 60).padStart(2, "0")} min.</p>
+              <button className="button large full" disabled={submitting || !policyAccepted || phoneDigits.length < 10}>{submitting ? "Reservando…" : heldQuote.depositCents > 0 ? "Reservar y pagar anticipo" : "Confirmar reserva"}</button>
+            </section>
+          ) : null}
+        </div>
 
-      {lightbox ? <Lightbox photos={lightbox.service.photos} start={lightbox.index} name={lightbox.service.name} onClose={() => setLightbox(null)} /> : null}
+        {step !== "details" ? (
+          <aside className={`bk-bar ${serviceIds.length ? "" : "is-empty"}`} aria-label="Tu visita">
+            <h2 className="bk-bar-title">Tu visita</h2>
+            {serviceIds.length ? (
+              <ul className="bk-bar-list">
+                {selected.map((service) => <li key={service.id}><span>{service.name}</span><span>{money(service.priceCents)}</span></li>)}
+              </ul>
+            ) : <p className="bk-bar-hint">Elige uno o más servicios. Puedes combinar categorías.</p>}
+            <div className="bk-bar-text">
+              <strong>{selected.map((service) => service.name).join(" + ")}</strong>
+              <span>{minutes(listedMinutes)}</span>
+              <span className="bk-bar-total">{money(listedTotal)}</span>
+            </div>
+            {step === "service" ? (
+              <div className="bk-bar-actions">
+                <button type="button" className="button" disabled={!serviceIds.length} onClick={() => goTo("time")}>Elegir horario</button>
+              </div>
+            ) : (
+              <div className="bk-bar-actions">
+                <button type="button" className="text-button" onClick={() => goTo("service")}>Cambiar servicios</button>
+                <button type="button" className="button" disabled={!heldQuote} onClick={() => goTo("details")}>Continuar</button>
+              </div>
+            )}
+          </aside>
+        ) : null}
+      </div>
+
+      {lightbox ? <PhotoLightbox photos={lightbox.service.photos} start={lightbox.index} label={lightbox.service.name} onClose={() => setLightbox(null)} /> : null}
     </form>
   );
 }

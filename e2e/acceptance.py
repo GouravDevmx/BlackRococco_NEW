@@ -123,7 +123,7 @@ wednesday = today + dt.timedelta(days=((2 - today.weekday()) % 7) or 7)
 if (wednesday - today).days < 2:
     wednesday += dt.timedelta(days=7)
 thursday = wednesday + dt.timedelta(days=1)
-ALL_TABS = ["Agenda", "Servicios", "Equipo", "Clientes", "Configuración", "Personal"]
+ALL_TABS = ["Agenda", "Servicios", "Galería", "Equipo", "Clientes", "Configuración", "Personal"]
 DESK_TABS = ["Agenda", "Clientes"]
 
 with sync_playwright() as p:
@@ -210,6 +210,22 @@ with sync_playwright() as p:
         home = requests.get(BASE + "/", timeout=30).text
         assert "wa.me/523311112222" in home, "no WhatsApp link on the home page"
 
+    @step("Owner adds Instagram; the Galería page links to it, and the WhatsApp button offers ready-made messages")
+    def _():
+        open_tab(owner, "Configuración")
+        owner.get_by_label("Instagram").fill("@blackrococo.gdl")
+        owner.get_by_role("button", name=re.compile("Guardar")).first.click()
+        expect(owner.get_by_label("Instagram")).to_have_value("blackrococo.gdl", timeout=15000)
+        visitor = phone_page("instagram")
+        visitor.goto(f"{BASE}/galeria")
+        expect(visitor.get_by_role("link", name="Seguir @blackrococo.gdl en Instagram")).to_be_visible()
+        visitor.locator(".mobile-book-bar .wa-toggle").click()
+        href = visitor.get_by_role("link", name="Quiero reservar una cita").get_attribute("href") or ""
+        assert href.startswith("https://wa.me/523311112222?text="), href
+        visitor.context.close()
+        open_tab(owner, "Galería")
+        expect(owner.locator(".notice", has_text="Las fotos aún no están conectadas")).to_be_visible(timeout=15000)
+
     @step("Servicios starts empty; the owner builds Manos (Manicura, Gelish) and Pies (Pedicure)")
     def _():
         open_tab(owner, "Servicios")
@@ -255,9 +271,10 @@ with sync_playwright() as p:
             owner.get_by_role("button", name="+ Nueva especialista").click()
             owner.get_by_label("Nombre", exact=True).fill(name)
             for service in ["PRUEBA Gel", "PRUEBA Rubber"]:
-                expect(owner.locator(".checkbox-row", has_text=service).locator("input")).to_be_checked()
-            expect(owner.get_by_label("Inicio del turno 1")).to_have_value("10:00")
-            expect(owner.get_by_label("Fin del turno 6")).to_have_value("19:00")
+                expect(owner.get_by_label(service, exact=True)).to_be_checked()
+            expect(owner.get_by_label("Lunes, desde")).to_have_value("10:00")
+            expect(owner.get_by_label("Sábado, hasta")).to_have_value("19:00")
+            expect(owner.get_by_label("Domingo", exact=True)).not_to_be_checked()
             owner.get_by_role("button", name="Guardar especialista").click()
             expect(owner.locator(".panel h3", has_text=name)).to_be_visible(timeout=15000)
         state["ana"] = sql("select id from \"Technician\" where name='PRUEBA Ana'")
@@ -293,13 +310,13 @@ with sync_playwright() as p:
 
     def open_booking(page, service, technician_name, day):
         page.goto(f"{BASE}/booking?service={state['gel'] if service == 'PRUEBA Gel' else state['rubber']}&date={day.isoformat()}")
-        page.get_by_role("button", name="Elegir horario").click()
+        page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
         if technician_name:
             page.locator(".bk-chips button", has_text=technician_name).click()
         page.locator(".visit-plan-option").first.wait_for(timeout=20000)
 
     def details(page, name, phone):
-        page.locator(".bk-bar").get_by_role("button", name="Continuar").click()
+        expect(page.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)
         page.get_by_label("Nombre completo").fill(name)
         page.get_by_label("Teléfono", exact=True).fill(phone)
         page.locator(".policy-check input").check()
@@ -307,7 +324,7 @@ with sync_playwright() as p:
     @step("The booking button stays off until a time is held and the policy is accepted; a too-short phone number is explained right under the field and nothing is booked")
     def _():
         open_booking(lucia, "PRUEBA Gel", "PRUEBA Ana", wednesday)
-        expect(lucia.locator(".bk-bar").get_by_role("button", name="Continuar")).to_be_disabled()
+        expect(lucia.locator(".bk-bar").get_by_role("button", name="Continuar")).to_be_disabled()  # no time held yet
         lucia.locator(f'.visit-plan-option[data-start="{utc_iso(wednesday, 11)}"]').click()
         expect(lucia.locator(".hold-banner")).to_be_visible(timeout=15000)
         details(lucia, "PRUEBA Lucía", "33 4444 00")
@@ -382,7 +399,7 @@ with sync_playwright() as p:
         visitor = phone_page("no-accounts")
         visitor.goto(f"{BASE}/")
         visitor.get_by_role("button", name="Abrir menú").click()
-        expect(visitor.locator("#mobile-menu nav a")).to_have_text(["Servicios", "Mi cita"])
+        expect(visitor.locator("#mobile-menu nav a")).to_have_text(["Servicios", "Galería", "Mi cita"])
         visitor.goto(f"{BASE}/customer")
         expect(visitor.get_by_role("heading", name="Mi cuenta llega muy pronto")).to_be_visible()
         visitor.context.close()

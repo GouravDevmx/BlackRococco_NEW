@@ -89,7 +89,7 @@ export const brand = {
     titleAccent: "Un ritual.",
     lede: "Una hora pensada para pausar. Llegas, te escuchamos y te vas con unas manos que se notan.",
     steps: [
-      { title: "Bienvenida", text: "Te recibimos a tiempo, sin esperas y con tu bebida preferida." },
+      { title: "Bienvenida", text: "Te recibimos a tiempo, sin esperas, en un espacio tranquilo." },
       { title: "Consulta", text: "Definimos juntas forma, largo, tono y diseño." },
       { title: "Precisión", text: "Preparación en seco y aplicación capa por capa." },
       { title: "Cuidado final", text: "Hidratación, revisión del acabado y recomendaciones." },
@@ -142,14 +142,9 @@ export function faqItems(cancellationCutoffHours: number | null) {
     },
     {
       q: "¿Necesito crear una cuenta?",
-      a: "No. Puedes reservar como invitada. Con tu cuenta ves tu historial, tus fotos, tus cupones y tu próxima cita en un solo lugar.",
+      a: "No. Puedes reservar como invitada. Con tu cuenta ves tu próxima cita y tu historial, y reservas de nuevo en un toque.",
     },
   ];
-}
-
-/** Instagram handle without "@", set with SALON_INSTAGRAM. Server-side only. */
-export function salonInstagram() {
-  return process.env.SALON_INSTAGRAM?.trim().replace(/^@/, "") || "";
 }
 
 /** Public Google reviews link, set with SALON_GOOGLE_REVIEWS_URL. Server-side only. */

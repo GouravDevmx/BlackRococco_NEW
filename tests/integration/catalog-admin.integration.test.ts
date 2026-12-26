@@ -18,10 +18,11 @@ vi.mock("@/lib/auth", async () => {
   };
 });
 
+import { DELETE as galleryDelete, GET as galleryGet, PATCH as galleryPatch, POST as galleryPost } from "../../app/api/admin/gallery/route";
 import { DELETE as categoryDelete, GET as categoryGet, PATCH as categoryPatch, POST as categoryPost } from "../../app/api/admin/categories/route";
 import { DELETE as photoDelete, PATCH as photoPatch, POST as photoPost } from "../../app/api/admin/services/photos/route";
 import { DELETE as serviceDelete, GET as serviceGet, POST as servicePost } from "../../app/api/admin/services/route";
-import { publicCatalog } from "../../lib/public-catalog";
+import { publicCatalog, publicGallery } from "../../lib/public-catalog";
 
 /** The owner builds the menu: categories → subcategories → services with up to six photos. */
 const describeDb = hasIntegrationDatabase() ? describe : describe.skip;
@@ -38,14 +39,19 @@ async function call<T = Record<string, unknown>>(response: Promise<Response>) {
   const result = await response;
   return { status: result.status, body: (await result.json()) as T & { code?: string } };
 }
-function upload(serviceId: string, bytes: Uint8Array<ArrayBuffer> = JPEG, name = "foto.jpg") {
+function photoForm(bytes: Uint8Array<ArrayBuffer> = JPEG, name = "foto.jpg") {
   const form = new FormData();
-  form.set("serviceId", serviceId);
   form.set("width", "1600");
   form.set("height", "1200");
   form.set("file", new File([bytes], name, { type: "image/jpeg" }));
+  return form;
+}
+function upload(serviceId: string, bytes: Uint8Array<ArrayBuffer> = JPEG, name = "foto.jpg") {
+  const form = photoForm(bytes, name);
+  form.set("serviceId", serviceId);
   return photoPost(new Request(`${ORIGIN}/api/admin/services/photos`, { method: "POST", headers: { origin: ORIGIN }, body: form }));
 }
+const galleryUpload = () => galleryPost(new Request(`${ORIGIN}/api/admin/gallery`, { method: "POST", headers: { origin: ORIGIN }, body: photoForm() }));
 /** Supabase Storage stand-in: records every request the app makes to it. */
 function storage() {
   const calls: { method: string; url: string; headers: Record<string, string>; body: unknown }[] = [];
@@ -70,6 +76,7 @@ describeDb("catalog admin: categories, services and photos", () => {
     staff.role = "OWNER";
   });
   afterAll(async () => {
+    await db.galleryPhoto.deleteMany({ where: { path: { startsWith: "gallery/" } } });
     await db.service.deleteMany({ where: { name: { startsWith: "IT Cat " } } });
     await db.serviceCategory.deleteMany({ where: { name: { startsWith: "IT Cat " }, parentId: { not: null } } });
     await db.serviceCategory.deleteMany({ where: { name: { startsWith: "IT Cat " } } });
@@ -204,5 +211,38 @@ describeDb("catalog admin: categories, services and photos", () => {
       },
     });
     expect((await call(serviceDelete(json("DELETE", { id: catalog.serviceAId })))).body.code).toBe("SERVICE_HAS_APPOINTMENTS");
+  });
+  it("the gallery: owner and manager upload real photos (newest first), reorder and delete; clients see them in that order", async () => {
+    await db.galleryPhoto.deleteMany();
+    expect((await call(galleryUpload())).body.code).toBe("PHOTO_STORAGE_NOT_CONFIGURED");
+    const calls = storage();
+    const first = await call<{ photo: { id: string; url: string } }>(galleryUpload());
+    const second = await call<{ photo: { id: string } }>(galleryUpload());
+    expect(first.status).toBe(201);
+    expect(first.body.photo.url).toMatch(new RegExp(`^${STORAGE}/storage/v1/object/public/service-photos/gallery/[0-9a-f-]+\\.jpg$`));
+    expect(calls.filter((item) => item.method === "POST")).toHaveLength(2);
+    const listed = await call<{ photos: { id: string }[]; photoStorageReady: boolean }>(galleryGet(new Request(`${ORIGIN}/api/admin/gallery`)));
+    expect(listed.body.photoStorageReady).toBe(true);
+    expect(listed.body.photos.map((photo) => photo.id)).toEqual([second.body.photo.id, first.body.photo.id]);
+    expect((await galleryPatch(json("PATCH", { photoIds: [first.body.photo.id, second.body.photo.id] }))).status).toBe(200);
+    expect((await call(galleryPatch(json("PATCH", { photoIds: [first.body.photo.id] })))).body.code).toBe("PHOTO_SET_CHANGED");
+    expect((await publicGallery()).map((photo) => photo.url)).toEqual([first.body.photo.url, expect.stringContaining("/gallery/")]);
+    const fake = await galleryPost(new Request(`${ORIGIN}/api/admin/gallery`, { method: "POST", headers: { origin: ORIGIN }, body: photoForm(new TextEncoder().encode("not a photo"), "x.jpg") }));
+    expect(fake.status).toBe(415);
+    staff.role = "RECEPTIONIST";
+    expect((await galleryUpload()).status).toBe(403);
+    expect((await galleryGet(new Request(`${ORIGIN}/api/admin/gallery`))).status).toBe(200);
+    staff.role = "MANAGER";
+    const path = (await db.galleryPhoto.findUniqueOrThrow({ where: { id: second.body.photo.id } })).path;
+    expect((await galleryDelete(json("DELETE", { id: second.body.photo.id }))).status).toBe(200);
+    expect(JSON.parse(String(calls.at(-1)!.body))).toEqual({ prefixes: [path] });
+    expect(await db.galleryPhoto.count()).toBe(1);
+  });
+
+  it("the gallery stops at 60 photos", async () => {
+    storage();
+    await db.galleryPhoto.createMany({ data: Array.from({ length: 59 }, (_, index) => ({ path: `gallery/it-fill-${index}.jpg`, width: 10, height: 10 })) });
+    expect(await db.galleryPhoto.count()).toBe(60);
+    expect((await call(galleryUpload())).body.code).toBe("GALLERY_FULL");
   });
 });

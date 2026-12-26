@@ -5,13 +5,14 @@ import { useState } from "react";
 import AdminAgenda from "./AdminAgenda";
 import AdminCatalog from "./AdminCatalog";
 import AdminCustomers from "./AdminCustomers";
+import AdminGallery from "./AdminGallery";
 import AdminMessages from "./AdminMessages";
 import AdminSettingsPanel from "./AdminSettings";
 import AdminStaff from "./AdminStaff";
 import AdminTeam from "./AdminTeam";
 import type { Role } from "./types";
 
-type Tab = "agenda" | "services" | "team" | "customers" | "settings" | "staff";
+type Tab = "agenda" | "services" | "gallery" | "team" | "customers" | "settings" | "staff";
 const roleLabels: Record<Role, string> = { OWNER: "Propietaria", MANAGER: "Gerencia", RECEPTIONIST: "Recepción", TECHNICIAN: "Especialista" };
 
 export default function AdminDashboard({
@@ -34,6 +35,7 @@ export default function AdminDashboard({
   const tabs: { id: Tab; label: string; visible: boolean }[] = [
     { id: "agenda", label: "Agenda", visible: true },
     { id: "services", label: "Servicios", visible: canManage },
+    { id: "gallery", label: "Galería", visible: canManage },
     { id: "team", label: "Equipo", visible: canManage },
     { id: "customers", label: "Clientes", visible: user.role !== "TECHNICIAN" },
     { id: "settings", label: "Configuración", visible: canManage },
@@ -62,6 +64,7 @@ export default function AdminDashboard({
         {tab === "agenda" && user.role !== "TECHNICIAN" ? <AdminMessages locale={locale} timezone={timezone} /> : null}
         {tab === "agenda" ? <AdminAgenda today={today} timezone={timezone} locale={locale} currency={currency} role={user.role} /> : null}
         {tab === "services" && canManage ? <AdminCatalog locale={locale} currency={currency} /> : null}
+        {tab === "gallery" && canManage ? <AdminGallery /> : null}
         {tab === "team" && canManage ? <AdminTeam locale={locale} timezone={timezone} /> : null}
         {tab === "customers" && user.role !== "TECHNICIAN" ? <AdminCustomers locale={locale} timezone={timezone} /> : null}
         {tab === "settings" && canManage ? <AdminSettingsPanel /> : null}

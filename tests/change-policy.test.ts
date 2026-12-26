@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contactChannel, validTelNumber, validWhatsappDigits, whatsappLink } from "../lib/contact";
+import { contactChannel, instagramHandle, validTelNumber, validWhatsappDigits, whatsappLink } from "../lib/contact";
 import { cancellationPolicyText, cancellationWindow, CHANGE_POLICY } from "../lib/policy-copy";
 import { assertCustomerCancellationAllowed, canCustomerCancel } from "../lib/status-policy";
 import { faqItems, brand } from "../lib/brand";
@@ -77,5 +77,14 @@ describe("contact channel for a change request", () => {
       expect(decodeURIComponent(channel.href)).toContain("BR-20261220-ABC");
       expect(channel.href).not.toMatch(/#|token|m%3A|a%3A/i);
     }
+  });
+});
+
+describe("Instagram handle from Configuración", () => {
+  it("accepts the handle however it is pasted, and nothing else", () => {
+    for (const value of ["blackrococo.gdl", "@blackrococo.gdl", "https://www.instagram.com/blackrococo.gdl/", "instagram.com/blackrococo.gdl?igsh=abc"]) {
+      expect(instagramHandle(value)).toBe("blackrococo.gdl");
+    }
+    for (const value of ["", "  ", "black rococo", "<script>", "a".repeat(31), null, undefined]) expect(instagramHandle(value)).toBeNull();
   });
 });

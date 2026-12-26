@@ -1,0 +1,32 @@
+import type { Metadata } from "next";
+import GalleryGrid from "@/components/GalleryGrid";
+import { publicGallery } from "@/lib/public-catalog";
+import { getSalonSettings } from "@/lib/settings";
+
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Galería" };
+
+export default async function GalleryPage() {
+  const [photos, settings] = await Promise.all([publicGallery(), getSalonSettings()]);
+  const instagram = settings.instagram;
+  return (
+    <main>
+      <section className="page-hero compact-hero booking-hero">
+        <div className="container">
+          <h1>Galería</h1>
+          <p>Trabajos reales hechos en el estudio. Toca una foto para verla completa.</p>
+          {instagram ? <p className="booking-help">Más diseños en Instagram: <a href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">@{instagram}</a></p> : null}
+        </div>
+      </section>
+      <div className="container gallery-shell">
+        {photos.length ? <GalleryGrid photos={photos} salonName={settings.name} /> : (
+          <div className="empty-state tall"><h2>Muy pronto verás aquí nuestros trabajos</h2><p>Mientras tanto, reserva tu cita o escríbenos.</p></div>
+        )}
+        <div className="gallery-cta">
+          <a className="button" href="/booking">Reservar mi cita</a>
+          {instagram ? <a className="button secondary" href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">Seguir @{instagram} en Instagram</a> : null}
+        </div>
+      </div>
+    </main>
+  );
+}

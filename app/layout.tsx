@@ -2,7 +2,7 @@ import { cache } from "react";
 import type { Metadata, Viewport } from "next";
 import SiteChrome from "@/components/SiteChrome";
 import { customerAccountsReady } from "@/lib/customer-auth";
-import { brand, salonInstagram } from "@/lib/brand";
+import { brand } from "@/lib/brand";
 import { fallbackSettings, getSalonSettings } from "@/lib/settings";
 // Fonts are bundled with the app: no request to Google, faster first paint.
 import "@fontsource-variable/bodoni-moda/opsz.css";
@@ -46,7 +46,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           whatsapp={settings.whatsapp}
           phone={settings.phone}
           address={settings.address}
-          instagram={salonInstagram()}
+          instagram={settings.instagram}
           accountsReady={customerAccountsReady()}
         >
           {children}

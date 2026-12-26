@@ -13,6 +13,12 @@ export function validWhatsappDigits(raw: string | null | undefined) {
   return digits.length >= 10 && digits.length <= 15 ? digits : null;
 }
 
+/** "@blackrococo.gdl", "instagram.com/blackrococo.gdl/" or "blackrococo.gdl" → "blackrococo.gdl"; anything else → null. */
+export function instagramHandle(raw: string | null | undefined) {
+  const value = (raw ?? "").trim().replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, "").replace(/^@/, "").replace(/[/?#].*$/, "");
+  return /^[A-Za-z0-9._]{1,30}$/.test(value) ? value : null;
+}
+
 /** A dialable number for a tel: link, or null. */
 export function validTelNumber(raw: string | null | undefined) {
   if (!raw) return null;

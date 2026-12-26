@@ -16,6 +16,7 @@ export type AdminSettings = {
   paymentHoldMinutes: number;
   customerLoginCodeMinutes: number;
   manualPaymentInstructions: string | null;
+  instagram: string | null;
 };
 
 export type AdminCategory = {
@@ -26,7 +27,7 @@ export type AdminCategory = {
   active: boolean;
 };
 
-type AdminPhoto = { id: string; url: string; width: number; height: number };
+export type AdminPhoto = { id: string; url: string; width: number; height: number };
 
 export type AdminService = {
   id: string;

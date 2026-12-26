@@ -3,7 +3,7 @@ import { requirePermission, requireStaff } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
-import { deleteServicePhotos, photoStorageReady, photoUrl } from "@/lib/photo-storage";
+import { deletePhotos, photoStorageReady, photoUrl } from "@/lib/photo-storage";
 
 const fields = {
   name: z.string().trim().min(2).max(100),
@@ -123,7 +123,7 @@ export async function DELETE(request: Request) {
       throw new AppError("Este servicio ya tiene citas: ocúltalo en lugar de borrarlo.", 409, "SERVICE_HAS_APPOINTMENTS");
     }
     await db.service.delete({ where: { id: parsed.data.id } });
-    await deleteServicePhotos(service.photos.map((photo) => photo.path));
+    await deletePhotos(service.photos.map((photo) => photo.path));
     return jsonResponse({ ok: true });
   });
 }

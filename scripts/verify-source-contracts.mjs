@@ -15,8 +15,8 @@ const requireText = (path, fragment, message) => {
 if (packageJson.name !== "blackrococcov1") failures.push(`package name is ${packageJson.name}; expected blackrococcov1`);
 if (!read("lib/version.ts").includes(`"${packageJson.version}"`)) failures.push("lib/version.ts does not match package.json");
 
-// 1.5: categories, service photos and staff-sent WhatsApp messages are present…
-for (const path of ["lib/public-catalog.ts", "lib/photo-storage.ts", "app/api/admin/categories/route.ts", "app/api/admin/services/photos/route.ts", "components/admin/AdminMessages.tsx"]) {
+// 1.5-1.6: categories, service photos, staff-sent WhatsApp messages and the gallery are present…
+for (const path of ["lib/public-catalog.ts", "lib/photo-storage.ts", "app/api/admin/categories/route.ts", "app/api/admin/services/photos/route.ts", "components/admin/AdminMessages.tsx", "app/api/admin/gallery/route.ts", "app/galeria/page.tsx", "components/WhatsAppButton.tsx"]) {
   if (!existsSync(resolve(root, path))) failures.push(`${path} is missing`);
 }
 // …and the features removed in 1.5 are gone.

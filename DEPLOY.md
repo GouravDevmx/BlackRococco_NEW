@@ -61,9 +61,10 @@ Nothing needs to be installed on your computer. Allow about 45 minutes the first
 
 1. Go to `https://<your address>/admin/setup`. Enter your name, email and a strong password, plus the **setup token** (the `ADMIN_BOOTSTRAP_TOKEN` value). This creates the owner account and only works once.
 2. In the staff area:
-   - **Configuración:** salon name, address, WhatsApp, deposit instructions, cancellation hours, deposit hold time.
+   - **Configuración:** salon name, address, WhatsApp with +52 (the floating WhatsApp button needs it), Instagram, deposit instructions, cancellation hours, deposit hold time.
    - **Servicios:** first a category (for example *Manos*), inside it subcategories (*Manicura*, *Gelish*), and in each subcategory its services with price, deposit, duration and up to 6 photos.
-   - **Equipo:** each specialist. She starts with Monday–Saturday 10:00–19:00 and every service ticked; adjust what she does and her hours. A service only shows to clients once someone with hours performs it; Servicios warns you otherwise.
+   - **Equipo:** each specialist. She starts with Monday–Saturday 10:00–19:00 and every service ticked; untick days, change hours or add a lunch break with one tap. A service only shows to clients once someone with hours performs it; Servicios warns you otherwise.
+   - **Galería:** photos of your work (up to 60). They appear in the Galería tab of the site and on the home page.
 3. From your phone, book a visit as a client would. Then confirm the transfer in the agenda and cancel it again.
 
 The site starts with no demo data: what you add here is what clients see.
@@ -96,7 +97,7 @@ Photos are kept in Supabase Storage, in a public folder (a "bucket") called `ser
    ```
 2. Supabase › **Project Settings › API Keys › Secret keys**: create or reveal a secret key and copy it.
 3. Railway › Variables: add `SUPABASE_URL` (`https://<project-ref>.supabase.co`) and `SUPABASE_SECRET_KEY` (the key). Paste the key only there: never in a chat, an email or the code.
-4. After the deploy, Servicios › **Editar** a service › **Agregar fotos**. Photos taken with the phone are made smaller before they upload.
+4. After the deploy, Servicios › **Editar** a service › **Agregar fotos**, and **Galería › Agregar fotos**. Photos taken with the phone are made smaller before they upload.
 
 ## 7. Backups (free option)
 

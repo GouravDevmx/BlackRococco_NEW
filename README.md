@@ -2,9 +2,9 @@
 
 Booking site and staff panel for a nail studio in Guadalajara, in Spanish. Next.js, TypeScript, Prisma and PostgreSQL.
 
-**Clients** browse the menu by category and subcategory, look at the photos of each service, pick one or more services, a specialist (or no preference), a day and a time, and see the exact total and deposit before confirming. Each booking has a private link to check or cancel it. **Mi cuenta** (history, profile, rebooking) appears once WhatsApp login codes are connected.
+**Clients** pick one or more services from a menu with a tab per category (tap a photo to see it full screen), then a specialist (or no preference), a day and a time, and see the exact total and deposit before confirming. Each booking has a private link to check or cancel it. The **Galería** shows the studio's work and links to Instagram, and a floating WhatsApp button offers ready-made messages. **Mi cuenta** (history, profile, rebooking) appears once WhatsApp login codes are connected.
 
-**Staff** use six sections: Agenda (visits, deposits, statuses, and the WhatsApp messages to send), Servicios (categories, subcategories, services and up to six photos each), Equipo (specialists, services and hours), Clientes, Configuración and Personal (accounts and roles).
+**Staff** use seven sections: Agenda (visits, deposits, statuses, and the WhatsApp messages to send), Servicios (categories, subcategories, services and up to six photos each), Galería (up to 60 photos of their work), Equipo (specialists, their services and a weekly calendar of hours), Clientes, Configuración (contact, WhatsApp, Instagram, booking rules) and Personal (accounts and roles).
 
 **To put it online** (GitHub + Supabase + Railway, all from a browser), follow [`DEPLOY.md`](DEPLOY.md). Messages: [`NOTIFICATIONS.md`](NOTIFICATIONS.md). Client accounts: [`CLIENT_ACCOUNTS.md`](CLIENT_ACCOUNTS.md).
 
@@ -52,11 +52,15 @@ Database suites run only with `RUN_DATABASE_TESTS=true` and a database whose nam
 
 `e2e/journeys.py` (owner builds the menu, a client books from her phone, staff confirm, Mi cuenta, time-selection races, small screens), `e2e/sweep.py` (every page and staff section at 320, 390 and 1366 px) and `e2e/security_probe.py` (roles, sessions, rate limits, malformed requests) run in CI against a production build. `e2e/acceptance.py` replays the first day on an empty production-like database with the live settings.
 
-ESLint reports 9 warnings, all `@next/next/no-img-element`: service photos are served straight from Supabase Storage after being resized on the phone, so `next/image` would only add a second optimizer.
+ESLint reports 10 warnings, all `@next/next/no-img-element`: service and gallery photos are served straight from Supabase Storage after being resized on the phone, so `next/image` would only add a second optimizer.
 
 ## Background jobs
 
 The container runs them itself (`scripts/scheduler.mjs`, started by `scripts/start.sh`): messages and reminders every 2 minutes, releasing unpaid bookings every 5. With `RUN_SCHEDULER=false`, call `POST /api/cron/notifications` and `POST /api/cron/maintenance` with `Authorization: Bearer <CRON_SECRET>` instead.
+
+## Upgrading to 1.6.0
+
+One migration, `202612270001_gallery_instagram`, applied at start-up: it adds the gallery and the Instagram setting. Nothing else changes in the data. After the deploy, set the studio's WhatsApp (with +52) and Instagram in Configuración: the WhatsApp button appears only with a valid number.
 
 ## Upgrading to 1.5.0
 
@@ -69,6 +73,7 @@ Set `NOTIFICATION_PROVIDER=app` before or with the deploy (`none` is no longer a
 ```text
 /                      Home and menu
 /booking               Booking (?service=<id>&date=YYYY-MM-DD preselect)
+/galeria               Gallery of the studio's work
 /appointment           Find a booking by reference and phone
 /appointment/manage    Private booking page
 /customer              Mi cuenta
