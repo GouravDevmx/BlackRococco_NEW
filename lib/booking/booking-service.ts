@@ -11,6 +11,19 @@ import { assertHeldVisit, assertQuoteVersion, heldVisit } from "./quote";
 import { assertBookableVisitPlan, cleanupExpiredReservations, type VisitPlanRequestItem } from "./slot-policy";
 import type { VisitRef } from "./visit-match";
 
+/** "Paquete Manos y pies + Retiro de gel": a bundle is named once, other services by name. */
+function visitName(items: { service: { name: string }; bundleId: string | null; bundleName: string | null }[]) {
+  const names: string[] = [];
+  const bundles = new Set<string>();
+  for (const item of items) {
+    if (item.bundleId && item.bundleName) {
+      if (!bundles.has(item.bundleId)) names.push(`Paquete ${item.bundleName}`);
+      bundles.add(item.bundleId);
+    } else names.push(item.service.name);
+  }
+  return names.join(" + ");
+}
+
 /** A client booking: the held time, the visit on her screen and the total she accepted. */
 type PublicVisit = { holdToken: string; expectedVisit: VisitRef; acceptedQuoteVersion: string };
 /** A visit entered by staff in the agenda. */
@@ -68,7 +81,7 @@ export async function createBooking(input: CreateBookingInput) {
           throw new AppError("La reserva temporal venció. Vuelve a seleccionar el horario.", 409, "HOLD_EXPIRED");
         }
         assertHeldVisit(heldVisit(hold), input.expectedVisit);
-        requestedItems = hold.items.map(({ position, serviceId, technicianId, startAt }) => ({ position, serviceId, technicianId, startAt }));
+        requestedItems = hold.items.map(({ position, serviceId, technicianId, startAt, bundleId }) => ({ position, serviceId, technicianId, startAt, bundleId }));
       } else {
         requestedItems = input.items;
       }
@@ -99,7 +112,7 @@ export async function createBooking(input: CreateBookingInput) {
           managementTokenHash,
           customerId: customer.id,
           serviceId: primary.service.id,
-          bookedServiceName: plan.items.map((item) => item.service.name).join(" + "),
+          bookedServiceName: visitName(plan.items),
           bookedServiceCategory: [...new Set(plan.items.map((item) => item.categoryName))].join(" + "),
           bookedPriceCents: plan.totalPriceCents,
           bookedDurationMinutes: plan.visitDurationMinutes,
@@ -121,9 +134,10 @@ export async function createBooking(input: CreateBookingInput) {
               endAt: item.endAt,
               bookedServiceName: item.service.name,
               bookedServiceCategory: item.categoryName,
-              bookedPriceCents: item.service.priceCents,
+              bookedPriceCents: item.priceCents,
               bookedDurationMinutes: item.service.durationMinutes,
-              bookedDepositCents: item.service.depositCents,
+              bookedDepositCents: item.depositCents,
+              bookedBundleName: item.bundleName,
             })),
           },
           statusHistory: {

@@ -7,7 +7,7 @@ import { cleanupExpiredReservations } from "../../lib/booking/slot-policy";
 import { db } from "../../lib/db";
 import { AppError } from "../../lib/errors";
 import { withSerializableRetry } from "../../lib/transaction";
-import { atLocal, createTestCatalog, hasIntegrationDatabase, resetTestScope, type TestCatalog } from "./helpers";
+import { atLocal, createTestCatalog, hasIntegrationDatabase, resetTestScope, type TestCatalog, setDepositRule } from "./helpers";
 
 const describeDb = hasIntegrationDatabase() ? describe : describe.skip;
 const prefix = "it-booking";
@@ -102,6 +102,7 @@ describeDb("booking, availability and reservation integration", () => {
   });
 
   it("expires unpaid appointments and releases every segment", async () => {
+    await setDepositRule(10000);
     const created = await createBooking({
       name: "Cliente Expiry",
       phone: "33 2222 3333",

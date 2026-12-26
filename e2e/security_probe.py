@@ -113,13 +113,14 @@ check("technician can log in after changing the temporary password", changed.sta
 closed = [("GET", "/api/admin/staff"), ("GET", "/api/admin/customers"), ("GET", "/api/admin/notifications"), ("PATCH", "/api/admin/notifications"),
           ("PATCH", "/api/admin/settings"), ("POST", "/api/admin/categories"), ("POST", "/api/admin/services"), ("POST", "/api/admin/services/photos"),
           ("POST", "/api/admin/gallery"), ("DELETE", "/api/admin/gallery"),
+          ("POST", "/api/admin/bundles"), ("PATCH", "/api/admin/bundles"), ("DELETE", "/api/admin/bundles"),
           ("POST", "/api/admin/technicians"), ("POST", "/api/admin/time-off"), ("POST", "/api/admin/staff")]
 open_doors = []
 for method, route in closed:
     response = call(method, route, None if method == "GET" else {}, cookie=tech_cookie)
     if response.status_code not in (403, 405):
         open_doors.append(f"{method} {route} -> {response.status_code}")
-check("technician gets 403 on staff, clients, messages, settings, menu, gallery and team changes", not open_doors, "; ".join(open_doors))
+check("technician gets 403 on staff, clients, messages, settings, menu, bundles, gallery and team changes", not open_doors, "; ".join(open_doors))
 promote = call("PATCH", "/api/admin/staff", {"id": "self", "role": "OWNER"}, cookie=tech_cookie)
 check("technician cannot promote themselves", promote.status_code in (403, 405), promote.status_code)
 

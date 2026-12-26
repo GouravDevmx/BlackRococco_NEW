@@ -75,6 +75,9 @@ async function seedCatalog() {
       manualPaymentInstructions:
         salonDefaults.manualPaymentInstructions ||
         "El salón te contactará para compartir los datos del depósito. Tu horario se conserva mientras el pago está pendiente.",
+      // One deposit for every visit: $150 to hold the time.
+      depositMode: "FIXED",
+      depositFixedCents: 15000,
     },
     update: {},
   });

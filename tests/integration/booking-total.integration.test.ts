@@ -7,7 +7,7 @@ import { loadHeldPlan, type BookingQuote } from "../../lib/booking/quote";
 import { db } from "../../lib/db";
 import { hashToken } from "../../lib/security";
 import { dayOfWeekForLocalDate } from "../../lib/timezone";
-import { atLocal, createTestCatalog, hasIntegrationDatabase, resetTestScope, type TestCatalog } from "./helpers";
+import { atLocal, createTestCatalog, hasIntegrationDatabase, resetTestScope, type TestCatalog, setDepositRule } from "./helpers";
 
 /**
  * The client sees the exact total as soon as a time is held, and the booking is
@@ -71,6 +71,8 @@ describeDb("booking total", () => {
   beforeAll(async () => {
     Object.assign(process.env, { NOTIFICATION_PROVIDER: "console", NEXT_PUBLIC_APP_URL: ORIGIN });
     catalog = await createTestCatalog(prefix);
+    // One salon-wide deposit: $150 per visit.
+    await setDepositRule(15000);
     const categoryId = `${prefix}-cat-sub`;
     await db.service.createMany({
       data: [
@@ -96,7 +98,7 @@ describeDb("booking total", () => {
   it("the hold answers with the exact total: $450 with a $150 deposit leaves $300 for the salon", async () => {
     const held = await hold([svc.dep450]);
     expect(held.quote).toMatchObject({ currency: "MXN", totalCents: 45000, depositCents: 15000, balanceCents: 30000, paymentHoldMinutes: 5 });
-    expect(held.quote.items).toEqual(held.visit.items);
+    expect(held.quote.items).toEqual(held.visit.items.map((item) => ({ ...item, bundleId: null })));
     const created = await book(held, held.quote.version);
     expect(created.appointment).toMatchObject({ status: "PENDING", totalPriceCents: 45000, totalDepositCents: 15000, depositDue: true });
   });
@@ -143,11 +145,11 @@ describeDb("booking total", () => {
       await db.service.update({ where: { id: svc.cents }, data: { priceCents: 45050 } });
     }
     const deposit = await hold([svc.dep450]);
-    await db.service.update({ where: { id: svc.dep450 }, data: { depositCents: 20000 } });
+    await setDepositRule(20000);
     try {
       expect((await rejection(book(deposit, deposit.quote.version))).code).toBe("QUOTE_CHANGED");
     } finally {
-      await db.service.update({ where: { id: svc.dep450 }, data: { depositCents: 15000 } });
+      await setDepositRule(15000);
     }
   });
 

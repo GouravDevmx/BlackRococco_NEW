@@ -1132,6 +1132,7 @@ input[type="file"] { padding: 9px 12px; }
   .bk-bar-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
   .bk-bar-list li { display: flex; justify-content: space-between; gap: 12px; font-size: 0.92rem; }
   .bk-bar-hint { display: block; margin: 0; color: var(--muted); font-size: 0.9rem; }
+  .bk-bar-note { display: block; }
   .bk-bar-text { justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--line); }
   .bk-bar-text strong { display: none; }
   .bk-bar-text .bk-bar-total { font-family: var(--font-display); font-size: 1.5rem; font-weight: 500; }
@@ -1173,7 +1174,10 @@ input[type="file"] { padding: 9px 12px; }
 .message-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .message-list li { display: grid; gap: 10px; padding: 14px 0; border-top: 1px solid var(--line); }
 .message-list li small { display: block; margin: 2px 0 6px; }
-.message-list li p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+.message-list li p { margin: 0; color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
+.messages-panel { min-width: 0; }
+.messages-panel .panel-title { flex-wrap: wrap; }
+.message-list li { min-width: 0; }
 .catalog-category { display: grid; gap: 16px; margin-bottom: 18px; }
 .catalog-category.muted, .catalog-sub.muted > header, .catalog-services li.muted { opacity: 0.6; }
 .catalog-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
@@ -1209,6 +1213,27 @@ input[type="file"] { padding: 9px 12px; }
 .chip span { padding: 9px 15px; border: 1px solid var(--line-strong); border-radius: 999px; background: #fff; font-size: 0.9rem; font-weight: 500; }
 .chip input:checked + span { border-color: var(--ink); background: var(--ink); color: #fff; }
 .chip input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* Categorías (Configuración) and Paquetes (Servicios), 1.7 */
+.category-list, .category-subs { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.category-list > li { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
+.category-list > li:first-child { border-top: 0; }
+.category-subs { padding-left: 18px; border-left: 2px solid var(--line); }
+.category-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.category-row.muted { opacity: 0.6; }
+.category-name { display: grid; gap: 2px; }
+.category-name small { color: var(--muted); }
+.category-list .text-button { justify-self: start; }
+.bundle-pick { display: grid; gap: 8px; margin-bottom: 10px; }
+.bundle-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.deposit-rule { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.deposit-rule legend { margin-bottom: 4px; padding: 0; font-weight: 600; }
+.deposit-value { max-width: 220px; margin-left: 28px; }
+.bk-bar-note { display: none; margin: 0; color: var(--muted); font-size: 0.86rem; }
+.bk-includes { color: var(--muted); }
+.bk-facts s { color: var(--muted); font-size: 0.86rem; }
+.bk-together { margin: 0 0 10px; }
+.bk-pick:disabled { cursor: default; opacity: 1; }
 .week-day { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 52px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .week-day.off .checkbox-row span { color: var(--muted); }
 .week-times { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }

@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient, SalonSettings, Service, Technician } from "@prisma/client";
-import { categoryLabel, categoryWithParent } from "../catalog";
+import { categoryLabel, categoryWithParent, mainCategory } from "../catalog";
 import { AppError } from "../errors";
 import { getSalonSettings } from "../settings";
 import {
@@ -12,6 +12,9 @@ import {
   zonedDateTimeToUtc,
 } from "../timezone";
 import { lockSalonConfigurationShared, lockTechnicianDay } from "../transaction";
+import { loadVisitBundles } from "./bundles";
+import { priceVisit } from "./pricing";
+import { visitGroups } from "./visit-plan";
 
 export type BookingDb = PrismaClient | Prisma.TransactionClient;
 export const EXPIRY_CLEANUP_BATCH_SIZE = 200;
@@ -21,6 +24,8 @@ export type VisitPlanRequestItem = {
   serviceId: string;
   technicianId: string;
   startAt: Date | string;
+  /** Set when the service is booked as part of a bundle. */
+  bundleId?: string | null;
 };
 
 type ValidatedVisitItem = {
@@ -32,6 +37,13 @@ type ValidatedVisitItem = {
   startAt: Date;
   endAt: Date;
   localStartMinutes: number;
+  /** Price and deposit share of this service in this visit. */
+  priceCents: number;
+  depositCents: number;
+  bundleId: string | null;
+  bundleName: string | null;
+  groupKey: string;
+  groupOrder: number;
 };
 
 export type ValidatedVisitPlan = {
@@ -110,19 +122,47 @@ function parseStartAt(input: Date | string): Date {
   return startAt;
 }
 
-/** Services follow one another without gaps, each position used once. */
+/**
+ * The shape of a visit: services of the same main category follow one another without
+ * gaps; different main categories run at the same time inside the longest part; nobody
+ * does two services at once; each position is used once.
+ */
 function assertPlanShape(items: ValidatedVisitItem[]) {
   const ordered = [...items].sort((left, right) => left.position - right.position);
   if (new Set(ordered.map((item) => item.position)).size !== ordered.length) {
     throw new AppError("El orden de los servicios no es válido.", 400, "INVALID_VISIT_PLAN");
   }
-  for (let index = 1; index < ordered.length; index += 1) {
-    if (ordered[index].startAt.getTime() !== ordered[index - 1].endAt.getTime()) {
-      throw new AppError(
-        "Los servicios consecutivos deben formar una visita continua.",
-        400,
-        "INVALID_SEQUENTIAL_PLAN",
-      );
+  const groups = visitGroups(ordered.map((item) => ({ ...item, service: { groupKey: item.groupKey, groupOrder: item.groupOrder, durationMinutes: item.service.durationMinutes } })));
+  for (const group of groups) {
+    for (let index = 1; index < group.items.length; index += 1) {
+      if (group.items[index].startAt.getTime() !== group.items[index - 1].endAt.getTime()) {
+        throw new AppError(
+          "Los servicios consecutivos deben formar una visita continua.",
+          400,
+          "INVALID_SEQUENTIAL_PLAN",
+        );
+      }
+    }
+  }
+  const visitStart = Math.min(...ordered.map((item) => item.startAt.getTime()));
+  const visitEnd = Math.max(...ordered.map((item) => item.endAt.getTime()));
+  const longest = Math.max(...groups.map((group) => group.minutes));
+  if (visitEnd - visitStart !== longest * 60_000) {
+    throw new AppError(
+      "Las partes de la visita deben terminar dentro del servicio más largo.",
+      400,
+      "INVALID_PARALLEL_PLAN",
+    );
+  }
+  for (const [index, item] of ordered.entries()) {
+    for (const other of ordered.slice(index + 1)) {
+      if (item.technician.id === other.technician.id && item.startAt < other.endAt && other.startAt < item.endAt) {
+        throw new AppError(
+          `${item.technician.name} no puede hacer dos servicios al mismo tiempo.`,
+          400,
+          "TECHNICIAN_DOUBLE_BOOKED",
+        );
+      }
     }
   }
 }
@@ -338,10 +378,26 @@ export async function assertBookableVisitPlan(
       startAt: item.startAt,
       endAt,
       localStartMinutes,
+      priceCents: service.priceCents,
+      depositCents: 0,
+      bundleId: item.bundleId ?? null,
+      bundleName: null,
+      ...mainCategory(service.category),
     });
   }
 
   assertPlanShape(validated);
+  const bundles = await loadVisitBundles(client, validated.map((item) => ({ serviceId: item.service.id, bundleId: item.bundleId })));
+  const priced = priceVisit(
+    validated.map((item) => ({ serviceId: item.service.id, priceCents: item.service.priceCents, bundleId: item.bundleId })),
+    bundles,
+    settings,
+  );
+  validated.forEach((item, index) => {
+    item.priceCents = priced.prices[index];
+    item.depositCents = priced.deposits[index];
+    item.bundleName = bundles.find((bundle) => bundle.id === item.bundleId)?.name ?? null;
+  });
   const startAt = new Date(Math.min(...validated.map((item) => item.startAt.getTime())));
   const endAt = new Date(Math.max(...validated.map((item) => item.endAt.getTime())));
   return {
@@ -350,8 +406,8 @@ export async function assertBookableVisitPlan(
     startAt,
     endAt,
     visitDurationMinutes: Math.round((endAt.getTime() - startAt.getTime()) / 60_000),
-    totalPriceCents: validated.reduce((total, item) => total + item.service.priceCents, 0),
-    totalDepositCents: validated.reduce((total, item) => total + item.service.depositCents, 0),
+    totalPriceCents: priced.totalPriceCents,
+    totalDepositCents: priced.totalDepositCents,
     items: validated,
   };
 }

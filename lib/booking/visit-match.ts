@@ -2,7 +2,7 @@
  * Describes one visit by what the client chose: per position the service,
  * the specialist and the start time. Safe to import in the browser.
  */
-type VisitItemRef = { position: number; serviceId: string; technicianId: string; startAt: string | Date };
+type VisitItemRef = { position: number; serviceId: string; technicianId: string; startAt: string | Date; bundleId?: string | null };
 export type VisitRef = { items: VisitItemRef[] };
 
 function instant(value: string | Date) {
@@ -20,6 +20,7 @@ export function sameVisit(a: VisitRef | null | undefined, b: VisitRef | null | u
     return item.position === other.position
       && item.serviceId === other.serviceId
       && item.technicianId === other.technicianId
+      && (item.bundleId ?? null) === (other.bundleId ?? null)
       && Number.isFinite(at)
       && at === instant(other.startAt);
   });

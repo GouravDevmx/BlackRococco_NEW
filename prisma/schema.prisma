@@ -91,6 +91,10 @@ model SalonSettings {
   customerLoginCodeMinutes   Int      @default(10)
   manualPaymentInstructions  String?
   instagram                  String?
+  /// Deposit rule for every visit: NONE, PERCENT of the visit total, or a FIXED amount.
+  depositMode                String   @default("NONE")
+  depositPercent             Int      @default(0)
+  depositFixedCents          Int      @default(0)
   createdAt                  DateTime @default(now())
   updatedAt                  DateTime @default(now()) @updatedAt
 }
@@ -141,10 +145,12 @@ model Service {
   description      String?
   priceCents       Int
   durationMinutes  Int
+  /// Unused since 1.7: the deposit is one salon-wide rule (SalonSettings.depositMode).
   depositCents     Int                 @default(0)
   sortOrder        Int                 @default(0)
   active           Boolean             @default(true)
   category         ServiceCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  bundleItems      ServiceBundleItem[]
   photos           ServicePhoto[]
   technicians      TechnicianService[]
   appointments     Appointment[]
@@ -155,6 +161,33 @@ model Service {
   updatedAt        DateTime            @updatedAt
 
   @@index([active, categoryId, sortOrder])
+}
+
+/// Services sold together at their own price, for example "Manos y pies".
+model ServiceBundle {
+  id               String              @id @default(cuid())
+  name             String
+  description      String?
+  priceCents       Int
+  sortOrder        Int                 @default(0)
+  active           Boolean             @default(true)
+  items            ServiceBundleItem[]
+  bookingHoldItems BookingHoldItem[]
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @default(now()) @updatedAt
+
+  @@index([active, sortOrder])
+}
+
+model ServiceBundleItem {
+  bundleId  String
+  serviceId String
+  position  Int           @default(0)
+  bundle    ServiceBundle @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+  service   Service       @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@id([bundleId, serviceId])
+  @@index([serviceId])
 }
 
 /// Up to six photos per service, stored in the Supabase Storage bucket.
@@ -314,6 +347,8 @@ model AppointmentItem {
   bookedPriceCents      Int
   bookedDurationMinutes Int
   bookedDepositCents    Int
+  /// The bundle this service was booked in, as named then (its price is part of the bundle price).
+  bookedBundleName      String?
   blocksSchedule        Boolean             @default(true)
   appointment           Appointment         @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
   service               Service             @relation(fields: [serviceId], references: [id])
@@ -386,7 +421,9 @@ model BookingHoldItem {
   position      Int
   startAt       DateTime
   endAt         DateTime
+  bundleId      String?
   bookingHold   BookingHold @relation(fields: [bookingHoldId], references: [id], onDelete: Cascade)
+  bundle        ServiceBundle? @relation(fields: [bundleId], references: [id], onDelete: SetNull)
   service       Service     @relation(fields: [serviceId], references: [id], onDelete: Cascade)
   technician    Technician  @relation(fields: [technicianId], references: [id], onDelete: Cascade)
 

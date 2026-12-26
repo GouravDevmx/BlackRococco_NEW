@@ -52,8 +52,14 @@ describe("upgrade from 1.4.x data", () => {
 
   it("new tables are closed to the public Supabase API", async () => {
     const tables = await db.$queryRaw<{ relname: string; relrowsecurity: boolean }[]>`
-      SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('GalleryPhoto', 'ServiceCategory', 'ServicePhoto') ORDER BY relname`;
-    expect(tables).toEqual(["GalleryPhoto", "ServiceCategory", "ServicePhoto"].map((relname) => ({ relname, relrowsecurity: true })));
+      SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('GalleryPhoto', 'ServiceBundle', 'ServiceBundleItem', 'ServiceCategory', 'ServicePhoto') ORDER BY relname`;
+    expect(tables).toEqual(["GalleryPhoto", "ServiceBundle", "ServiceBundleItem", "ServiceCategory", "ServicePhoto"].map((relname) => ({ relname, relrowsecurity: true })));
+  });
+
+  it("1.7 turns the old per-service deposits into one salon rule (the average share, rounded to 5 %) and starts with no bundles", async () => {
+    // Only "Manicura rusa" asked a deposit: $150 of $450 = 33 % -> 35 %.
+    expect(await getSalonSettings()).toMatchObject({ depositMode: "PERCENT", depositPercent: 35, depositFixedCents: 0 });
+    expect(await db.serviceBundle.count()).toBe(0);
   });
 
   it("1.6 adds an empty gallery and an empty Instagram setting", async () => {

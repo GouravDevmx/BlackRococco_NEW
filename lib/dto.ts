@@ -25,9 +25,17 @@ function itemDtos(appointment: AppointmentRecord) {
       durationMinutes: item.bookedDurationMinutes,
       priceCents: item.bookedPriceCents,
       depositCents: item.bookedDepositCents,
+      bundleName: item.bookedBundleName,
     },
     technician: { id: item.technicianId, name: item.technician.name },
   }));
+}
+
+/** Who does the visit: one name, or "Rebeca y Paola" when two specialists share it. */
+function teamName(items: { technician: { name: string } }[]) {
+  const names = [...new Set(items.map((item) => item.technician.name))];
+  if (names.length <= 1) return names[0] ?? "Equipo del salón";
+  return `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`;
 }
 
 function serviceSummary(appointment: AppointmentRecord) {
@@ -56,7 +64,7 @@ export function publicAppointmentDto(appointment: AppointmentRecord, settings: S
     paymentDueAt: awaitingDeposit ? appointment.paymentExpiresAt?.toISOString() ?? null : null,
     serverNow: now.toISOString(),
     service: serviceSummary(appointment),
-    technician: { name: items.length === 1 ? items[0].technician.name : "Equipo del salón" },
+    technician: { name: teamName(items) },
     items,
     customer: {
       name: appointment.customer.name,
@@ -112,7 +120,7 @@ export function adminAppointmentDto(appointment: AppointmentRecord, viewer: { ro
     service: { id: appointment.serviceId, ...serviceSummary(appointment) },
     technician: {
       id: appointment.technician.id,
-      name: items.length === 1 ? items[0].technician.name : "Equipo del salón",
+      name: teamName(items),
     },
     items,
     notes: appointment.notes,

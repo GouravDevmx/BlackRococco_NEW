@@ -16,7 +16,7 @@ if (packageJson.name !== "blackrococcov1") failures.push(`package name is ${pack
 if (!read("lib/version.ts").includes(`"${packageJson.version}"`)) failures.push("lib/version.ts does not match package.json");
 
 // 1.5-1.6: categories, service photos, staff-sent WhatsApp messages and the gallery are present…
-for (const path of ["lib/public-catalog.ts", "lib/photo-storage.ts", "app/api/admin/categories/route.ts", "app/api/admin/services/photos/route.ts", "components/admin/AdminMessages.tsx", "app/api/admin/gallery/route.ts", "app/galeria/page.tsx", "components/WhatsAppButton.tsx"]) {
+for (const path of ["lib/public-catalog.ts", "lib/photo-storage.ts", "app/api/admin/categories/route.ts", "app/api/admin/services/photos/route.ts", "components/admin/AdminMessages.tsx", "app/api/admin/gallery/route.ts", "app/galeria/page.tsx", "components/WhatsAppButton.tsx", "app/api/admin/bundles/route.ts", "lib/booking/pricing.ts", "components/admin/AdminCategories.tsx"]) {
   if (!existsSync(resolve(root, path))) failures.push(`${path} is missing`);
 }
 // …and the features removed in 1.5 are gone.

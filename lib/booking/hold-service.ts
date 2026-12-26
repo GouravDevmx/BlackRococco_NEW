@@ -40,6 +40,7 @@ export async function createOrMoveHold(input: {
       technicianId: item.technician.id,
       startAt: item.startAt,
       endAt: item.endAt,
+      bundleId: item.bundleId,
     }));
     const hold = await tx.bookingHold.upsert({
       where: { tokenHash },

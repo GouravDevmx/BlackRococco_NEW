@@ -3,7 +3,7 @@ import { Prisma, type NotificationChannel, type NotificationType } from "@prisma
 import { db } from "../../lib/db";
 import { AppError } from "../../lib/errors";
 import { hasPermission, type Permission } from "../../lib/permissions";
-import { atLocal, createTestCatalog, hasIntegrationDatabase, resetTestScope, type TestCatalog } from "./helpers";
+import { atLocal, createTestCatalog, hasIntegrationDatabase, resetTestScope, type TestCatalog, setDepositRule } from "./helpers";
 
 const staff = vi.hoisted(() => ({
   user: null as null | { id: string; name: string; email: string; role: "OWNER" | "MANAGER" | "RECEPTIONIST" | "TECHNICIAN"; technicianId: null; mustChangePassword: false },
@@ -239,6 +239,7 @@ describeDb("BR-04 notification timing and failures", () => {
     let phoneSeq = 0;
     async function book(serviceId = catalog.depositServiceId) {
       phoneSeq += 1;
+      await setDepositRule(serviceId === catalog.depositServiceId ? 10000 : 0);
       const created = await createBooking({
         name: "Ana López",
         phone: `+5233145${String(phoneSeq).padStart(5, "0")}`,

@@ -3,15 +3,21 @@ import { zonedDateTimeToUtc } from "../timezone";
 export type RequestedService = {
   serviceId: string;
   technicianId?: string | null;
+  /** Set when the service is booked as part of a bundle. */
+  bundleId?: string | null;
 };
 
 export type PlanService = {
   id: string;
   name: string;
   category: string;
+  /** Price and deposit share for this visit (a bundle shares its price among its services). */
   priceCents: number;
   durationMinutes: number;
   depositCents: number;
+  /** Main category: services of different main categories can be done at the same time. */
+  groupKey: string;
+  groupOrder: number;
 };
 
 type PlanSchedule = { dayOfWeek: number; startMinutes: number; endMinutes: number };
@@ -35,6 +41,7 @@ type VisitPlanItem = {
   depositCents: number;
   technicianId: string;
   technicianName: string;
+  bundleId: string | null;
   startAt: Date;
   endAt: Date;
 };
@@ -45,6 +52,8 @@ export type VisitPlan = {
   visitDurationMinutes: number;
   totalPriceCents: number;
   totalDepositCents: number;
+  /** Minutes the shorter parts start after the visit begins (0 when everything starts together). */
+  waitMinutes: number;
   items: VisitPlanItem[];
 };
 
@@ -125,26 +134,51 @@ function planKey(plan: VisitPlan) {
   ].join("|");
 }
 
+/** Step for starting a shorter part a little later inside the visit. */
+const INNER_STEP_MINUTES = 15;
+/** Search effort per start time, so an unusual request can never stall the page. */
+const MAX_STEPS_PER_START = 4000;
+
+type Selection = { request: RequestedService; service: PlanService; position: number };
+type Group = { key: string; order: number; firstPosition: number; items: Selection[]; minutes: number };
+
+/** Services grouped by main category, in the order the visit is planned (longest part first). */
+export function visitGroups<T extends { service: { groupKey: string; groupOrder: number; durationMinutes: number }; position: number }>(selections: T[]) {
+  const groups = new Map<string, { key: string; order: number; firstPosition: number; items: T[]; minutes: number }>();
+  for (const selection of [...selections].sort((left, right) => left.position - right.position)) {
+    const key = selection.service.groupKey;
+    const group = groups.get(key) ?? { key, order: selection.service.groupOrder, firstPosition: selection.position, items: [], minutes: 0 };
+    group.items.push(selection);
+    group.minutes += selection.service.durationMinutes;
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((left, right) => right.minutes - left.minutes || left.order - right.order || left.firstPosition - right.firstPosition);
+}
+
 /**
- * Finds valid visit plans for a set of services: each service begins when the
- * previous one ends, each with a specialist who offers it and is free then.
+ * Finds valid visit plans. Services of the same main category follow one another
+ * (same hands); different main categories, such as Manos and Pies, are done at the
+ * same time by different specialists. The visit lasts as long as its longest part:
+ * a shorter part may start a little later (when its specialist is finishing another
+ * client) as long as it ends by then.
  */
 export function buildVisitPlans(input: BuildInput): VisitPlan[] {
   if (!Number.isInteger(input.slotMinutes) || input.slotMinutes < 5) return [];
   if (!input.requests.length || input.requests.length > 8) return [];
 
   const serviceById = new Map(input.services.map((service) => [service.id, service]));
-  const requested = input.requests.map((request, position) => {
+  const selections: Selection[] = [];
+  for (const [position, request] of input.requests.entries()) {
     const service = serviceById.get(request.serviceId);
-    if (!service) return null;
-    return { request, service, position };
-  });
-  if (requested.some((item) => !item)) return [];
-  const selections = requested.filter((item): item is NonNullable<typeof item> => Boolean(item));
-
-  const visitDurationMinutes = selections.reduce((total, item) => total + item.service.durationMinutes, 0);
+    if (!service) return [];
+    selections.push({ request, service, position });
+  }
+  const groups: Group[] = visitGroups(selections);
+  const visitDurationMinutes = Math.max(...groups.map((group) => group.minutes));
   const totalPriceCents = selections.reduce((total, item) => total + item.service.priceCents, 0);
   const totalDepositCents = selections.reduce((total, item) => total + item.service.depositCents, 0);
+  const innerStep = Math.min(INNER_STEP_MINUTES, input.slotMinutes);
+
   const candidateStarts = new Set<number>();
   for (const technician of input.technicians) {
     for (const window of technician.schedules) {
@@ -161,6 +195,15 @@ export function buildVisitPlans(input: BuildInput): VisitPlan[] {
   const seen = new Set<string>();
   const maxPlans = Math.max(1, Math.min(input.limit ?? 120, 500));
   const sortedStarts = [...candidateStarts].sort((left, right) => left - right);
+  const techniciansFor = (selection: Selection, previous: string | undefined) =>
+    input.technicians
+      .filter(
+        (technician) =>
+          technician.serviceIds.includes(selection.service.id) &&
+          (!selection.request.technicianId || technician.id === selection.request.technicianId),
+      )
+      // Within one part, the same specialist goes on with the next service when she can.
+      .sort((left, right) => Number(right.id === previous) - Number(left.id === previous) || left.name.localeCompare(right.name, "es-MX"));
 
   for (const commonStartMinute of sortedStarts) {
     let commonStartAt: Date;
@@ -172,14 +215,18 @@ export function buildVisitPlans(input: BuildInput): VisitPlan[] {
     if (commonStartAt < input.minimumStart) continue;
 
     const assigned: VisitPlanItem[] = [];
-    const solutions: VisitPlanItem[][] = [];
-    const search = (index: number, offset: number) => {
-      if (solutions.length >= 4) return;
-      if (index >= selections.length) {
-        solutions.push([...assigned]);
+    const solutions: { items: VisitPlanItem[]; wait: number }[] = [];
+    let steps = 0;
+    let wait = 0;
+
+    const placeItem = (groupIndex: number, itemIndex: number, offset: number) => {
+      if (solutions.length >= 4 || steps++ > MAX_STEPS_PER_START) return;
+      const group = groups[groupIndex];
+      if (itemIndex >= group.items.length) {
+        placeGroup(groupIndex + 1);
         return;
       }
-      const selection = selections[index];
+      const selection = group.items[itemIndex];
       const startMinute = commonStartMinute + offset;
       let startAt: Date;
       try {
@@ -188,15 +235,8 @@ export function buildVisitPlans(input: BuildInput): VisitPlan[] {
         return;
       }
       const endAt = new Date(startAt.getTime() + selection.service.durationMinutes * 60_000);
-      const technicians = input.technicians
-        .filter(
-          (technician) =>
-            technician.serviceIds.includes(selection.service.id) &&
-            (!selection.request.technicianId || technician.id === selection.request.technicianId),
-        )
-        .sort((left, right) => left.name.localeCompare(right.name, "es-MX"));
-
-      for (const technician of technicians) {
+      const previous = itemIndex ? assigned[assigned.length - 1]?.technicianId : undefined;
+      for (const technician of techniciansFor(selection, previous)) {
         if (
           !technicianAvailable({
             technician,
@@ -221,37 +261,59 @@ export function buildVisitPlans(input: BuildInput): VisitPlan[] {
           depositCents: selection.service.depositCents,
           technicianId: technician.id,
           technicianName: technician.name,
+          bundleId: selection.request.bundleId ?? null,
           startAt,
           endAt,
         });
-        search(index + 1, offset + selection.service.durationMinutes);
+        placeItem(groupIndex, itemIndex + 1, offset + selection.service.durationMinutes);
         assigned.pop();
+        if (solutions.length >= 4) return;
       }
     };
-    search(0, 0);
+    const placeGroup = (groupIndex: number) => {
+      if (groupIndex >= groups.length) {
+        solutions.push({ items: [...assigned], wait });
+        return;
+      }
+      const slack = visitDurationMinutes - groups[groupIndex].minutes;
+      for (let offset = 0; offset <= slack; offset += innerStep) {
+        wait += offset;
+        placeItem(groupIndex, 0, offset);
+        wait -= offset;
+        if (solutions.length >= 4 || steps > MAX_STEPS_PER_START) return;
+      }
+    };
+    placeGroup(0);
 
-    for (const items of solutions) {
-      const startAt = new Date(Math.min(...items.map((item) => item.startAt.getTime())));
-      const endAt = new Date(Math.max(...items.map((item) => item.endAt.getTime())));
+    for (const solution of solutions) {
+      const startAt = new Date(Math.min(...solution.items.map((item) => item.startAt.getTime())));
+      const endAt = new Date(Math.max(...solution.items.map((item) => item.endAt.getTime())));
       const plan: VisitPlan = {
         startAt,
         endAt,
         visitDurationMinutes,
         totalPriceCents,
         totalDepositCents,
-        items: [...items].sort((left, right) => left.position - right.position),
+        waitMinutes: solution.wait,
+        items: [...solution.items].sort((left, right) => left.position - right.position),
       };
       const key = planKey(plan);
       if (seen.has(key)) continue;
       seen.add(key);
       plans.push(plan);
-      if (plans.length >= maxPlans) return plans;
+      if (plans.length >= maxPlans) return sortPlans(plans);
     }
   }
 
+  return sortPlans(plans);
+}
+
+/** Earliest first; at the same time, everything starting together first, then by specialist names. */
+function sortPlans(plans: VisitPlan[]) {
   return plans.sort((left, right) => {
     const time = left.startAt.getTime() - right.startAt.getTime();
     if (time) return time;
+    if (left.waitMinutes !== right.waitMinutes) return left.waitMinutes - right.waitMinutes;
     return left.items
       .map((item) => item.technicianName)
       .join("|")

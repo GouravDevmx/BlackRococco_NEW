@@ -125,34 +125,55 @@ def main():
             shot(owner, "01-admin-agenda")
         _()
 
-        @step("Owner adds the subcategory “Gelish” inside Manos, and nothing can go a level deeper")
+        @step("Categories live in Configuración: she adds the subcategory “Gelish” inside Manos, and nothing can go a level deeper")
         def _():
-            tab("Servicios")
-            manos = owner.locator(".catalog-category", has=owner.locator("h3", has_text="Manos"))
-            expect(manos.locator(".catalog-sub h4")).to_have_text(["Gel", "Extensiones", "Retiros"], timeout=15000)
+            tab("Configuración")
+            panel = owner.locator("section", has=owner.get_by_role("heading", name="Categorías"))
+            manos = panel.locator(".category-list > li", has=owner.locator(".category-row strong", has_text="Manos"))
+            expect(manos.locator(".category-subs .category-name span")).to_have_text(["Gel", "Extensiones", "Retiros"], timeout=15000)
             manos.get_by_role("button", name="+ Subcategoría en Manos").click()
             owner.get_by_label("Nueva subcategoría en Manos").fill("Gelish")
             owner.get_by_role("button", name="Crear").click()
-            expect(owner.locator(".alert.success")).to_have_text("Subcategoría creada.")
-            expect(manos.locator(".catalog-sub h4")).to_have_text(["Gel", "Extensiones", "Retiros", "Gelish"])
+            expect(panel.locator(".alert.success")).to_have_text("Subcategoría creada.")
+            expect(manos.locator(".category-subs .category-name span")).to_have_text(["Gel", "Extensiones", "Retiros", "Gelish"])
             # Subcategories have no "+ Subcategoría" button of their own: two levels only.
-            expect(manos.locator(".catalog-sub").get_by_role("button", name=re.compile(r"^\+ Subcategoría"))).to_have_count(0)
+            expect(manos.locator(".category-subs").get_by_role("button", name=re.compile(r"^\+ Subcategoría"))).to_have_count(0)
+            shot(owner, "02a-categories")
         _()
 
-        @step("Owner creates “Gelish con diseño” at $450.50 with a $150 deposit; every specialist is ticked for her")
+        @step("Renaming and reordering categories in Configuración are reflected on the public menu")
         def _():
-            gelish = owner.locator(".catalog-sub", has=owner.locator("h4", has_text="Gelish"))
-            gelish.get_by_role("button", name="+ Servicio en Gelish").click()
+            panel = owner.locator("section", has=owner.get_by_role("heading", name="Categorías"))
+            panel.locator(".category-subs li", has_text="Retiros").get_by_role("button", name="Renombrar").click()
+            editor = panel.locator("form.inline-edit")
+            editor.get_by_label("Nombre").fill("Retiro de producto")
+            editor.get_by_role("button", name="Guardar").click()
+            expect(panel.locator(".category-name span", has_text="Retiro de producto")).to_be_visible(timeout=15000)
+            panel.get_by_role("button", name="Subir Pies").click()
+            expect(panel.locator(".category-list > li > .category-row strong")).to_have_text(["Pies", "Manos"], timeout=15000)
+            page = owner_ctx.new_page()
+            page.goto(f"{BASE}/")
+            expect(page.locator(".hx-menu-title")).to_have_text(["Pies", "Manos"])
+            page.close()
+            panel.get_by_role("button", name="Subir Manos").click()
+            expect(panel.locator(".category-list > li > .category-row strong")).to_have_text(["Manos", "Pies"], timeout=15000)
+        _()
+
+        @step("A new service takes six fields: “Gelish con diseño” at $450.50, 1 h, in Manos › Gelish; the whole team does it")
+        def _():
+            tab("Servicios")
+            owner.get_by_role("button", name="+ Nuevo servicio").click()
             drawer = owner.get_by_role("dialog", name="Nuevo servicio")
             drawer.get_by_label("Nombre").fill("Gelish con diseño")
-            drawer.get_by_label("Descripción").fill("Gelish semipermanente con arte a mano alzada.")
-            drawer.get_by_label("Duración (min)").fill("60")
+            drawer.get_by_label("Categoría").select_option(label="Manos › Gelish")
             drawer.get_by_label("Precio ($)").fill("450.50")
-            drawer.get_by_label("Anticipo ($)").fill("150")
-            for name in ("Sofía", "Mariana", "Camila"):
-                expect(drawer.get_by_label(name)).to_be_checked()
-            drawer.get_by_role("button", name="Guardar servicio").click()
-            expect(owner.locator(".alert.success")).to_have_text("Servicio guardado.", timeout=15000)
+            drawer.get_by_label("Duración").select_option(label="1 h")
+            drawer.get_by_label("Descripción corta (opcional)").fill("Gelish semipermanente con arte a mano alzada.")
+            # Nothing else to set: no deposit or specialist boxes here.
+            expect(drawer.get_by_label("Anticipo ($)")).to_have_count(0)
+            expect(drawer.get_by_role("checkbox", name="Sofía")).to_have_count(0)
+            drawer.get_by_role("button", name="Crear servicio").click()
+            expect(owner.locator(".alert.success")).to_have_text("Servicio creado. Ahora puedes agregarle fotos.", timeout=15000)
             edit = owner.get_by_role("dialog", name="Editar servicio")
             # Without the Supabase key the photo button is replaced by a clear note, not an error.
             expect(owner.locator(".notice", has_text="Las fotos aún no están conectadas")).to_be_visible()
@@ -160,26 +181,30 @@ def main():
             expect(edit.get_by_role("heading", name="Fotos (0 de 6)")).to_be_visible()
             shot(owner, "02-new-service")
             edit.get_by_role("button", name="Cerrar").click()
-            expect(gelish.locator(".catalog-services li")).to_contain_text("60 min, $450.50, anticipo $150")
-        _()
-
-        @step("Renaming and reordering are reflected on the public menu")
-        def _():
-            retiros = owner.locator(".catalog-sub", has=owner.locator("h4", has_text="Retiros"))
-            retiros.get_by_role("button", name="Renombrar").click()
-            editor = owner.locator("form.inline-edit")
-            editor.get_by_label("Nombre").fill("Retiro de producto")
-            editor.get_by_role("button", name="Guardar").click()
-            expect(owner.locator(".catalog-sub h4", has_text="Retiro de producto")).to_be_visible(timeout=15000)
-            owner.get_by_role("button", name="Subir Pies").click()
-            expect(owner.locator(".catalog-category h3")).to_have_text(["Pies", "Manos"], timeout=15000)
+            gelish = owner.locator(".catalog-sub", has=owner.locator("h4", has_text="Gelish"))
+            expect(gelish.locator(".catalog-services li")).to_contain_text("1 h · $450.50")
+            assert sql("select count(*) from \"TechnicianService\" ts join \"Service\" s on s.id=ts.\"serviceId\" where s.name='Gelish con diseño'") == "3"
             page = owner_ctx.new_page()
             page.goto(f"{BASE}/")
-            expect(page.locator(".hx-menu-title")).to_have_text(["Pies", "Manos"])
             expect(page.locator(".hx-service", has_text="Gelish con diseño")).to_contain_text("$450.50")
             page.close()
-            owner.get_by_role("button", name="Subir Manos").click()
-            expect(owner.locator(".catalog-category h3")).to_have_text(["Manos", "Pies"], timeout=15000)
+        _()
+
+        @step("She creates the bundle “Manos y pies” (Gelish con diseño + Pedicure spa) at $900: 1 h 15 min, done at the same time")
+        def _():
+            owner.get_by_role("button", name="+ Nuevo paquete").click()
+            drawer = owner.get_by_role("dialog", name="Nuevo paquete")
+            drawer.get_by_label("Nombre").fill("Manos y pies")
+            drawer.locator(".chip", has_text="Gelish con diseño").click()
+            drawer.locator(".chip", has_text="Pedicure spa").click()
+            drawer.get_by_label("Precio del paquete ($)").fill("900")
+            expect(drawer.get_by_role("status")).to_contain_text("Por separado: $1,000.50. Duración: 1 h 15 min, porque se hacen al mismo tiempo")
+            shot(owner, "02c-new-bundle")
+            drawer.get_by_role("button", name="Crear paquete").click()
+            expect(owner.locator(".alert.success")).to_have_text("Paquete guardado.", timeout=15000)
+            bundles = owner.locator(".catalog-category", has=owner.get_by_role("heading", name="Paquetes"))
+            expect(bundles).to_contain_text("Gelish con diseño + Pedicure spa")
+            expect(bundles).to_contain_text("1 h 15 min (al mismo tiempo) · $900.00, por separado $1,000.50")
         _()
 
         @step("A new specialist starts with Monday–Saturday 10:00–19:00 and every service; a lunch break is one tap")
@@ -216,6 +241,15 @@ def main():
             owner.get_by_role("button", name="Guardar configuración").click()
             expect(owner.locator(".alert.success")).to_contain_text("Configuración guardada", timeout=15000)
             expect(owner.get_by_label("Instagram")).to_have_value("blackrococo.gdl")
+        _()
+
+        @step("The deposit is one rule in Configuración: a fixed $300 per visit")
+        def _():
+            owner.get_by_label("Un monto fijo por cita").check()
+            owner.get_by_label("Monto ($)").fill("300")
+            owner.get_by_role("button", name="Guardar configuración").click()
+            expect(owner.locator(".alert.success")).to_contain_text("Configuración guardada", timeout=15000)
+            assert sql("select \"depositMode\" || ':' || \"depositFixedCents\" from \"SalonSettings\"") == "FIXED:30000"
         _()
 
         @step("Galería in the admin explains that photos need the storage key; the public Galería invites to Instagram")
@@ -273,7 +307,7 @@ def main():
         @step("The menu opens straight on the services, with a tab per category and nothing to scroll sideways")
         def _():
             guest.goto(f"{BASE}/booking")
-            expect(guest.locator(".bk-cats button")).to_have_text(["Manos", "Pies"])
+            expect(guest.locator(".bk-cats button")).to_have_text(["Manos", "Pies", "Paquetes"])
             expect(guest.locator(".bk-sub h3")).to_have_text(["Gel", "Extensiones", "Retiro de producto", "Gelish"])
             expect(guest.locator(".bk-bar")).to_be_hidden()
             assert guest.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -284,7 +318,7 @@ def main():
         def _():
             item = guest.locator(".bk-item", has_text="Gelish con diseño")
             expect(item).to_contain_text("$450.50")
-            expect(item).to_contain_text("Anticipo de $150 para apartar")
+            expect(item).to_contain_text("1 h")
             item.locator(".bk-pick").click()
             expect(item.locator(".bk-pick")).to_have_attribute("aria-pressed", "true")
             expect(guest.locator(".bk-cats button", has_text="Manos")).to_contain_text("1")
@@ -293,22 +327,23 @@ def main():
             shot(guest, "04-booking-service")
         _()
 
-        @step("Another category's service adds to the same visit; the bar adds up time and price")
+        @step("Adding Pies to Manos: both are done at the same time, so the visit lasts the longest one (1 h 15 min), and prices add up")
         def _():
             guest.get_by_role("tab", name="Pies").click()
             guest.locator(".bk-item", has_text="Pedicure spa").locator(".bk-pick").click()
             bar = guest.locator(".bk-bar")
             expect(bar).to_contain_text("Gelish con diseño + Pedicure spa")
-            expect(bar).to_contain_text("2 h 15 min")
+            expect(guest.get_by_test_id("visit-length")).to_have_text("1 h 15 min, al mismo tiempo")
             expect(bar).to_contain_text("$1,000.50")
         _()
 
-        @step("Times come grouped by part of the day, with specialists who do both services")
+        @step("Times fit the whole visit and show when it ends; she picks who does Manos, another specialist does Pies at the same time")
         def _():
             guest.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
             expect(guest.get_by_role("heading", name="¿Cuándo te esperamos?")).to_be_visible()
-            chips = guest.locator(".bk-field", has_text="Con quién").locator("button")
-            expect(chips).to_have_text(["Sin preferencia", "Camila", "Lucía", "Mariana", "Sofía"])
+            field = guest.locator(".bk-field", has_text="Con quién (Manos)")
+            expect(field).to_contain_text("Pies lo hace otra especialista al mismo tiempo.")
+            expect(field.locator("button")).to_have_text(["Sin preferencia", "Camila", "Lucía", "Mariana", "Sofía"])
             guest.locator(".bk-other-date input").fill(tuesday)
             expect(guest.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
             expect(guest.locator(".bk-period h3").first).to_have_text("Mañana")
@@ -318,6 +353,10 @@ def main():
             first = guest.locator(".visit-plan-option").first
             state["guest_start"] = first.get_attribute("data-start") or ""
             state["guest_clock"] = clock(first.inner_text())
+            start = dt.datetime.fromisoformat(state["guest_start"].replace("Z", "+00:00")) - dt.timedelta(hours=6)
+            ends = start + dt.timedelta(minutes=75)
+            expect(first).to_contain_text(f"hasta {ends:%I:%M}")
+            assert len(set((first.get_attribute("data-technicians") or "").split(","))) == 2, "manos and pies need two specialists"
             shot(guest, "05-booking-times")
             first.click()
             # Choosing a time holds it and goes straight to her details.
@@ -330,6 +369,7 @@ def main():
             guest.get_by_label("Nombre completo").fill(GUEST["name"])
             guest.get_by_label("Teléfono", exact=True).fill(GUEST["phone"])
             expect(guest.get_by_test_id("summary-when")).to_have_attribute("data-start", state["guest_start"])
+            expect(guest.locator(".bk-together")).to_contain_text("Manos y Pies al mismo tiempo: 1 h 15 min en total")
             expect(guest.get_by_test_id("final-total")).to_have_text("$1,000.50")
             expect(guest.get_by_test_id("deposit-due")).to_have_text("$300")
             expect(guest.get_by_test_id("balance-due")).to_have_text("$700.50")
@@ -346,6 +386,8 @@ def main():
             expect(guest.locator("dt", has_text="Inicio").locator("xpath=following-sibling::dd")).to_contain_text(state["guest_clock"])
             saved = sql(f"select a.\"bookedPriceCents\", a.\"bookedDepositCents\", a.status from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='{GUEST['e164']}'")
             assert saved == "100050|30000|PENDING", saved
+            together = sql(f"select count(distinct i.\"startAt\") || '|' || count(distinct i.\"technicianId\") || '|' || a.\"bookedDurationMinutes\" from \"AppointmentItem\" i join \"Appointment\" a on a.id=i.\"appointmentId\" join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='{GUEST['e164']}' group by a.\"bookedDurationMinutes\"")
+            assert together == "1|2|75", together
             shot(guest, "07-booking-received")
         _()
 
@@ -376,6 +418,35 @@ def main():
             alert.get_by_role("button", name="Reintentar").click()
             expect(guest.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
             expect(alert).to_have_count(0)
+        _()
+
+        @step("A bundle from the Paquetes tab is booked at its own price ($900), with Manos and Pies at the same time")
+        def _():
+            bundle_id = sql("select id from \"ServiceBundle\" where name='Manos y pies'")
+            page = guest_ctx.new_page()
+            page.goto(f"{BASE}/booking?paquete={bundle_id}")
+            expect(page.get_by_role("tab", name="Paquetes")).to_have_attribute("aria-selected", "true")
+            item = page.locator(".bk-item", has_text="Manos y pies")
+            expect(item.locator(".bk-pick")).to_have_attribute("aria-pressed", "true")
+            expect(item).to_contain_text("Incluye Gelish con diseño + Pedicure spa") if item.locator(".bk-includes").count() else expect(item).to_contain_text("Gelish con diseño + Pedicure spa")
+            expect(item.locator("s")).to_have_text("$1,000.50")
+            expect(page.get_by_test_id("visit-length")).to_have_text("1 h 15 min, al mismo tiempo")
+            expect(page.locator(".bk-bar")).to_contain_text("$900")
+            page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
+            page.locator(".bk-other-date input").fill(wednesday)
+            page.locator(".visit-plan-option").first.click(timeout=20000)
+            expect(page.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)
+            expect(page.locator(".bk-review")).to_contain_text("Paquete Manos y pies")
+            expect(page.get_by_test_id("final-total")).to_have_text("$900")
+            expect(page.get_by_test_id("deposit-due")).to_have_text("$300")
+            page.get_by_label("Nombre completo").fill("Paquete Clienta")
+            page.get_by_label("Teléfono", exact=True).fill("33 3333 5555")
+            page.locator(".policy-check input").check()
+            page.get_by_role("button", name="Reservar y pagar anticipo").click()
+            page.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
+            saved = sql("select a.\"bookedServiceName\" || '|' || a.\"bookedPriceCents\" || '|' || a.\"bookedDurationMinutes\" || '|' || (select sum(i.\"bookedPriceCents\") from \"AppointmentItem\" i where i.\"appointmentId\"=a.id and i.\"bookedBundleName\"='Manos y pies') from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='+523333335555'")
+            assert saved == "Paquete Manos y pies|90000|75|90000", saved
+            page.close()
         _()
 
         # ---------------- Journey 3: staff work the booking ----------------
@@ -618,6 +689,12 @@ def main():
         def _():
             manage_url = slots.url
             open_in_agenda(wednesday, "Daniela Ruiz")
+            # Every visit asks for the salon's deposit: staff record the transfer first.
+            panel = owner.locator(".detail-panel")
+            panel.locator("summary", has_text="Confirmar depósito").click()
+            panel.get_by_role("button", name="Transferencia").click()
+            expect(panel.locator("summary", has_text="Confirmar depósito")).to_have_count(0, timeout=15000)
+            slots.goto(manage_url)
             banner = slots.locator('[data-testid="status-banner"]')
             chip = slots.locator(".appointment-heading .status")
             expect(banner).to_contain_text("Cita confirmada", timeout=15000)

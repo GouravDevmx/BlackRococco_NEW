@@ -17,6 +17,9 @@ export type AdminSettings = {
   customerLoginCodeMinutes: number;
   manualPaymentInstructions: string | null;
   instagram: string | null;
+  depositMode: "NONE" | "PERCENT" | "FIXED";
+  depositPercent: number;
+  depositFixedCents: number;
 };
 
 export type AdminCategory = {
@@ -37,10 +40,19 @@ export type AdminService = {
   photos: AdminPhoto[];
   priceCents: number;
   durationMinutes: number;
-  depositCents: number;
   sortOrder: number;
   active: boolean;
   technicianIds: string[];
+};
+
+export type AdminBundle = {
+  id: string;
+  name: string;
+  description: string | null;
+  priceCents: number;
+  sortOrder: number;
+  active: boolean;
+  serviceIds: string[];
 };
 
 export type ScheduleWindow = {

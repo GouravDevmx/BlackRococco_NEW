@@ -61,8 +61,8 @@ Nothing needs to be installed on your computer. Allow about 45 minutes the first
 
 1. Go to `https://<your address>/admin/setup`. Enter your name, email and a strong password, plus the **setup token** (the `ADMIN_BOOTSTRAP_TOKEN` value). This creates the owner account and only works once.
 2. In the staff area:
-   - **Configuración:** salon name, address, WhatsApp with +52 (the floating WhatsApp button needs it), Instagram, deposit instructions, cancellation hours, deposit hold time.
-   - **Servicios:** first a category (for example *Manos*), inside it subcategories (*Manicura*, *Gelish*), and in each subcategory its services with price, deposit, duration and up to 6 photos.
+   - **Configuración:** the categories of your menu (for example *Manos* and *Pies*; subcategories are optional), salon name, address, WhatsApp with +52 (the floating WhatsApp button needs it), Instagram, the deposit rule (none, a percentage or a fixed amount per visit), deposit instructions, cancellation hours, deposit hold time.
+   - **Servicios:** each service with name, category, price, time, a short description and up to 6 photos; the whole team does a new service unless you untick someone in Equipo. **Paquetes** are services sold together at their own price (for example *Manos y pies*).
    - **Equipo:** each specialist. She starts with Monday–Saturday 10:00–19:00 and every service ticked; untick days, change hours or add a lunch break with one tap. A service only shows to clients once someone with hours performs it; Servicios warns you otherwise.
    - **Galería:** photos of your work (up to 60). They appear in the Galería tab of the site and on the home page.
 3. From your phone, book a visit as a client would. Then confirm the transfer in the agenda and cancel it again.

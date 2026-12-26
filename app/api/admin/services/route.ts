@@ -11,12 +11,11 @@ const fields = {
   description: z.string().trim().max(500).nullable(),
   priceCents: z.number().int().min(0).max(10_000_000),
   durationMinutes: z.number().int().min(5).max(720),
-  depositCents: z.number().int().min(0).max(10_000_000),
   active: z.boolean(),
   sortOrder: z.number().int().min(-10_000).max(10_000),
   technicianIds: z.array(z.string().min(1).max(100)).max(100),
 };
-const createSchema = z.object({ ...fields, sortOrder: fields.sortOrder.optional(), active: fields.active.default(true) });
+const createSchema = z.object({ ...fields, sortOrder: fields.sortOrder.optional(), active: fields.active.default(true), technicianIds: fields.technicianIds.optional() });
 const updateSchema = z.object({ id: z.string().min(1).max(100) }).extend(z.object(fields).partial().shape);
 const deleteSchema = z.object({ id: z.string().min(1).max(100) });
 
@@ -31,10 +30,11 @@ async function existingTechnicians(ids: string[]) {
   return unique;
 }
 
-/** Services hang from a subcategory (a category with a parent). */
-async function assertSubcategory(categoryId: string) {
-  const category = await db.serviceCategory.findUnique({ where: { id: categoryId }, select: { parentId: true } });
-  if (!category?.parentId) throw invalid("Elige una subcategoría para el servicio.");
+/** A service goes in a category or in one of its subcategories. */
+async function assertCategory(categoryId: string) {
+  if (!(await db.serviceCategory.findUnique({ where: { id: categoryId }, select: { id: true } }))) {
+    throw invalid("Elige la categoría del servicio.");
+  }
 }
 
 export async function GET(request: Request) {
@@ -65,9 +65,11 @@ export async function POST(request: Request) {
     const parsed = createSchema.safeParse(await readJson(request));
     if (!parsed.success) throw invalid();
     const { technicianIds, sortOrder, ...data } = parsed.data;
-    if (data.depositCents > data.priceCents) throw invalid("El anticipo no puede ser mayor al precio.");
-    await assertSubcategory(data.categoryId);
-    const ids = await existingTechnicians(technicianIds);
+    await assertCategory(data.categoryId);
+    // A new service is offered by the whole team; a specialist can be taken off it in Equipo.
+    const ids = technicianIds
+      ? await existingTechnicians(technicianIds)
+      : (await db.technician.findMany({ where: { active: true }, select: { id: true } })).map((technician) => technician.id);
     const last = await db.service.aggregate({ where: { categoryId: data.categoryId }, _max: { sortOrder: true } });
     const service = await db.service.create({
       data: {
@@ -90,10 +92,7 @@ export async function PATCH(request: Request) {
     const { id, technicianIds, ...data } = parsed.data;
     const current = await db.service.findUnique({ where: { id } });
     if (!current) throw new AppError("Servicio no encontrado.", 404, "SERVICE_NOT_FOUND");
-    if ((data.depositCents ?? current.depositCents) > (data.priceCents ?? current.priceCents)) {
-      throw invalid("El anticipo no puede ser mayor al precio.");
-    }
-    if (data.categoryId) await assertSubcategory(data.categoryId);
+    if (data.categoryId) await assertCategory(data.categoryId);
     const ids = technicianIds && (await existingTechnicians(technicianIds));
     const service = await db.service.update({
       where: { id },
@@ -116,9 +115,12 @@ export async function DELETE(request: Request) {
     if (!parsed.success) throw invalid();
     const service = await db.service.findUnique({
       where: { id: parsed.data.id },
-      select: { photos: { select: { path: true } }, _count: { select: { appointmentItems: true, appointments: true } } },
+      select: { photos: { select: { path: true } }, _count: { select: { appointmentItems: true, appointments: true, bundleItems: true } } },
     });
     if (!service) throw new AppError("Servicio no encontrado.", 404, "SERVICE_NOT_FOUND");
+    if (service._count.bundleItems) {
+      throw new AppError("Este servicio está en un paquete: quítalo del paquete primero, u ocúltalo.", 409, "SERVICE_IN_BUNDLE");
+    }
     if (service._count.appointmentItems || service._count.appointments) {
       throw new AppError("Este servicio ya tiene citas: ocúltalo en lugar de borrarlo.", 409, "SERVICE_HAS_APPOINTMENTS");
     }

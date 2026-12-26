@@ -18,7 +18,7 @@ import { POST as paymentPost } from "../../app/api/admin/appointments/payment/ro
 import { POST as managePost } from "../../app/api/public/appointments/manage/route";
 import { createBooking } from "../../lib/booking/booking-service";
 import { cancelAppointmentForCustomer } from "../../lib/booking/appointment-service";
-import { atLocal, createTestCatalog, hasIntegrationDatabase, resetTestScope, type TestCatalog } from "./helpers";
+import { atLocal, createTestCatalog, hasIntegrationDatabase, resetTestScope, type TestCatalog, setDepositRule } from "./helpers";
 
 const describeDb = hasIntegrationDatabase() ? describe : describe.skip;
 const prefix = "it-matrix";
@@ -38,6 +38,7 @@ function request(path: string, method: string, body: unknown) {
 
 async function book(serviceId: string, technicianId: string, minute: number) {
   phoneSeq += 1;
+  await setDepositRule(serviceId === catalog.depositServiceId ? 10000 : 0);
   const managementToken = `${randomUUID()}${randomUUID()}`;
   const created = await createBooking({
     name: "Clienta Matriz",

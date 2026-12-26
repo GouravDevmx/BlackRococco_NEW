@@ -1,3 +1,35 @@
+# Test report — Black Rococó 1.7.0
+
+## What changed
+
+- **Manos and Pies at the same time.** Services of different main categories are done together by two specialists. The visit lasts as long as its longest part: manos 3 h + pies 2 h is a 3 h visit, not 5 h. If one specialist is finishing another client, her part can start a little later as long as it ends within that time. Services of the same category (retiro + gelish) follow one another with the same specialist when possible. A time is never offered that would need one person for two things at once.
+- **Times that fit.** Only start times where the whole visit fits in someone's hours are listed, and each shows its end time ("10:00 a.m. · hasta 11:15 a.m."). The review shows who does each part and when.
+- **Bundles.** In Servicios, a bundle has a name, its services, its own price and an optional description. Clients see a Paquetes tab with the regular price crossed out; the bundle price is shared across its services on the booking.
+- **Simple service form.** Name, category, price, time (a list in 15-minute steps), a short description and photos. Categories and subcategories are created only in Configuración; Servicios just picks from them. A service can sit directly in a category. The whole team does a new service.
+- **One deposit rule.** Configuración: no deposit, a percentage of the visit total (rounded up to $10), or a fixed amount per visit.
+- **Shared visits** show both specialists' names in the agenda ("Ana y Bea") instead of "Equipo del salón".
+- Long links in "Mensajes por enviar" no longer push the phone screen sideways.
+
+## Results
+
+| Check | Result |
+| --- | --- |
+| Code tests (unit and PostgreSQL), database session in UTC and in Mexico City time | 35 files, 195 tests: 195 passed, 0 skipped, each |
+| New planner tests: 3 h + 2 h = 3 h with two specialists, staggered start, same-category sequence, never one person twice, preference, bundle prices, deposit rule | included above |
+| Upgrade check: 1.4 data → 1.5 → 1.6 → 1.7 | 8/8; old deposits become a 35 % rule on that data; schema matches with no extra columns; the new tables are closed to Supabase's public API |
+| Browser journeys (production build) | 36/36, including categories in Configuración, the six-field service form, a bundle created and booked at $900, Manos + Pies booked together (one start time, two specialists, 75 min) |
+| Page sweep: every page and staff section at 320, 390 and 1366 px | 0 problems |
+| Security probe | 41/41 (bundles added to the routes a specialist cannot change) |
+| First-day acceptance on an empty production-like database with the live settings | 35/35 |
+| TypeScript / ESLint / unused code (knip) | 0 errors / 0 errors, 11 deliberate `<img>` warnings / only `scripts/scheduler.mjs`, which `start.sh` starts |
+
+## Not tested here
+
+- A real upload to Supabase Storage (this workspace cannot reach it).
+- Real WhatsApp sending through Meta: not set up yet.
+
+---
+
 # Test report — Black Rococó 1.6.0
 
 ## What changed

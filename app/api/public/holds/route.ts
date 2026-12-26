@@ -9,6 +9,7 @@ const itemSchema = z.object({
   serviceId: z.string().min(1).max(100),
   technicianId: z.string().min(1).max(100),
   startAt: z.string().datetime({ offset: true }),
+  bundleId: z.string().min(1).max(100).nullable().optional(),
 });
 const createSchema = z.object({
   token: z.string().min(32).max(200),

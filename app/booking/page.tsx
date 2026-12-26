@@ -6,8 +6,8 @@ import { addLocalDays, isValidLocalDate, localToday } from "@/lib/timezone";
 
 export const dynamic = "force-dynamic";
 
-export default async function BookingPage({ searchParams }: { searchParams: Promise<{ service?: string; date?: string }> }) {
-  const [{ categories, technicians }, settings, query] = await Promise.all([publicCatalog(), getSalonSettings(), searchParams]);
+export default async function BookingPage({ searchParams }: { searchParams: Promise<{ service?: string; paquete?: string; date?: string }> }) {
+  const [{ categories, technicians, bundles }, settings, query] = await Promise.all([publicCatalog(), getSalonSettings(), searchParams]);
   const today = localToday(settings.timezone);
   const maxDate = addLocalDays(today, settings.bookingHorizonDays);
   const initialDate = query.date && isValidLocalDate(query.date) && query.date >= today && query.date <= maxDate ? query.date : undefined;
@@ -27,6 +27,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
       <div className="container booking-shell">
         <BookingForm
           categories={categories}
+          bundles={bundles}
           technicians={technicians}
           settings={{
             timezone: settings.timezone,
@@ -34,10 +35,12 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
             currency: settings.currency,
             cancellationCutoffHours: settings.cancellationCutoffHours,
             paymentHoldMinutes: settings.paymentHoldMinutes,
+            deposit: { depositMode: settings.depositMode, depositPercent: settings.depositPercent, depositFixedCents: settings.depositFixedCents },
           }}
           today={today}
           maxDate={maxDate}
           initialServiceIds={query.service ? [query.service] : []}
+          initialBundleIds={query.paquete ? [query.paquete] : []}
           initialDate={initialDate}
         />
       </div>

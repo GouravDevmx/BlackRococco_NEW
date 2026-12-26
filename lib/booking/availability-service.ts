@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import type { SalonSettings } from "@prisma/client";
-import { categoryLabel, categoryWithParent } from "../catalog";
+import { categoryLabel, categoryWithParent, mainCategory } from "../catalog";
 import { db } from "../db";
 import { AppError } from "../errors";
 import { getSalonSettings } from "../settings";
 import { addLocalDays, compareLocalDates, dayOfWeekForLocalDate, isValidLocalDate, localDayBounds, localToday } from "../timezone";
 import { withSerializableRetry } from "../transaction";
+import { loadVisitBundles } from "./bundles";
+import { priceVisit } from "./pricing";
 import { cleanupExpiredReservations } from "./slot-policy";
 import { buildVisitPlans, type PlanService, type RequestedService, type VisitPlan } from "./visit-plan";
 
@@ -19,6 +21,7 @@ type AvailabilityPlanItem = {
   depositCents: number;
   technicianId: string;
   technicianName: string;
+  bundleId: string | null;
   startAt: string;
   endAt: string;
 };
@@ -50,7 +53,20 @@ function serializePlan(plan: VisitPlan): AvailabilityPlan {
     visitDurationMinutes: plan.visitDurationMinutes,
     totalPriceCents: plan.totalPriceCents,
     totalDepositCents: plan.totalDepositCents,
-    items: plan.items.map((item) => ({ ...item, startAt: item.startAt.toISOString(), endAt: item.endAt.toISOString() })),
+    items: plan.items.map((item) => ({
+      position: item.position,
+      serviceId: item.serviceId,
+      serviceName: item.serviceName,
+      serviceCategory: item.serviceCategory,
+      priceCents: item.priceCents,
+      durationMinutes: item.durationMinutes,
+      depositCents: item.depositCents,
+      technicianId: item.technicianId,
+      technicianName: item.technicianName,
+      bundleId: item.bundleId,
+      startAt: item.startAt.toISOString(),
+      endAt: item.endAt.toISOString(),
+    })),
   };
 }
 
@@ -160,14 +176,28 @@ export async function getAvailability(input: {
   }
   await withSerializableRetry((tx) => cleanupExpiredReservations(tx, now));
 
-  const planServices = serviceRows.map((service) => ({
-    id: service.id,
-    name: service.name,
-    category: categoryLabel(service.category),
-    priceCents: service.priceCents,
-    durationMinutes: service.durationMinutes,
-    depositCents: service.depositCents,
-  }));
+  const bundles = await loadVisitBundles(db, input.services);
+  const priced = priceVisit(
+    input.services.map((request) => ({
+      serviceId: request.serviceId,
+      priceCents: serviceRows.find((service) => service.id === request.serviceId)!.priceCents,
+      bundleId: request.bundleId,
+    })),
+    bundles,
+    settings,
+  );
+  const planServices = input.services.map((request, index) => {
+    const service = serviceRows.find((row) => row.id === request.serviceId)!;
+    return {
+      id: service.id,
+      name: service.name,
+      category: categoryLabel(service.category),
+      priceCents: priced.prices[index],
+      durationMinutes: service.durationMinutes,
+      depositCents: priced.deposits[index],
+      ...mainCategory(service.category),
+    };
+  });
   const common = { services: input.services, planServices, settings, now, excludeAppointmentId: input.excludeAppointmentId };
   const plans = await plansForDate({ ...common, date: input.date, limit: input.limit });
 

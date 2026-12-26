@@ -226,35 +226,37 @@ with sync_playwright() as p:
         open_tab(owner, "Galería")
         expect(owner.locator(".notice", has_text="Las fotos aún no están conectadas")).to_be_visible(timeout=15000)
 
-    @step("Servicios starts empty; the owner builds Manos (Manicura, Gelish) and Pies (Pedicure)")
+    @step("Servicios starts empty and points to Configuración, where the owner builds Manos (Manicura, Gelish) and Pies (Pedicure)")
     def _():
         open_tab(owner, "Servicios")
-        expect(owner.locator(".empty-state")).to_contain_text("Empieza por una categoría", timeout=15000)
+        expect(owner.locator(".empty-state")).to_contain_text("Primero crea tus categorías", timeout=15000)
+        open_tab(owner, "Configuración")
+        panel = owner.locator("section", has=owner.get_by_role("heading", name="Categorías"))
         for top, subs in [("Manos", ["Manicura", "Gelish"]), ("Pies", ["Pedicure"])]:
-            owner.get_by_role("button", name="+ Nueva categoría").click()
+            panel.get_by_role("button", name="+ Nueva categoría").click()
             owner.get_by_label("Nueva categoría").fill(top)
             owner.get_by_role("button", name="Crear").click()
-            expect(owner.locator(".catalog-category h3", has_text=top)).to_be_visible(timeout=15000)
+            expect(panel.locator(".category-row strong", has_text=top)).to_be_visible(timeout=15000)
             for sub in subs:
-                owner.get_by_role("button", name=f"+ Subcategoría en {top}").click()
+                panel.get_by_role("button", name=f"+ Subcategoría en {top}").click()
                 owner.get_by_label(f"Nueva subcategoría en {top}").fill(sub)
                 owner.get_by_role("button", name="Crear").click()
-                expect(owner.locator(".catalog-sub h4", has_text=sub)).to_be_visible(timeout=15000)
+                expect(panel.locator(".category-subs .category-name span", has_text=sub)).to_be_visible(timeout=15000)
         assert sql('select count(*) from "ServiceCategory" where "parentId" is null') == "2"
         assert sql('select count(*) from "ServiceCategory" where "parentId" is not null') == "3"
 
-    @step("Owner adds two services; until someone with hours performs them, she is told and clients do not see them")
+    @step("Owner adds two services with name, category, price and time; until someone with hours performs them, she is told and clients do not see them")
     def _():
-        for sub, name, minutes, price, deposit in [("Gelish", "PRUEBA Gel", "45", "350", "0"), ("Manicura", "PRUEBA Rubber", "60", "450", "150")]:
-            owner.locator(".catalog-sub", has=owner.locator("h4", has_text=sub)).get_by_role("button", name=f"+ Servicio en {sub}").click()
+        open_tab(owner, "Servicios")
+        for category, name, minutes, price in [("Manos › Gelish", "PRUEBA Gel", "45 min", "350"), ("Manos › Manicura", "PRUEBA Rubber", "1 h", "450")]:
+            owner.get_by_role("button", name="+ Nuevo servicio").click()
             drawer = owner.get_by_role("dialog", name="Nuevo servicio")
-            expect(drawer).to_contain_text("Primero agrega a tu equipo en la sección Equipo.")
             drawer.get_by_label("Nombre").fill(name)
-            drawer.get_by_label("Duración (min)").fill(minutes)
+            drawer.get_by_label("Categoría").select_option(label=category)
             drawer.get_by_label("Precio ($)").fill(price)
-            drawer.get_by_label("Anticipo ($)").fill(deposit)
-            drawer.get_by_role("button", name="Guardar servicio").click()
-            expect(owner.locator(".alert.success")).to_have_text("Servicio guardado.", timeout=15000)
+            drawer.get_by_label("Duración").select_option(label=minutes)
+            drawer.get_by_role("button", name="Crear servicio").click()
+            expect(owner.locator(".alert.success")).to_have_text("Servicio creado. Ahora puedes agregarle fotos.", timeout=15000)
             owner.get_by_role("dialog", name="Editar servicio").get_by_role("button", name="Cerrar").click()
             expect(owner.locator(".notice", has_text=f"Nadie con horario realiza «{name}»")).to_be_visible()
         assert sql("select count(*) from \"Service\" where name like 'PRUEBA%'") == "2"
@@ -359,6 +361,15 @@ with sync_playwright() as p:
         other.context.close()
 
     marta = phone_page("client-marta")
+
+    @step("Owner asks for a $150 deposit on every visit with one rule in Configuración")
+    def _():
+        open_tab(owner, "Configuración")
+        owner.get_by_label("Un monto fijo por cita").check()
+        owner.get_by_label("Monto ($)").fill("150")
+        owner.get_by_role("button", name="Guardar configuración").click()
+        expect(owner.locator(".alert.success")).to_contain_text("Configuración guardada", timeout=15000)
+        assert sql("select \"depositMode\" || ':' || \"depositFixedCents\" from \"SalonSettings\"") == "FIXED:15000"
 
     @step("Marta books Rubber with Bea and sees the $150 deposit, the transfer instructions and a way to change her time")
     def _():
@@ -532,6 +543,11 @@ with sync_playwright() as p:
     def _():
         open_in_agenda(desk, wednesday, "PRUEBA Paseante")
         panel = desk.locator(".detail-panel")
+        # The salon asks a deposit on every visit: the desk records it before marking the visit.
+        if panel.locator("summary", has_text="Confirmar depósito").count():
+            panel.locator("summary", has_text="Confirmar depósito").click()
+            panel.get_by_role("button", name="Efectivo").click()
+            expect(panel.locator("summary", has_text="Confirmar depósito")).to_have_count(0, timeout=15000)
         if panel.get_by_role("button", name="Confirmada").count():
             panel.get_by_role("button", name="Confirmada").click()
             expect(desk.locator("body")).to_contain_text("Estado actualizado", timeout=15000)

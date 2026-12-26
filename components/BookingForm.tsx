@@ -3,13 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PhotoLightbox from "@/components/PhotoLightbox";
 import { sameVisit, type VisitRef } from "@/lib/booking/visit-match";
+import { depositFor, visitMinutes, type DepositRule } from "@/lib/booking/pricing";
 import { formatMoney } from "@/lib/format-money";
 import { cancellationPolicyText, CHANGE_POLICY } from "@/lib/policy-copy";
-import type { CatalogCategory, CatalogService, CatalogTechnician } from "@/lib/public-catalog";
+import { categoryServices, type CatalogBundle, type CatalogCategory, type CatalogPhoto, type CatalogService, type CatalogTechnician } from "@/lib/catalog-shape";
 import { userMessage } from "@/lib/user-message";
 
-type Settings = { timezone: string; locale: string; currency: string; cancellationCutoffHours: number; paymentHoldMinutes: number };
-type PlanItem = { position: number; serviceId: string; serviceName: string; technicianId: string; technicianName: string; startAt: string; endAt: string };
+type Settings = { timezone: string; locale: string; currency: string; cancellationCutoffHours: number; paymentHoldMinutes: number; deposit: DepositRule };
+type PlanItem = { position: number; serviceId: string; serviceName: string; priceCents: number; technicianId: string; technicianName: string; bundleId: string | null; startAt: string; endAt: string };
+/** One line of the visit as sent to the server: a service, alone or inside a bundle. */
+type Line = { serviceId: string; bundleId: string | null };
 type Plan = { id: string; startAt: string; endAt: string; visitDurationMinutes: number; totalPriceCents: number; totalDepositCents: number; items: PlanItem[] };
 type Quote = { version: string; totalCents: number; depositCents: number; balanceCents: number; holdExpiresAt: string; items: VisitRef["items"] };
 type ApiError = { error?: string; code?: string };
@@ -20,9 +23,10 @@ class ServerMessage extends Error {}
 // Answers that mean the held time is gone: send the client back to choose another.
 const SLOT_GONE_CODES = new Set(["HOLD_EXPIRED", "HOLD_MISMATCH", "SLOT_TAKEN", "SLOT_HELD", "PAST_SLOT"]);
 const MAX_SERVICES = 6;
+const BUNDLES_TAB = "paquetes";
 
 function visitOf(plan: Plan): VisitRef {
-  return { items: plan.items.map(({ position, serviceId, technicianId, startAt }) => ({ position, serviceId, technicianId, startAt })) };
+  return { items: plan.items.map(({ position, serviceId, technicianId, startAt, bundleId }) => ({ position, serviceId, technicianId, startAt, bundleId })) };
 }
 function randomToken(bytes = 32) {
   const buffer = new Uint8Array(bytes);
@@ -40,30 +44,37 @@ const nowMs = () => Date.now();
 
 export default function BookingForm({
   categories,
+  bundles = [],
   technicians,
   settings,
   today,
   maxDate,
   initialServiceIds = [],
+  initialBundleIds = [],
   initialDate,
 }: {
   categories: CatalogCategory[];
+  bundles?: CatalogBundle[];
   technicians: CatalogTechnician[];
   settings: Settings;
   today: string;
   maxDate: string;
   initialServiceIds?: string[];
+  initialBundleIds?: string[];
   initialDate?: string;
 }) {
   const services = useMemo(() => {
-    const all = new Map<string, CatalogService & { categoryId: string; subcategoryName: string }>();
-    for (const category of categories) for (const sub of category.subcategories) for (const service of sub.services) all.set(service.id, { ...service, categoryId: category.id, subcategoryName: sub.name });
+    const all = new Map<string, CatalogService & { categoryId: string; categoryOrder: number }>();
+    categories.forEach((category, order) => { for (const service of categoryServices(category)) all.set(service.id, { ...service, categoryId: category.id, categoryOrder: order }); });
     return all;
   }, [categories]);
+  const bundleById = useMemo(() => new Map(bundles.map((bundle) => [bundle.id, bundle])), [bundles]);
+  const preselectedBundles = initialBundleIds.filter((id) => bundleById.has(id)).slice(0, 1);
   const preselected = initialServiceIds.filter((id) => services.has(id)).slice(0, MAX_SERVICES);
   const [step, setStep] = useState<Step>("service");
-  const [categoryId, setCategoryId] = useState(preselected[0] ? services.get(preselected[0])!.categoryId : categories[0]?.id ?? "");
+  const [categoryId, setCategoryId] = useState(preselectedBundles.length ? BUNDLES_TAB : preselected[0] ? services.get(preselected[0])!.categoryId : categories[0]?.id ?? "");
   const [serviceIds, setServiceIds] = useState<string[]>(preselected);
+  const [bundleIds, setBundleIds] = useState<string[]>(preselectedBundles);
   const [technicianId, setTechnicianId] = useState("");
   const [date, setDate] = useState(initialDate || today);
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -85,7 +96,7 @@ export default function BookingForm({
   const [notes, setNotes] = useState("");
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [lightbox, setLightbox] = useState<{ service: CatalogService; index: number } | null>(null);
+  const [lightbox, setLightbox] = useState<{ photos: CatalogPhoto[]; label: string; index: number } | null>(null);
   const managementToken = useRef("");
   const idempotencyKey = useRef("");
   const requestVersion = useRef(0);
@@ -104,17 +115,31 @@ export default function BookingForm({
   const longDay = (value: string) => new Intl.DateTimeFormat(settings.locale, { timeZone: settings.timezone, weekday: "long", day: "numeric", month: "long" }).format(new Date(value));
   const dayLabel = (local: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(settings.locale, { timeZone: "UTC", ...options }).format(new Date(`${local}T12:00:00Z`));
 
-  const selected = serviceIds.map((id) => services.get(id)!).filter(Boolean);
+  const chosenBundles = bundleIds.map((id) => bundleById.get(id)!).filter(Boolean);
+  const inBundle = new Map(chosenBundles.flatMap((bundle) => bundle.serviceIds.map((id) => [id, bundle] as const)));
+  const selected = serviceIds.filter((id) => !inBundle.has(id)).map((id) => services.get(id)!).filter(Boolean);
+  // What is sent to the server: each bundle's services, then the services chosen one by one.
+  const lines: Line[] = [
+    ...chosenBundles.flatMap((bundle) => bundle.serviceIds.map((serviceId) => ({ serviceId, bundleId: bundle.id }))),
+    ...selected.map((service) => ({ serviceId: service.id, bundleId: null })),
+  ];
+  const lineServices = lines.map((line) => services.get(line.serviceId)!).filter(Boolean);
+  // Main categories in this visit, in menu order: different ones are done at the same time.
+  const parts = [...new Set([...lineServices].sort((a, b) => a.categoryOrder - b.categoryOrder).map((service) => service.groupKey))];
+  const partName = (groupKey: string) => categories.find((category) => category.id === groupKey)?.name ?? "";
+  const together = parts.length > 1;
   const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) || null;
   const heldQuote = quote && selectedPlan && sameVisit(quote, visitOf(selectedPlan)) ? quote : null;
   const holdSeconds = heldQuote ? Math.max(0, Math.ceil((new Date(heldQuote.holdExpiresAt).getTime() - clock) / 1000)) : 0;
   // Booking needs the full number (10 digits in Mexico): say so instead of a silent disabled button.
   const phoneDigits = phone.replace(/\D/g, "");
   const phoneIncomplete = phoneDigits.length > 0 && phoneDigits.length < 10;
-  const listedTotal = selected.reduce((total, service) => total + service.priceCents, 0);
-  const listedMinutes = selected.reduce((total, service) => total + service.durationMinutes, 0);
-  // Specialists who can do the whole visit; with nobody in particular the studio may combine.
-  const specialists = technicians.filter((technician) => serviceIds.length && serviceIds.every((id) => technician.serviceIds.includes(id)));
+  const listedTotal = chosenBundles.reduce((total, bundle) => total + bundle.priceCents, 0) + selected.reduce((total, service) => total + service.priceCents, 0);
+  const listedMinutes = visitMinutes(lineServices);
+  const expectedDeposit = depositFor(listedTotal, settings.deposit);
+  // The specialist chosen does the first part (for example Manos); another one does the rest at the same time.
+  const firstPart = lineServices.filter((service) => service.groupKey === parts[0]).map((service) => service.id);
+  const specialists = technicians.filter((technician) => firstPart.length && firstPart.every((id) => technician.serviceIds.includes(id)));
   const chosenTechnician = specialists.some((technician) => technician.id === technicianId) ? technicianId : "";
   // With no preference she sees each time once: the visit with the fewest specialists (no hand-offs).
   const shownPlans = useMemo(() => {
@@ -149,7 +174,7 @@ export default function BookingForm({
     setSelectedPlanId(""); setQuote(null); setHeldToken(""); setHoldingPlanId("");
   }, []);
 
-  const requestKey = step === "service" ? "" : `${serviceIds.join(",")}|${chosenTechnician}|${date}`;
+  const requestKey = step === "service" ? "" : `${lines.map((line) => `${line.serviceId}:${line.bundleId ?? ""}`).join(",")}|${chosenTechnician}|${date}|${parts[0] ?? ""}`;
   useEffect(() => {
     const controller = new AbortController();
     queueMicrotask(() => {
@@ -158,12 +183,19 @@ export default function BookingForm({
       selectionSeq.current += 1; // a hold reply still on its way is for the previous choices
       releaseHold(); clearSelection(); setPlans([]); setNextDates([]); setError("");
       if (!requestKey) { setAvailability("idle"); return; }
-      const [ids, technician, day] = requestKey.split("|");
+      const [encoded, technician, day, firstGroup] = requestKey.split("|");
       setAvailability("loading");
       fetch("/api/public/availability", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ services: ids.split(",").map((serviceId) => ({ serviceId, technicianId: technician || null })), date: day }),
+        body: JSON.stringify({
+          services: encoded.split(",").map((pair) => {
+            const [serviceId, bundleId] = pair.split(":");
+            const first = services.get(serviceId)?.groupKey === firstGroup;
+            return { serviceId, bundleId: bundleId || null, technicianId: first && technician ? technician : null };
+          }),
+          date: day,
+        }),
         signal: controller.signal,
         cache: "no-store",
       }).then(async (response) => {
@@ -178,7 +210,7 @@ export default function BookingForm({
       });
     });
     return () => controller.abort();
-  }, [requestKey, releaseHold, clearSelection, availabilityRetry]);
+  }, [requestKey, releaseHold, clearSelection, availabilityRetry, services]);
 
   useEffect(() => {
     const tokens = ownTokens.current;
@@ -206,11 +238,22 @@ export default function BookingForm({
 
   function toggleService(id: string) {
     setError("");
-    setServiceIds((current) => {
-      if (current.includes(id)) return current.filter((value) => value !== id);
-      if (current.length >= MAX_SERVICES) { setError(`Puedes reservar hasta ${MAX_SERVICES} servicios en una visita.`); return current; }
-      return [...current, id];
-    });
+    if (inBundle.has(id)) return;
+    if (!serviceIds.includes(id) && lines.length >= MAX_SERVICES) { setError(`Puedes reservar hasta ${MAX_SERVICES} servicios en una visita.`); return; }
+    setServiceIds((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
+  }
+
+  function toggleBundle(bundle: CatalogBundle) {
+    setError("");
+    if (bundleIds.includes(bundle.id)) { setBundleIds((current) => current.filter((id) => id !== bundle.id)); return; }
+    if (chosenBundles.some((other) => other.serviceIds.some((id) => bundle.serviceIds.includes(id)))) {
+      setError("Ese paquete repite un servicio de otro paquete que ya elegiste."); return;
+    }
+    const others = lines.filter((line) => !bundle.serviceIds.includes(line.serviceId)).length;
+    if (others + bundle.serviceIds.length > MAX_SERVICES) { setError(`Puedes reservar hasta ${MAX_SERVICES} servicios en una visita.`); return; }
+    // A service already chosen on its own now comes inside the bundle.
+    setServiceIds((current) => current.filter((id) => !bundle.serviceIds.includes(id)));
+    setBundleIds((current) => [...current, bundle.id]);
   }
 
   async function selectPlan(plan: Plan) {
@@ -309,7 +352,59 @@ export default function BookingForm({
     return <div className="bk-empty"><h2>Las reservas abren muy pronto</h2><p>Estamos preparando nuestro menú de servicios.</p></div>;
   }
 
+  const showingBundles = categoryId === BUNDLES_TAB && bundles.length > 0;
   const category = categories.find((item) => item.id === categoryId) || categories[0];
+  const tabs = [...categories.map((item) => ({ id: item.id, name: item.name, chosen: categoryServices(item).filter((service) => serviceIds.includes(service.id) && !inBundle.has(service.id)).length })),
+    ...(bundles.length ? [{ id: BUNDLES_TAB, name: "Paquetes", chosen: bundleIds.length }] : [])];
+  const serviceRow = (service: CatalogService) => {
+    const chosen = serviceIds.includes(service.id) && !inBundle.has(service.id);
+    const bundled = inBundle.get(service.id);
+    const cover = service.photos[0];
+    return (
+      <li className={`bk-item ${chosen || bundled ? "chosen" : ""}`} key={service.id}>
+        {cover ? (
+          <button type="button" className="bk-thumb" onClick={() => setLightbox({ photos: service.photos, label: service.name, index: 0 })} aria-label={`Ver ${service.photos.length === 1 ? "la foto" : `las ${service.photos.length} fotos`} de ${service.name}`}>
+            <img src={cover.url} alt="" width={cover.width} height={cover.height} loading="lazy" />
+            {service.photos.length > 1 ? <span>{service.photos.length}</span> : null}
+          </button>
+        ) : <span className="bk-thumb empty" aria-hidden="true">{service.name.slice(0, 1)}</span>}
+        <button type="button" className="bk-pick" aria-pressed={chosen || Boolean(bundled)} disabled={Boolean(bundled)} onClick={() => toggleService(service.id)} data-service={service.id}>
+          <span className="bk-pick-text">
+            <strong>{service.name}</strong>
+            {service.description ? <small>{service.description}</small> : null}
+            <span className="bk-facts"><span>{minutes(service.durationMinutes)}</span><b>{money(service.priceCents)}</b></span>
+            {bundled ? <small className="bk-deposit-note">Incluido en tu paquete {bundled.name}</small> : null}
+          </span>
+          <span className="bk-check" aria-hidden="true">{chosen || bundled ? "✓" : "+"}</span>
+        </button>
+      </li>
+    );
+  };
+  const bundleRow = (bundle: CatalogBundle) => {
+    const chosen = bundleIds.includes(bundle.id);
+    const cover = bundle.photos[0];
+    const names = bundle.serviceIds.map((id) => services.get(id)?.name).filter(Boolean).join(" + ");
+    const saving = bundle.regularPriceCents - bundle.priceCents;
+    return (
+      <li className={`bk-item ${chosen ? "chosen" : ""}`} key={bundle.id}>
+        {cover ? (
+          <button type="button" className="bk-thumb" onClick={() => setLightbox({ photos: bundle.photos, label: bundle.name, index: 0 })} aria-label={`Ver fotos de ${bundle.name}`}>
+            <img src={cover.url} alt="" width={cover.width} height={cover.height} loading="lazy" />
+            {bundle.photos.length > 1 ? <span>{bundle.photos.length}</span> : null}
+          </button>
+        ) : <span className="bk-thumb empty" aria-hidden="true">{bundle.name.slice(0, 1)}</span>}
+        <button type="button" className="bk-pick" aria-pressed={chosen} onClick={() => toggleBundle(bundle)} data-bundle={bundle.id}>
+          <span className="bk-pick-text">
+            <strong>{bundle.name}</strong>
+            <small>{bundle.description || names}</small>
+            {bundle.description ? <small className="bk-includes">Incluye {names}</small> : null}
+            <span className="bk-facts"><span>{minutes(bundle.durationMinutes)}</span><b>{money(bundle.priceCents)}</b>{saving > 0 ? <s>{money(bundle.regularPriceCents)}</s> : null}</span>
+          </span>
+          <span className="bk-check" aria-hidden="true">{chosen ? "✓" : "+"}</span>
+        </button>
+      </li>
+    );
+  };
   const days = Array.from({ length: 21 }, (_, index) => addDays(today, index)).filter((day) => day <= maxDate);
   const periods = [["Mañana", 0, 12], ["Tarde", 12, 17], ["Noche", 17, 24]] as const;
   const hourOf = (plan: Plan) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: settings.timezone, hour: "2-digit", hourCycle: "h23" }).format(new Date(plan.startAt)));
@@ -334,48 +429,31 @@ export default function BookingForm({
           {step === "service" ? (
             <section className="bk-panel">
               <h2 className="bk-title">¿Qué te consentimos hoy?</h2>
-              {categories.length > 1 ? (
+              {tabs.length > 1 ? (
                 <div className="bk-cats" role="tablist" aria-label="Categorías">
-                  {categories.map((item) => {
-                    const chosen = item.subcategories.flatMap((sub) => sub.services).filter((service) => serviceIds.includes(service.id)).length;
-                    return (
-                      <button type="button" role="tab" key={item.id} aria-selected={item.id === category.id} onClick={() => setCategoryId(item.id)}>
-                        {item.name}{chosen ? <span className="bk-count" aria-label={`${chosen} elegido${chosen === 1 ? "" : "s"}`}>{chosen}</span> : null}
-                      </button>
-                    );
-                  })}
+                  {tabs.map((item) => (
+                    <button type="button" role="tab" key={item.id} aria-selected={item.id === (showingBundles ? BUNDLES_TAB : category.id)} onClick={() => setCategoryId(item.id)}>
+                      {item.name}{item.chosen ? <span className="bk-count" aria-label={`${item.chosen} elegido${item.chosen === 1 ? "" : "s"}`}>{item.chosen}</span> : null}
+                    </button>
+                  ))}
                 </div>
               ) : null}
-              {category.subcategories.map((sub) => (
-                <div className="bk-sub" key={sub.id}>
-                  <h3>{sub.name}</h3>
-                  <ul className="bk-list">
-                    {sub.services.map((service) => {
-                      const chosen = serviceIds.includes(service.id);
-                      const cover = service.photos[0];
-                      return (
-                        <li className={`bk-item ${chosen ? "chosen" : ""}`} key={service.id}>
-                          {cover ? (
-                            <button type="button" className="bk-thumb" onClick={() => setLightbox({ service, index: 0 })} aria-label={`Ver ${service.photos.length === 1 ? "la foto" : `las ${service.photos.length} fotos`} de ${service.name}`}>
-                              <img src={cover.url} alt="" width={cover.width} height={cover.height} loading="lazy" />
-                              {service.photos.length > 1 ? <span>{service.photos.length}</span> : null}
-                            </button>
-                          ) : <span className="bk-thumb empty" aria-hidden="true">{service.name.slice(0, 1)}</span>}
-                          <button type="button" className="bk-pick" aria-pressed={chosen} onClick={() => toggleService(service.id)} data-service={service.id}>
-                            <span className="bk-pick-text">
-                              <strong>{service.name}</strong>
-                              {service.description ? <small>{service.description}</small> : null}
-                              <span className="bk-facts"><span>{minutes(service.durationMinutes)}</span><b>{money(service.priceCents)}</b></span>
-                              {service.depositCents > 0 ? <small className="bk-deposit-note">Anticipo de {money(service.depositCents)} para apartar</small> : null}
-                            </span>
-                            <span className="bk-check" aria-hidden="true">{chosen ? "✓" : "+"}</span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
+              {showingBundles ? (
+                <div className="bk-sub">
+                  <p className="bk-quiet">Servicios juntos a un precio especial. Manos y pies se hacen al mismo tiempo, con dos especialistas.</p>
+                  <ul className="bk-list">{bundles.map(bundleRow)}</ul>
                 </div>
-              ))}
+              ) : (
+                <>
+                  {category.services.length ? <div className="bk-sub"><ul className="bk-list">{category.services.map(serviceRow)}</ul></div> : null}
+                  {category.subcategories.map((sub) => (
+                    <div className="bk-sub" key={sub.id}>
+                      <h3>{sub.name}</h3>
+                      <ul className="bk-list">{sub.services.map(serviceRow)}</ul>
+                    </div>
+                  ))}
+                </>
+              )}
             </section>
           ) : null}
 
@@ -384,7 +462,8 @@ export default function BookingForm({
               <h2 className="bk-title">¿Cuándo te esperamos?</h2>
               {specialists.length ? (
                 <fieldset className="bk-field">
-                  <legend>Con quién</legend>
+                  <legend>{together ? `Con quién (${partName(parts[0])})` : "Con quién"}</legend>
+                  {together ? <p className="bk-quiet">{parts.slice(1).map(partName).join(" y ")} lo hace otra especialista al mismo tiempo.</p> : null}
                   <div className="bk-chips">
                     {[{ id: "", name: "Sin preferencia" }, ...specialists].map((technician) => (
                       <button type="button" key={technician.id || "any"} aria-pressed={chosenTechnician === technician.id} onClick={() => setTechnicianId(technician.id)}>{technician.name}</button>
@@ -429,7 +508,7 @@ export default function BookingForm({
                           <button type="button" key={plan.id} className={`visit-plan-option ${selectedPlanId === plan.id ? "selected" : ""}`} aria-pressed={selectedPlanId === plan.id} aria-busy={holdingPlanId === plan.id}
                             data-start={plan.startAt} data-technicians={plan.items.map((item) => item.technicianId).join(",")} onClick={() => selectPlan(plan)} disabled={holdingPlanId === plan.id}>
                             <strong>{timeOf(plan.startAt)}</strong>
-                            {!chosenTechnician ? <small>{holdingPlanId === plan.id ? "Apartando…" : [...new Set(plan.items.map((item) => item.technicianName.split(" ")[0]))].join(" y ")}</small> : null}
+                            <small>{holdingPlanId === plan.id ? "Apartando…" : `hasta ${timeOf(plan.endAt)}`}</small>
                           </button>
                         ))}
                       </div>
@@ -449,9 +528,18 @@ export default function BookingForm({
                   <p className="summary-when" data-testid="summary-when" data-start={heldQuote.items[0]?.startAt}>{longDay(selectedPlan.startAt)}, {timeOf(selectedPlan.startAt)}</p>
                   <button type="button" className="text-button" onClick={() => goTo("time")}>Cambiar horario</button>
                 </div>
+                {together ? <p className="bk-quiet bk-together">{parts.map(partName).join(" y ")} al mismo tiempo: {minutes(selectedPlan.visitDurationMinutes)} en total ({timeOf(selectedPlan.startAt)} – {timeOf(selectedPlan.endAt)})</p> : null}
                 <dl>
-                  {selectedPlan.items.map((item) => (
-                    <div key={item.position}><dt>{item.serviceName}<small>con {item.technicianName}, {timeOf(item.startAt)}</small></dt><dd>{money(services.get(item.serviceId)?.priceCents ?? 0)}</dd></div>
+                  {chosenBundles.map((bundle) => (
+                    <div key={bundle.id}>
+                      <dt>Paquete {bundle.name}
+                        {selectedPlan.items.filter((item) => item.bundleId === bundle.id).map((item) => <small key={item.position}>{item.serviceName}: con {item.technicianName}, {timeOf(item.startAt)} a {timeOf(item.endAt)}</small>)}
+                      </dt>
+                      <dd>{money(bundle.priceCents)}</dd>
+                    </div>
+                  ))}
+                  {selectedPlan.items.filter((item) => !item.bundleId).map((item) => (
+                    <div key={item.position}><dt>{item.serviceName}<small>con {item.technicianName}, {timeOf(item.startAt)} a {timeOf(item.endAt)}</small></dt><dd>{money(item.priceCents)}</dd></div>
                   ))}
                   <div className="total"><dt>Total</dt><dd data-testid="final-total">{money(heldQuote.totalCents)}</dd></div>
                   {heldQuote.depositCents > 0 ? (
@@ -487,21 +575,24 @@ export default function BookingForm({
         </div>
 
         {step !== "details" ? (
-          <aside className={`bk-bar ${serviceIds.length ? "" : "is-empty"}`} aria-label="Tu visita">
+          <aside className={`bk-bar ${lines.length ? "" : "is-empty"}`} aria-label="Tu visita">
             <h2 className="bk-bar-title">Tu visita</h2>
-            {serviceIds.length ? (
+            {lines.length ? (
               <ul className="bk-bar-list">
+                {chosenBundles.map((bundle) => <li key={bundle.id}><span>Paquete {bundle.name}</span><span>{money(bundle.priceCents)}</span></li>)}
                 {selected.map((service) => <li key={service.id}><span>{service.name}</span><span>{money(service.priceCents)}</span></li>)}
               </ul>
-            ) : <p className="bk-bar-hint">Elige uno o más servicios. Puedes combinar categorías.</p>}
+            ) : <p className="bk-bar-hint">Elige uno o más servicios. Manos y pies se pueden hacer al mismo tiempo.</p>}
             <div className="bk-bar-text">
-              <strong>{selected.map((service) => service.name).join(" + ")}</strong>
-              <span>{minutes(listedMinutes)}</span>
+              <strong>{[...chosenBundles.map((bundle) => `Paquete ${bundle.name}`), ...selected.map((service) => service.name)].join(" + ")}</strong>
+              <span data-testid="visit-length">{minutes(listedMinutes)}{together ? ", al mismo tiempo" : ""}</span>
               <span className="bk-bar-total">{money(listedTotal)}</span>
             </div>
+            {together && lines.length ? <p className="bk-bar-note">{parts.map(partName).join(" y ")} al mismo tiempo, con dos especialistas.</p> : null}
+            {expectedDeposit > 0 && lines.length ? <p className="bk-bar-note">Anticipo para apartar: {money(expectedDeposit)}</p> : null}
             {step === "service" ? (
               <div className="bk-bar-actions">
-                <button type="button" className="button" disabled={!serviceIds.length} onClick={() => goTo("time")}>Elegir horario</button>
+                <button type="button" className="button" disabled={!lines.length} onClick={() => goTo("time")}>Elegir horario</button>
               </div>
             ) : (
               <div className="bk-bar-actions">
@@ -513,7 +604,7 @@ export default function BookingForm({
         ) : null}
       </div>
 
-      {lightbox ? <PhotoLightbox photos={lightbox.service.photos} start={lightbox.index} label={lightbox.service.name} onClose={() => setLightbox(null)} /> : null}
+      {lightbox ? <PhotoLightbox photos={lightbox.photos} start={lightbox.index} label={lightbox.label} onClose={() => setLightbox(null)} /> : null}
     </form>
   );
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "../../lib/db";
-import { atLocal, createTestCatalog, hasIntegrationDatabase, resetTestScope, type TestCatalog } from "./helpers";
+import { atLocal, createTestCatalog, hasIntegrationDatabase, resetTestScope, type TestCatalog, setDepositRule } from "./helpers";
 
 const jar = vi.hoisted(() => new Map<string, string>());
 vi.mock("next/headers", () => ({
@@ -71,6 +71,7 @@ describeDb("concurrency: simultaneous requests", () => {
   beforeAll(async () => {
     Object.assign(process.env, { EXPOSE_DEV_AUTH_CODE: "true", NOTIFICATION_PROVIDER: "console", NEXT_PUBLIC_APP_URL: ORIGIN });
     catalog = await createTestCatalog(prefix);
+    await setDepositRule(10000);
   });
   afterAll(async () => {
     await resetTestScope(prefix);

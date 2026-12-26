@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import AdminCategories from "./AdminCategories";
 import { adminApi } from "./api";
 import type { AdminSettings } from "./types";
 import { userMessage } from "@/lib/user-message";
@@ -42,7 +43,8 @@ export default function AdminSettingsPanel() {
 
   return (
     <div className="admin-section">
-      <div className="section-toolbar"><div><h2>Configuración</h2><p>Datos de contacto del estudio y reglas para reservar.</p></div></div>
+      <div className="section-toolbar"><div><h2>Configuración</h2><p>Categorías del menú, datos de contacto y reglas para reservar.</p></div></div>
+      <AdminCategories />
       {error ? <div className="alert error">{error}</div> : null}
       {notice ? <div className="alert success">{notice}<button type="button" onClick={() => setNotice("")}>×</button></div> : null}
       <form className="panel form-stack" onSubmit={save}>
@@ -63,6 +65,19 @@ export default function AdminSettingsPanel() {
           <label>Cancelar en línea hasta (horas antes)<input type="number" min={0} max={720} value={settings.cancellationCutoffHours} onChange={(event) => update("cancellationCutoffHours", Number(event.target.value))} /></label>
           <label>Tiempo para pagar el anticipo (min)<input type="number" min={5} max={10080} value={settings.paymentHoldMinutes} onChange={(event) => update("paymentHoldMinutes", Number(event.target.value))} /></label>
         </div>
+        <fieldset className="deposit-rule">
+          <legend>Anticipo para apartar</legend>
+          <p className="muted">Una sola regla para todas las citas. Se calcula sobre el total de la visita (los paquetes con su precio especial).</p>
+          <label className="checkbox-row"><input type="radio" name="depositMode" checked={settings.depositMode === "NONE"} onChange={() => update("depositMode", "NONE")} /><span>Sin anticipo: la cita queda confirmada al reservar</span></label>
+          <label className="checkbox-row"><input type="radio" name="depositMode" checked={settings.depositMode === "PERCENT"} onChange={() => setSettings({ ...settings, depositMode: "PERCENT", depositPercent: settings.depositPercent || 30 })} /><span>Un porcentaje del total</span></label>
+          {settings.depositMode === "PERCENT" ? (
+            <label className="deposit-value">Porcentaje (%)<input type="number" min={1} max={100} value={settings.depositPercent} onChange={(event) => update("depositPercent", Number(event.target.value))} required /></label>
+          ) : null}
+          <label className="checkbox-row"><input type="radio" name="depositMode" checked={settings.depositMode === "FIXED"} onChange={() => setSettings({ ...settings, depositMode: "FIXED", depositFixedCents: settings.depositFixedCents || 20000 })} /><span>Un monto fijo por cita</span></label>
+          {settings.depositMode === "FIXED" ? (
+            <label className="deposit-value">Monto ($)<input type="number" min={1} step="1" value={settings.depositFixedCents / 100} onChange={(event) => update("depositFixedCents", Math.round(Number(event.target.value) * 100))} required /></label>
+          ) : null}
+        </fieldset>
         <button className="button" disabled={saving}>{saving ? "Guardando…" : "Guardar configuración"}</button>
       </form>
     </div>

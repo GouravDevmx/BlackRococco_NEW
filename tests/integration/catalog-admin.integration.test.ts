@@ -102,18 +102,24 @@ describeDb("catalog admin: categories, services and photos", () => {
     for (const role of ["RECEPTIONIST", "TECHNICIAN"] as const) {
       staff.role = role;
       expect((await categoryPost(json("POST", { name: "IT Cat Prohibida" }))).status).toBe(403);
-      expect((await servicePost(json("POST", { name: "IT Cat Prohibido", categoryId: subId, description: null, priceCents: 1, durationMinutes: 30, depositCents: 0, technicianIds: [] }))).status).toBe(403);
+      expect((await servicePost(json("POST", { name: "IT Cat Prohibido", categoryId: subId, description: null, priceCents: 1, durationMinutes: 30, technicianIds: [] }))).status).toBe(403);
       expect((await categoryGet(new Request(`${ORIGIN}/api/admin/categories`))).status).toBe(200);
     }
     staff.role = "MANAGER";
     expect((await categoryPatch(json("PATCH", { id: subId, name: "IT Cat Gelish semipermanente" }))).status).toBe(200);
   });
 
-  it("a service lives in a subcategory, and clients see it once a scheduled specialist does it", async () => {
-    const base = { name: "IT Cat Gelish clásico", description: "Color que dura", priceCents: 35050, durationMinutes: 60, depositCents: 10000 };
-    expect((await call(servicePost(json("POST", { ...base, categoryId: topId, technicianIds: [] })))).status).toBe(400);
-    expect((await call(servicePost(json("POST", { ...base, categoryId: subId, depositCents: 40000, technicianIds: [] })))).status).toBe(400);
+  it("a service lives in a category or a subcategory, and clients see it once a scheduled specialist does it", async () => {
+    const base = { name: "IT Cat Gelish clásico", description: "Color que dura", priceCents: 35050, durationMinutes: 60 };
+    expect((await call(servicePost(json("POST", { ...base, categoryId: "no-such-category" })))).status).toBe(400);
     expect((await call(servicePost(json("POST", { ...base, categoryId: subId, technicianIds: ["no-such-specialist"] })))).status).toBe(400);
+    // Directly in the main category: the whole active team offers a new service by default.
+    const direct = await call<{ service: { id: string } }>(servicePost(json("POST", { ...base, name: "IT Cat Directo", categoryId: topId })));
+    expect(direct.status).toBe(201);
+    const team = await db.technicianService.findMany({ where: { serviceId: direct.body.service.id } });
+    expect(team.length).toBe(await db.technician.count({ where: { active: true } }));
+    expect((await publicCatalog()).categories.find((category) => category.id === topId)!.services.map((service) => service.id)).toContain(direct.body.service.id);
+    await db.service.delete({ where: { id: direct.body.service.id } });
     const created = await call<{ service: { id: string } }>(servicePost(json("POST", { ...base, categoryId: subId, technicianIds: [] })));
     expect(created.status).toBe(201);
     const serviceId = created.body.service.id;

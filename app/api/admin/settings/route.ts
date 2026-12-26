@@ -28,6 +28,9 @@ const schema = z.object({
   customerLoginCodeMinutes: z.number().int().min(5).max(60),
   manualPaymentInstructions: z.union([z.string().trim().max(1000), z.literal(""), z.null()]).optional(),
   instagram: z.union([z.string().trim().max(100), z.literal(""), z.null()]).optional(),
+  depositMode: z.enum(["NONE", "PERCENT", "FIXED"]).optional(),
+  depositPercent: z.number().int().min(0).max(100).optional(),
+  depositFixedCents: z.number().int().min(0).max(10_000_000).optional(),
 });
 
 function assertTimezone(timezone: string) {
@@ -71,6 +74,12 @@ export async function PATCH(request: Request) {
     assertLocale(parsed.data.locale);
     if (parsed.data.whatsapp && !validWhatsappDigits(parsed.data.whatsapp)) {
       throw new AppError("Escribe el WhatsApp con código de país, por ejemplo +52 33 1234 5678.", 400, "INVALID_WHATSAPP");
+    }
+    if (parsed.data.depositMode === "PERCENT" && !parsed.data.depositPercent) {
+      throw new AppError("Escribe el porcentaje del anticipo, de 1 a 100.", 400, "INVALID_DEPOSIT_RULE");
+    }
+    if (parsed.data.depositMode === "FIXED" && !parsed.data.depositFixedCents) {
+      throw new AppError("Escribe el monto del anticipo.", 400, "INVALID_DEPOSIT_RULE");
     }
     const instagram = parsed.data.instagram ? instagramHandle(parsed.data.instagram) : null;
     if (parsed.data.instagram && !instagram) {

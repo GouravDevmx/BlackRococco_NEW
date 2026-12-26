@@ -98,9 +98,18 @@ export async function resetTestScope(prefix: string) {
   }
   if (customerIds.length) await db.customer.deleteMany({ where: { id: { in: customerIds } } });
   if (technicianIds.length) await db.technician.deleteMany({ where: { id: { in: technicianIds } } });
+  if (serviceIds.length) await db.serviceBundle.deleteMany({ where: { items: { some: { serviceId: { in: serviceIds } } } } });
   if (serviceIds.length) await db.service.deleteMany({ where: { id: { in: serviceIds } } });
   await db.serviceCategory.deleteMany({ where: { id: { startsWith: `${prefix}-` }, parentId: { not: null } } });
   await db.serviceCategory.deleteMany({ where: { id: { startsWith: `${prefix}-` } } });
+}
+
+/** The salon-wide deposit: a fixed amount per visit, or none with 0. */
+export async function setDepositRule(fixedCents: number) {
+  await db.salonSettings.update({
+    where: { id: "primary" },
+    data: fixedCents ? { depositMode: "FIXED", depositFixedCents: fixedCents, depositPercent: 0 } : { depositMode: "NONE", depositFixedCents: 0, depositPercent: 0 },
+  });
 }
 
 export async function createTestCatalog(prefix: string): Promise<TestCatalog> {
@@ -120,8 +129,12 @@ export async function createTestCatalog(prefix: string): Promise<TestCatalog> {
       cancellationCutoffHours: 0,
       paymentHoldMinutes: 5,
       customerLoginCodeMinutes: 10,
+      depositMode: "NONE",
     },
     update: {
+      depositMode: "NONE",
+      depositFixedCents: 0,
+      depositPercent: 0,
       timezone: TEST_TIMEZONE,
       currency: "MXN",
       locale: "es-MX",

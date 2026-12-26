@@ -2,7 +2,7 @@ import { configuredAppUrl } from "@/lib/app-url";
 import { formatMoney } from "@/lib/format-money";
 import { brand, faqItems, googleReviewsUrl } from "@/lib/brand";
 import { whatsappLink } from "@/lib/contact";
-import { publicCatalog, publicGallery } from "@/lib/public-catalog";
+import { categoryServices, publicCatalog, publicGallery } from "@/lib/public-catalog";
 import { getSalonSettings } from "@/lib/settings";
 import { Icon, type IconName } from "@/components/Icons";
 import { HeroNailArt, ServiceSwatch } from "@/components/NailArt";
@@ -38,11 +38,11 @@ function StructuredData({ data }: { data: object }) {
 
 export default async function HomePage() {
   const [catalog, settings, gallery] = await Promise.all([
-    safe(publicCatalog(), { categories: [], technicians: [] }),
+    safe(publicCatalog(), { categories: [], technicians: [], bundles: [] }),
     getSalonSettings().catch(() => null),
     safe(publicGallery(), []),
   ]);
-  const services = catalog.categories.flatMap((category) => category.subcategories.flatMap((sub) => sub.services));
+  const services = catalog.categories.flatMap(categoryServices);
 
   const locale = settings?.locale || "es-MX";
   const currency = settings?.currency || "MXN";
@@ -156,7 +156,7 @@ export default async function HomePage() {
             <p>{brand.services.lede}</p>
           </header>
           {catalog.categories.map((category) => {
-            const items = category.subcategories.flatMap((sub) => sub.services);
+            const items = categoryServices(category);
             return (
               <div className="hx-menu-group" key={category.id}>
                 <h3 className="hx-menu-title">{category.name}</h3>

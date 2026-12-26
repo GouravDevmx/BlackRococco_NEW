@@ -6,7 +6,7 @@ import { cleanupExpiredReservations } from "../../lib/booking/slot-policy";
 import { db } from "../../lib/db";
 import { appointmentInclude, publicAppointmentDto } from "../../lib/dto";
 import { getSalonSettings } from "../../lib/settings";
-import { atLocal, createTestCatalog, hasIntegrationDatabase, resetTestScope, type TestCatalog } from "./helpers";
+import { atLocal, createTestCatalog, hasIntegrationDatabase, resetTestScope, type TestCatalog, setDepositRule } from "./helpers";
 
 /**
  * Manual deposits: the client transfers, staff confirm, and the appointment tells
@@ -23,6 +23,7 @@ async function pendingBooking() {
   phoneSeq += 1;
   const start = minute;
   minute += 30;
+  await setDepositRule(10000);
   const created = await createBooking({
     name: "Clienta Pago",
     phone: `+5233155${String(phoneSeq).padStart(5, "0")}`,
@@ -101,6 +102,7 @@ describeDb("manual deposit and appointment status", () => {
   });
 
   it("no deposit: confirmed immediately and nothing to pay", async () => {
+    await setDepositRule(0);
     const created = await createBooking({
       name: "Sin Anticipo",
       phone: "+523315599999",
