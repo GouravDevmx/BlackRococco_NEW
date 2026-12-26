@@ -122,8 +122,10 @@ export const brand = {
 
 /** Questions people ask before booking. Built from live settings so policies stay accurate. */
 /** `cancellationCutoffHours` is null when settings could not be read: the answer then omits the number. */
-export function faqItems(cancellationCutoffHours: number | null) {
-  return [
+/** `deposit` is the salon's deposit line (see depositLine), null when it asks none, undefined when unknown. */
+/** `together` is true when two or more specialists can work at once (manos y pies in parallel). */
+export function faqItems(cancellationCutoffHours: number | null, deposit?: string | null, together = false) {
+  const items = [
     {
       q: "¿Qué es la manicura rusa?",
       a: "Es una técnica en seco: la cutícula se limpia con fresas de precisión en lugar de remojar la mano. El esmalte queda más cerca de la piel, se ve más limpio y crece de forma más pareja.",
@@ -132,19 +134,30 @@ export function faqItems(cancellationCutoffHours: number | null) {
       q: "¿Cuánto dura el resultado?",
       a: "Depende de tu uña y tu rutina; en tu primera cita te decimos qué esperar y cómo cuidarla para que dure.",
     },
+    ...(together
+      ? [{
+          q: "¿Puedo hacerme manos y pies en la misma visita?",
+          a: "Sí. Dos especialistas trabajan al mismo tiempo, una en manos y otra en pies, así que tu visita dura lo que tarda el servicio más largo, no la suma. Al reservar solo ves horarios en los que ambas están libres.",
+        }]
+      : []),
     {
       q: "¿Puedo cancelar o cambiar mi cita?",
       a: `${cancellationCutoffHours === null ? "El plazo para cancelar en línea aparece en tu reserva." : cancellationPolicyText(cancellationCutoffHours)} Cancela desde “Mi cita” o con el enlace de tu confirmación. ${CHANGE_POLICY}`,
     },
     {
       q: "¿Tengo que dejar anticipo?",
-      a: "Algunos servicios lo piden. Ves el monto y el plazo para pagarlo antes de reservar, y se descuenta del total. Tu cita queda confirmada cuando lo recibimos.",
+      a: deposit
+        ? `${deposit} Ves el monto exacto y el plazo para pagarlo antes de reservar, y se descuenta del total. Tu cita queda confirmada cuando lo recibimos.`
+        : deposit === null
+          ? "No pedimos anticipo: reservas en línea y pagas tu servicio en el estudio."
+          : "Si tu cita lo requiere, ves el monto y el plazo para pagarlo antes de reservar, y se descuenta del total.",
     },
     {
       q: "¿Necesito crear una cuenta?",
       a: "No. Puedes reservar como invitada. Con tu cuenta ves tu próxima cita y tu historial, y reservas de nuevo en un toque.",
     },
   ];
+  return items;
 }
 
 /** Public Google reviews link, set with SALON_GOOGLE_REVIEWS_URL. Server-side only. */

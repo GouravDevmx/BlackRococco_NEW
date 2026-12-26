@@ -3,6 +3,7 @@ import Link from "next/link";
 import StructuredData from "@/components/StructuredData";
 import { formatMoney } from "@/lib/format-money";
 import { brand, faqItems, googleReviewsUrl } from "@/lib/brand";
+import { depositLine } from "@/lib/deposit-copy";
 import { whatsappLink } from "@/lib/contact";
 import { categoryServices, publicCatalog, publicGallery } from "@/lib/public-catalog";
 import { nextOpenTime, popularServiceId } from "@/lib/booking/availability-service";
@@ -58,7 +59,7 @@ export default async function HomePage() {
   const waLink = whatsappLink(settings?.whatsapp);
   const instagram = settings?.instagram;
   const reviewsUrl = googleReviewsUrl();
-  const faq = faqItems(settings?.cancellationCutoffHours ?? null);
+  const faq = faqItems(settings?.cancellationCutoffHours ?? null, settings ? depositLine(settings, settings.locale, settings.currency) : undefined, catalog.technicians.length >= 2);
   const timezone = settings?.timezone || "America/Mexico_City";
   const today = localToday(timezone);
   const nextDate = nextOpen ? new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(nextOpen.startAt)) : "";

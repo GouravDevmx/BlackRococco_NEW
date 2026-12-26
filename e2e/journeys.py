@@ -262,6 +262,11 @@ def main():
             page.goto(f"{BASE}/galeria")
             expect(page.get_by_role("heading", name="Muy pronto verás aquí nuestros trabajos")).to_be_visible()
             expect(page.get_by_role("link", name="Seguir @blackrococo.gdl en Instagram")).to_have_attribute("href", "https://instagram.com/blackrococo.gdl")
+            # Empty, it stays out of search results and the sitemap, and does not promise photos to tap.
+            expect(page.locator('meta[name="robots"]')).to_have_attribute("content", re.compile("noindex"))
+            expect(page.locator(".page-hero")).not_to_contain_text("Toca una foto")
+            page.goto(f"{BASE}/sitemap.xml")
+            assert "/galeria" not in page.content(), "an empty gallery is in the sitemap"
             page.close()
         _()
 
@@ -271,6 +276,7 @@ def main():
             page = owner_ctx.new_page()
             page.goto(f"{BASE}/galeria")
             expect(page.locator(".gallery-grid li")).to_have_count(5)
+            assert "noindex" not in (page.locator('meta[name="robots"]').first.get_attribute("content") or ""), "the gallery with photos is hidden from search"
             page.get_by_role("button", name="Ver trabajo 2 de 5").click()
             viewer = page.get_by_role("dialog")
             expect(viewer).to_contain_text("2 / 5")
@@ -280,6 +286,8 @@ def main():
             expect(viewer).to_have_count(0)
             page.goto(f"{BASE}/")
             expect(page.get_by_role("link", name="Ver la galería completa")).to_have_attribute("href", "/galeria")
+            page.goto(f"{BASE}/sitemap.xml")
+            assert "/galeria</loc>" in page.content(), "the gallery with photos is missing from the sitemap"
             page.close()
             sql("delete from \"GalleryPhoto\" where id like 'e2e-g%'")  # their files do not exist here
         _()

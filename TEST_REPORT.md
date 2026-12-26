@@ -1,4 +1,13 @@
-# Test report — Black Rococó 1.7.5
+# Test report — Black Rococó 1.7.6
+
+1.7.6 is about local search content and accurate copy:
+- **Deposit answer in the FAQ** follows the salon's real rule (for example "anticipo del 30% del total"). It used to say "Algunos servicios lo piden", which has not been true since 1.7.0. It also says plainly when there is no deposit.
+- **New FAQ question,** shown when two or more specialists have schedules: "¿Puedo hacerme manos y pies en la misma visita?" It explains that the visit lasts the longest service, not the sum. It also goes into the FAQ data for search engines.
+- **Empty gallery:** while it has no photos, it stays out of search results and the sitemap, and the intro no longer says "Toca una foto". It is indexed again with the first photo.
+
+Checks: 36 files, 202 tests in both time zones; journeys 37/37 (gallery steps now check noindex and the sitemap); accessibility sweep 0; page sweep 0; acceptance 35/35.
+
+## 1.7.5
 
 1.7.5 is an accessibility pass over every interactive state, not only first loads:
 - A new automated sweep (e2e/a11y_sweep.py, axe-core) checks 40 states on phone and desktop: every public page, each booking step through to the confirmation, and every admin section. Result: 0 rule failures (before: 21 day buttons, the phone booking bar, the 404 heading order, admin headings and one empty table header).

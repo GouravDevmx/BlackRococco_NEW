@@ -3,6 +3,7 @@ import { contactChannel, instagramHandle, validTelNumber, validWhatsappDigits, w
 import { cancellationPolicyText, cancellationWindow, CHANGE_POLICY } from "../lib/policy-copy";
 import { assertCustomerCancellationAllowed, canCustomerCancel } from "../lib/status-policy";
 import { faqItems, brand } from "../lib/brand";
+import { depositLine } from "../lib/deposit-copy";
 
 /** BR-03: one cancellation/change policy, the same in every view and in the server decision. */
 
@@ -86,5 +87,25 @@ describe("Instagram handle from Configuración", () => {
       expect(instagramHandle(value)).toBe("blackrococo.gdl");
     }
     for (const value of ["", "  ", "black rococo", "<script>", "a".repeat(31), null, undefined]) expect(instagramHandle(value)).toBeNull();
+  });
+});
+
+describe("deposit answer in the FAQ follows the salon's rule", () => {
+  const answer = (deposit?: string | null) => faqItems(4, deposit).find((item) => /anticipo/i.test(item.q))!.a;
+  it("names the percent or fixed amount, says plainly when there is none, and stays general when unknown", () => {
+    const percent = depositLine({ depositMode: "PERCENT", depositPercent: 30, depositFixedCents: 0 });
+    expect(answer(percent)).toContain("anticipo del 30% del total");
+    expect(answer(depositLine({ depositMode: "FIXED", depositPercent: 0, depositFixedCents: 15000 }))).toContain("anticipo de $150");
+    expect(answer(depositLine({ depositMode: "NONE", depositPercent: 0, depositFixedCents: 0 }))).toBe("No pedimos anticipo: reservas en línea y pagas tu servicio en el estudio.");
+    expect(answer(undefined)).toMatch(/^Si tu cita lo requiere/);
+    for (const text of [answer(percent), answer(null), answer(undefined)]) expect(text).not.toMatch(/algunos servicios/i);
+  });
+});
+
+describe("manos y pies question appears only when two specialists can work at once", () => {
+  it("is listed with two or more specialists and says the visit lasts the longest service", () => {
+    const find = (together: boolean) => faqItems(4, null, together).find((item) => /manos y pies/i.test(item.q));
+    expect(find(false)).toBeUndefined();
+    expect(find(true)!.a).toContain("dura lo que tarda el servicio más largo, no la suma");
   });
 });
