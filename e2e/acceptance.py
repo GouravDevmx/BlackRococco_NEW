@@ -148,6 +148,7 @@ with sync_playwright() as p:
     @step("Owner creates her account on the setup page and lands in the admin panel")
     def _():
         owner.goto(f"{BASE}/admin/setup")
+        expect(owner.locator(".password-toggle")).to_have_count(3)  # password, confirmation, setup token
         owner.locator('input[name="name"]').fill(OWNER["name"])
         owner.locator('input[name="email"]').fill(OWNER["email"])
         owner.locator('input[name="password"]').fill(OWNER["password"])
@@ -177,6 +178,25 @@ with sync_playwright() as p:
         assert len(message.strip()) > 10 and re.search(r"contraseña|correo|datos|incorrect", message.lower()), repr(message)
         ui_login(visitor, OWNER["email"], OWNER["password"])
         visitor.wait_for_url(re.compile(r"/admin$"), timeout=15000)
+        visitor.context.close()
+
+    @step("The eye button shows the password while typing and hides it again, without leaving the field")
+    def _():
+        visitor = desk_page("eye")
+        visitor.goto(f"{BASE}/admin/login")
+        field = visitor.get_by_label("Contraseña")
+        field.fill("Prueba-Ojo")
+        expect(field).to_have_attribute("type", "password")
+        visitor.get_by_role("button", name="Mostrar: Contraseña").click()
+        expect(field).to_have_attribute("type", "text")
+        expect(visitor.get_by_role("button", name="Ocultar: Contraseña")).to_have_attribute("aria-pressed", "true")
+        assert visitor.evaluate("document.activeElement && document.activeElement.name") == "password", "focus left the field"
+        field.press("End")
+        field.type("-2026!")
+        expect(field).to_have_value("Prueba-Ojo-2026!")
+        shot(visitor, "00-eye-visible")
+        visitor.get_by_role("button", name="Ocultar: Contraseña").click()
+        expect(field).to_have_attribute("type", "password")
         visitor.context.close()
 
     @step("Owner saves the studio WhatsApp in Configuración and clients see a WhatsApp contact")
@@ -236,6 +256,7 @@ with sync_playwright() as p:
             if linked:
                 form.get_by_label("Especialista vinculada").select_option(label=linked)
             form.get_by_label("Contraseña temporal").fill(person["temp"])
+            expect(form.get_by_role("button", name="Mostrar: Contraseña temporal")).to_be_visible()
             form.get_by_role("button", name="Guardar cuenta").click()
             expect(owner.locator("table")).to_contain_text(person["email"], timeout=15000)
         roles = sql("select string_agg(role::text || ':' || coalesce(\"technicianId\", '-'), ',' order by role) from \"StaffUser\"")

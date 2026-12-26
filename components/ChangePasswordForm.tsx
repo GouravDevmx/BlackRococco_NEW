@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { userMessage } from "@/lib/user-message";
+import PasswordInput from "./PasswordInput";
 
 export default function ChangePasswordForm() {
   const [error, setError] = useState("");
@@ -38,9 +39,9 @@ export default function ChangePasswordForm() {
   return (
     <form className="panel form-stack auth-card" onSubmit={submit}>
       <div><span className="eyebrow">Seguridad</span><h1>Cambia tu contraseña</h1><p className="muted">Debes establecer una contraseña personal antes de usar el panel.</p></div>
-      <label>Contraseña actual<input name="currentPassword" type="password" autoComplete="current-password" required /></label>
-      <label>Nueva contraseña<input name="newPassword" type="password" autoComplete="new-password" required /></label>
-      <label>Confirmar nueva contraseña<input name="confirmPassword" type="password" autoComplete="new-password" required /></label>
+      <label>Contraseña actual<PasswordInput label="Contraseña actual" name="currentPassword" autoComplete="current-password" required /></label>
+      <label>Nueva contraseña<PasswordInput label="Nueva contraseña" name="newPassword" autoComplete="new-password" required /></label>
+      <label>Confirmar nueva contraseña<PasswordInput label="Confirmar nueva contraseña" name="confirmPassword" autoComplete="new-password" required /></label>
       <p className="fine-print">Mínimo 12 caracteres, con mayúscula, minúscula, número y símbolo.</p>
       {error ? <div className="alert error" role="alert">{error}</div> : null}
       <button className="button full" disabled={loading}>{loading ? "Guardando…" : "Guardar contraseña"}</button>
