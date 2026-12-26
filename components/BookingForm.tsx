@@ -491,9 +491,10 @@ export default function BookingForm({
                 <legend>Qué día</legend>
                 <div className="bk-days">
                   {days.map((day) => (
-                    <button type="button" key={day} aria-pressed={date === day} onClick={() => setDate(day)} aria-label={dayLabel(day, { weekday: "long", day: "numeric", month: "long" })}>
+                    <button type="button" key={day} aria-pressed={date === day} onClick={() => setDate(day)}>
                       <small>{dayLabel(day, { weekday: "short" }).replace(".", "")}</small>
-                      <strong>{dayLabel(day, { day: "numeric" })}</strong>
+                      {/* The spoken name starts with the visible text ("sáb 26"), so voice control finds it, then adds the month. */}
+                      <strong>{dayLabel(day, { day: "numeric" })}</strong><span className="sr-only"> de {dayLabel(day, { month: "long" })}</span>
                     </button>
                   ))}
                 </div>

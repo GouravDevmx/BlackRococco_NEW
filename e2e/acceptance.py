@@ -554,7 +554,14 @@ with sync_playwright() as p:
         state["dialog_text"] = "No llegó ni avisó"
         panel.get_by_role("button", name="No asistió").click()
         expect(panel).to_contain_text("No asistió", timeout=15000)
-        assert sql(f"select status from \"Appointment\" where id='{state['walkin']}'") == "NO_SHOW"
+        # The button itself says "No asistió", so wait for the saved status rather than the text.
+        status = ""
+        for _attempt in range(30):
+            status = sql(f"select status from \"Appointment\" where id='{state['walkin']}'")
+            if status == "NO_SHOW":
+                break
+            desk.wait_for_timeout(500)
+        assert status == "NO_SHOW", status
 
     # ---------------------------------------------------------------- manager
     boss = desk_page("manager")

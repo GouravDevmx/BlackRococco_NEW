@@ -184,19 +184,19 @@ export default function SiteChrome({
               <Link className="button light small footer-cta" href="/booking">Reservar cita</Link>
             </div>
             <div>
-              <h3>Estudio</h3>
+              <h2 className="footer-heading">Estudio</h2>
               <Link href="/servicios">Servicios y precios</Link>
               <Link href="/galeria">Galería</Link>
               <Link href="/booking">Reservar</Link>
               <Link href="/#preguntas">Preguntas frecuentes</Link>
             </div>
             <div>
-              <h3>Tu cita</h3>
+              <h2 className="footer-heading">Tu cita</h2>
               <Link href="/appointment">Consultar o cancelar</Link>
               {accountsReady ? <Link href="/customer">Mi cuenta</Link> : null}
             </div>
             <div>
-              <h3>Contacto</h3>
+              <h2 className="footer-heading">Contacto</h2>
               {address && !/pendiente/i.test(address) ? <p>{address}</p> : <p>Guadalajara, Jalisco</p>}
               {phone ? <a href={`tel:${phone.replace(/[^\d+]/g, "")}`}>{phone}</a> : null}
               {waLink ? <a href={waLink} target="_blank" rel="noreferrer">WhatsApp</a> : null}
@@ -211,10 +211,10 @@ export default function SiteChrome({
       </footer>
 
       {showBookBar ? (
-        <div className="mobile-book-bar" inert={menuOpen}>
+        <nav className="mobile-book-bar" aria-label="Reservar" inert={menuOpen}>
           <Link className="button" href="/booking">Reservar cita</Link>
           <WhatsAppButton whatsapp={whatsapp} salonName={salonName} className="in-bar" />
-        </div>
+        </nav>
       ) : null}
 
       {/* On phones the booking bar carries the WhatsApp button; booking, appointment and account pages show it in the page. */}

@@ -60,6 +60,7 @@ export default function AdminDashboard({
         <div className="admin-sidebar-actions"><Link href="/" className="button ghost small">Ver sitio público</Link><Link href="/admin/change-password" className="button ghost small">Cambiar contraseña</Link><button className="button danger-ghost small" type="button" onClick={logout}>Cerrar sesión</button></div>
       </aside>
       <section className="admin-main">
+        <h1 className="sr-only">{tabs.find((item) => item.id === tab)?.label || "Panel"} · {salonName}</h1>
         <header className="admin-mobile-header"><strong>{salonName}</strong><select aria-label="Sección del panel" value={tab} onChange={(event) => setTab(event.target.value as Tab)}>{tabs.filter((item) => item.visible).map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}</select></header>
         {tab === "agenda" && user.role !== "TECHNICIAN" ? <AdminMessages locale={locale} timezone={timezone} /> : null}
         {tab === "agenda" ? <AdminAgenda today={today} timezone={timezone} locale={locale} currency={currency} role={user.role} /> : null}

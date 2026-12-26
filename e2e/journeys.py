@@ -60,6 +60,7 @@ def step(name: str):
             except Exception as error:  # noqa: BLE001 - report every failure and keep going
                 results.append((name, False, str(error).splitlines()[0][:220]))
                 print(f"  FAIL  {name}\n        {str(error).splitlines()[0][:220]}")
+                if os.environ.get("E2E_VERBOSE"): print("\n".join(str(error).splitlines()[1:14]))
         return run
     return wrap
 

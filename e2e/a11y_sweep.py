@@ -1,0 +1,92 @@
+"""Accessibility sweep with axe-core over interactive states (phone and desktop).
+
+Runs against the local test server on :3100 after journeys.py has filled the database.
+Prints one line per (state, rule) with the number of affected elements.
+"""
+import json
+import os
+import re
+import sys
+from playwright.sync_api import sync_playwright
+
+BASE = "http://localhost:3100"
+AXE = open(os.environ.get("AXE_PATH", "node_modules/axe-core/axe.min.js")).read()
+OWNER = {"email": "owner@blackrococo.test", "password": "Rococo-Segura-2026!"}
+problems = []
+
+
+def audit(page, label):
+    page.add_script_tag(content=AXE)
+    result = page.evaluate("""async () => {
+        const r = await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] } });
+        return r.violations.map(v => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 4).map(n => n.target.join(' ') + ' :: ' + (n.failureSummary || '').split('\\n').slice(1, 2).join('')) , count: v.nodes.length }));
+    }""")
+    for v in result:
+        problems.append((label, v))
+        print(f"[{label}] {v['impact']} {v['id']} x{v['count']}: {v['help']}")
+        for n in v["nodes"]:
+            print("     ", n[:220])
+    if not result:
+        print(f"[{label}] ok")
+
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    for width, tag in ((390, "phone"), (1280, "desk")):
+        ctx = browser.new_context(viewport={"width": width, "height": 860}, locale="es-MX", timezone_id="America/Mexico_City")
+        page = ctx.new_page()
+        for path in ("/", "/servicios", "/galeria", "/appointment/manage", "/no-existe"):
+            page.goto(BASE + path, wait_until="networkidle")
+            audit(page, f"{tag} {path}")
+        page.goto(BASE + "/servicios", wait_until="networkidle")
+        first = page.locator("a[href^='/servicios/']").first
+        href = first.get_attribute("href")
+        page.goto(BASE + href, wait_until="networkidle")
+        audit(page, f"{tag} {href}")
+
+        # Booking flow states
+        page.goto(BASE + "/booking", wait_until="networkidle")
+        audit(page, f"{tag} booking:start")
+        page.goto(BASE + "/booking?service=seed-retiro-gel", wait_until="networkidle")
+        audit(page, f"{tag} booking:service-picked")
+        page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
+        page.locator(".visit-plan-option, .bk-none").first.wait_for(timeout=20000)
+        audit(page, f"{tag} booking:times")
+        page.locator(".visit-plan-option").first.click()
+        page.get_by_role("heading", name="Tus datos").wait_for(timeout=15000)
+        audit(page, f"{tag} booking:details")
+        page.get_by_label("Nombre completo").fill("Prueba Accesible")
+        page.get_by_label("Teléfono", exact=True).fill("3312345678" if tag == "phone" else "3387654321")
+        page.locator(".policy-check input").check()
+        page.get_by_role("button", name=re.compile("^Reservar")).click()
+        page.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
+        page.wait_for_timeout(800)
+        audit(page, f"{tag} appointment:received")
+        page.goto(BASE + "/booking", wait_until="networkidle")
+        if page.get_by_role("tab", name="Paquetes").count():
+            page.get_by_role("tab", name="Paquetes").click(); page.wait_for_timeout(300)
+            audit(page, f"{tag} booking:paquetes")
+        ctx.close()
+
+    # Admin, desktop and phone
+    for width, tag in ((1280, "desk"), (390, "phone")):
+        ctx = browser.new_context(viewport={"width": width, "height": 860}, locale="es-MX", timezone_id="America/Mexico_City")
+        page = ctx.new_page()
+        page.goto(BASE + "/admin/login", wait_until="networkidle")
+        audit(page, f"{tag} admin:login")
+        page.get_by_label("Correo electrónico").fill(OWNER["email"])
+        page.get_by_label("Contraseña", exact=True).fill(OWNER["password"])
+        page.get_by_role("button", name="Entrar").click()
+        page.locator(".admin-app").wait_for(timeout=15000)
+        for name in ("Agenda", "Servicios", "Galería", "Equipo", "Clientes", "Configuración", "Personal"):
+            if tag == "phone":
+                page.get_by_label("Sección del panel").select_option(label=name)
+            else:
+                page.locator(".admin-tabs button", has_text=name).click()
+            page.wait_for_timeout(900)
+            audit(page, f"{tag} admin:{name}")
+        ctx.close()
+    browser.close()
+
+print(f"\n{len(problems)} rule failures")
+sys.exit(1 if problems else 0)

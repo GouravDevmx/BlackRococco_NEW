@@ -1,4 +1,15 @@
-# Test report — Black Rococó 1.7.4
+# Test report — Black Rococó 1.7.5
+
+1.7.5 is an accessibility pass over every interactive state, not only first loads:
+- A new automated sweep (e2e/a11y_sweep.py, axe-core) checks 40 states on phone and desktop: every public page, each booking step through to the confirmation, and every admin section. Result: 0 rule failures (before: 21 day buttons, the phone booking bar, the 404 heading order, admin headings and one empty table header).
+- Day buttons are announced as "sáb 26 de diciembre", starting with what is on screen, so voice control works.
+- The phone booking bar is a labelled navigation area; footer headings follow the page outline.
+- Each admin section has a page heading for screen readers; the staff table's last column is named "Acciones".
+- The acceptance test now waits for the saved "No asistió" status instead of the button text.
+
+Checks: 36 files, 200 tests in both time zones; journeys 37/37; accessibility sweep 0; page sweep 0; acceptance 35/35.
+
+## 1.7.4
 
 1.7.4 is about getting more bookings:
 - **Next free time on the home page:** the first screen shows the next real free time for the service clients book most (for example "Próximo horario para gelish con diseño: hoy, 5:00 p.m."). One tap opens booking with that service and day. It is read-only and kept for one minute, so it never slows booking.
