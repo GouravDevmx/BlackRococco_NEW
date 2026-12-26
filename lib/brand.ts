@@ -31,7 +31,7 @@ export const brand = {
   trust: [
     { icon: "shield", title: "Instrumental esterilizado", text: "Kit sellado y limas nuevas en cada cita." },
     { icon: "tag", title: "Precios claros", text: "Ves el total antes de confirmar. Sin sorpresas." },
-    { icon: "calendar", title: "Cambios sin estrés", text: CHANGE_POLICY },
+    { icon: "calendar", title: "Cambios sin estrés", text: `Cancela en línea. ${CHANGE_POLICY}` },
     { icon: "chat", title: "Te respondemos por WhatsApp", text: "Recordatorio y dudas en el mismo chat." },
   ],
 
@@ -71,7 +71,6 @@ export const brand = {
     eyebrow: "Portafolio",
     title: "Trabajo real, hecho en el estudio",
     lede: "Sin fotos de catálogo: cada imagen es de una clienta de Black Rococó.",
-    cta: "Ver galería completa",
   },
 
   steps: {
@@ -135,7 +134,7 @@ export function faqItems(cancellationCutoffHours: number | null) {
     },
     {
       q: "¿Puedo cancelar o cambiar mi cita?",
-      a: `${CHANGE_POLICY} ${cancellationCutoffHours === null ? "El plazo para cancelar en línea aparece en tu reserva." : cancellationPolicyText(cancellationCutoffHours)} Cancela desde “Mi cita” o “Mi cuenta”; para el cambio, ten a la mano tu referencia.`,
+      a: `${cancellationCutoffHours === null ? "El plazo para cancelar en línea aparece en tu reserva." : cancellationPolicyText(cancellationCutoffHours)} Cancela desde “Mi cita” o con el enlace de tu confirmación. ${CHANGE_POLICY}`,
     },
     {
       q: "¿Tengo que dejar anticipo?",

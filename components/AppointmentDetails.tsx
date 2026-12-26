@@ -28,22 +28,19 @@ function calendarUrl(appointment: PublicAppointment) {
 export default function AppointmentDetails({
   appointment,
   cancelling,
-  retryingPayment,
   onCancel,
-  onRetryPayment,
   onRefresh,
 }: {
   appointment: PublicAppointment;
   cancelling?: boolean;
-  retryingPayment?: boolean;
   onCancel?: () => void;
-  onRetryPayment?: () => void;
-  /** Reload the appointment (after a deadline passes or the client returns from checkout). */
+  /** Reload the appointment once the deposit deadline passes. */
   onRefresh?: () => void;
 }) {
-  // A page left open must not keep offering payment after the deadline.
+  // A page left open must not keep asking for the deposit after the deadline.
   // The deadline is compared on the server's clock (serverNow), not the device's.
   const [closedFor, setClosedFor] = useState<string | null>(null);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   useEffect(() => {
     if (!appointment.paymentDueAt) return;
     const offset = Date.parse(appointment.serverNow) - Date.now();
@@ -74,18 +71,13 @@ export default function AppointmentDetails({
   // Confirmed, or already in the salon: the payment line still applies.
   const atOrBeforeVisit = ["CONFIRMED", "CHECKED_IN", "IN_SERVICE"].includes(appointment.status);
 
-  const awaitingDeposit =
-    appointment.status === "PENDING" &&
-    appointment.totalDepositCents > 0 &&
-    (appointment.paymentStatus === "PENDING" || appointment.paymentStatus === "FAILED");
+  const awaitingDeposit = appointment.status === "PENDING" && appointment.paymentStatus === "PENDING";
   const deadlinePassed = Boolean(
     awaitingDeposit &&
       appointment.paymentDueAt &&
       (closedFor === appointment.serverNow || Date.parse(appointment.serverNow) >= Date.parse(appointment.paymentDueAt)),
   );
-  const noActions = { canPay: false, canRetry: false, preparing: false, manual: false };
-  const actions = deadlinePassed ? noActions : appointment.paymentActions ?? noActions;
-  const netPrice = Math.max(0, appointment.totalPriceCents - appointment.discountCents);
+  const netPrice = appointment.totalPriceCents;
   const balance = Math.max(0, netPrice - appointment.totalDepositCents);
   const expiredUnpaid = appointment.status === "CANCELLED" && /falta de pago/i.test(appointment.cancellationReason || "");
   const title = appointment.items.map((item) => item.service.name).join(" + ") || appointment.service.name;
@@ -102,14 +94,12 @@ export default function AppointmentDetails({
         </div>
         <div className="appointment-price">
           {money(netPrice, appointment.salon.currency, appointment.salon.locale)}
-          {appointment.discountCents > 0 ? <small>Ahorraste {money(appointment.discountCents, appointment.salon.currency, appointment.salon.locale)}</small> : null}
         </div>
       </div>
 
       <dl className="detail-grid">
         <div><dt>Inicio</dt><dd>{formatter.format(new Date(appointment.startAt))}</dd></div>
         <div><dt>Fin</dt><dd>{formatter.format(new Date(appointment.endAt))}</dd></div>
-        <div><dt>Modalidad</dt><dd>{appointment.layout === "PARALLEL" ? "Servicios simultáneos" : "Servicios consecutivos"}</dd></div>
         <div><dt>Pago</dt><dd>{paymentStatusLabels[appointment.paymentStatus] || appointment.paymentStatus}</dd></div>
         <div><dt>Cliente</dt><dd>{appointment.customer.name} · {appointment.customer.maskedPhone}</dd></div>
         {appointment.salon.address && !/pendiente/i.test(appointment.salon.address) ? <div><dt>Dirección</dt><dd>{appointment.salon.address}</dd></div> : null}
@@ -125,28 +115,16 @@ export default function AppointmentDetails({
         ))}
       </section>
 
-      {appointment.referenceImageUrl ? (
-        <a className="reference-preview" href={appointment.referenceImageUrl} target="_blank" rel="noreferrer">
-          <img src={appointment.referenceImageUrl} alt="Diseño de referencia para la visita" />
-          <span>Ver diseño de referencia</span>
-        </a>
-      ) : null}
-
-      {awaitingDeposit && !deadlinePassed ? (
+      {appointment.depositDue && !deadlinePassed ? (
         <div className="notice notice-warm payment-due">
           <strong>Siguiente paso: paga el anticipo de {salonMoney(appointment.totalDepositCents)}</strong>
           {appointment.paymentDueAt
             ? <p>Tienes hasta el <b>{formatter.format(new Date(appointment.paymentDueAt))}</b> (hora del estudio). Si no lo recibimos a tiempo, el horario se libera para otra clienta.</p>
             : <p>Comunícate con el estudio para confirmar hasta cuándo puedes pagarlo.</p>}
-          {actions.canPay ? <p>Paga en línea con el botón “Pagar anticipo”. Tu cita se confirma cuando el pago se valida; volver a esta página no la confirma por sí solo.</p> : null}
-          {actions.preparing ? <p>Estamos preparando tu pago en línea. Actualiza en unos segundos.</p> : null}
-          {appointment.paymentStatus === "FAILED" ? <p>No se pudo iniciar el pago en línea.{actions.canRetry ? " Puedes intentarlo de nuevo aquí." : " Comunícate con el estudio para completarlo."}</p> : null}
-          {actions.manual ? <p>{appointment.manualPaymentInstructions || "El estudio te enviará los datos para pagarlo."}</p> : null}
-          {actions.manual || (appointment.paymentStatus === "FAILED" && !actions.canRetry)
-            ? paymentContact.kind !== "none"
-              ? <p><a className="text-link" href={paymentContact.href} target="_blank" rel="noreferrer">{paymentContact.kind === "whatsapp" ? "Pedir los datos por WhatsApp" : "Llamar al estudio"}</a></p>
-              : <p>Comunícate con el estudio para recibir los datos de pago.</p>
-            : null}
+          <p>{appointment.manualPaymentInstructions || "El estudio te enviará los datos para pagarlo."}</p>
+          {paymentContact.kind !== "none"
+            ? <p><a className="text-link" href={paymentContact.href} target="_blank" rel="noreferrer">{paymentContact.kind === "whatsapp" ? "Pedir los datos por WhatsApp" : "Llamar al estudio"}</a></p>
+            : <p>Comunícate con el estudio para recibir los datos de pago.</p>}
           {balance > 0 ? <p>Saldo en el salón: {salonMoney(balance)}.</p> : null}
         </div>
       ) : null}
@@ -179,14 +157,21 @@ export default function AppointmentDetails({
       {appointment.notes ? <p className="muted"><strong>Notas:</strong> {appointment.notes}</p> : null}
 
       <div className="action-row">
-        {actions.canRetry && onRetryPayment ? <button className="button" type="button" onClick={onRetryPayment} disabled={retryingPayment}>{retryingPayment ? "Preparando pago…" : "Reintentar pago"}</button> : null}
-        {actions.canPay && appointment.checkoutUrl ? <a className="button" href={appointment.checkoutUrl} target="_blank" rel="noreferrer">Pagar anticipo</a> : null}
-        {actions.preparing && onRefresh ? <button className="button secondary" type="button" onClick={onRefresh}>Actualizar</button> : null}
         {appointment.status === "CONFIRMED" ? <a className="button secondary" href={calendarUrl(appointment)} target="_blank" rel="noreferrer">Agregar al calendario</a> : null}
         {upcoming && changeContact.kind !== "none" ? <a className="button secondary" href={changeContact.href} target="_blank" rel="noreferrer">Cambiar horario</a> : null}
         {generalContact.kind === "whatsapp" ? <a className="button ghost" href={generalContact.href} target="_blank" rel="noreferrer">Contactar por WhatsApp</a> : null}
-        {appointment.canCancel && onCancel ? <button className="button danger-ghost" type="button" onClick={onCancel} disabled={cancelling}>{cancelling ? "Cancelando…" : "Cancelar visita"}</button> : null}
+        {appointment.canCancel && onCancel && !confirmingCancel ? <button className="button danger-ghost" type="button" onClick={() => setConfirmingCancel(true)}>Cancelar visita</button> : null}
       </div>
+      {appointment.canCancel && onCancel && confirmingCancel ? (
+        <div className="notice" role="group" aria-label="Confirmar cancelación">
+          <strong>¿Cancelar tu visita?</strong>
+          <p>Liberamos tu horario para otra clienta.</p>
+          <div className="action-row">
+            <button className="button danger-ghost" type="button" onClick={onCancel} disabled={cancelling}>{cancelling ? "Cancelando…" : "Sí, cancelar"}</button>
+            <button className="button ghost" type="button" onClick={() => setConfirmingCancel(false)} disabled={cancelling}>No, conservarla</button>
+          </div>
+        </div>
+      ) : null}
 
       {upcoming ? (
         <p className="fine-print change-policy">

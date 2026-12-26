@@ -8,9 +8,7 @@ describe("repository contracts", () => {
       resolve("app/api/admin/appointments/reschedule/route.ts"),
       "utf8",
     );
-    expect(route).toContain('layout: z.enum(["SEQUENTIAL", "PARALLEL"])');
     expect(route).toContain("items: z.array(itemSchema).min(1).max(6)");
-    expect(route).toContain("const { id, layout, items, reason } = parsed.data");
     expect(route).not.toContain("const schema = z.object({\n  id: z.string().min(1),\n  technicianId:");
   });
 
@@ -41,39 +39,6 @@ describe("repository contracts", () => {
     expect(migration).toContain("tsrange(\"startAt\", \"endAt\", '[)') WITH &&");
     expect(migration).toContain('WHERE ("blocksSchedule" = true)');
   });
-
-  it("keeps Prisma plan and loyalty fields in the SQL migration", () => {
-    const migration = readFileSync(
-      resolve("prisma/migrations/202608120002_product_completeness/migration.sql"),
-      "utf8",
-    );
-    for (const column of [
-      '"planDiscountCents"',
-      '"loyaltyDiscountCents"',
-      '"planCreditUsed"',
-    ]) {
-      expect(migration).toContain(column);
-    }
-  });
-
-  it("allows zero-quantity membership scope markers while retaining API-level package validation", () => {
-    const migration = readFileSync(
-      resolve("prisma/migrations/202608120002_product_completeness/migration.sql"),
-      "utf8",
-    );
-    const route = readFileSync(resolve("app/api/admin/offers/route.ts"), "utf8");
-    expect(migration).toContain('CHECK ("quantity" BETWEEN 0 AND 1000)');
-    expect(route).toContain('value.type === "PACKAGE"');
-    expect(route).toContain("item.quantity > 0");
-  });
-
-  it("prevents assigned benefit definitions from being changed retroactively", () => {
-    const route = readFileSync(resolve("app/api/admin/offers/route.ts"), "utf8");
-    expect(route).toContain("OFFER_IN_USE");
-    expect(route).toContain("normalizedMaterialShape");
-  });
-
-
 
   it("requires an explicit, test-named database for integration tests", () => {
     const helpers = readFileSync(resolve("tests/integration/helpers.ts"), "utf8");

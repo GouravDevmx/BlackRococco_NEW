@@ -12,9 +12,6 @@ import {
 } from "@/lib/notifications/service";
 import { pruneRateLimits } from "@/lib/rate-limit";
 import { safeEqualText } from "@/lib/security";
-import { expireWaitlistEntries } from "@/lib/waitlist/service";
-import { expireCustomerPlans } from "@/lib/offers/service";
-import { issueBirthdayCoupons } from "@/lib/coupons/service";
 import { withSerializableRetry } from "@/lib/transaction";
 
 const MAX_EXPIRY_BATCHES_PER_RUN = 10;
@@ -53,14 +50,11 @@ async function maintenance(request: Request) {
       batches === MAX_EXPIRY_BATCHES_PER_RUN &&
       finalBatchSize === EXPIRY_CLEANUP_BATCH_SIZE;
 
-    const [expiredNotifications, reminders, rateLimits, waitlist, customerPlans, authChallenges, birthdayCoupons] = await Promise.all([
+    const [expiredNotifications, reminders, rateLimits, authChallenges] = await Promise.all([
       enqueueCancellationNotifications(cancelledAppointmentIds),
       enqueueUpcomingReminders(),
       pruneRateLimits(),
-      expireWaitlistEntries(),
-      expireCustomerPlans(),
       cleanupCustomerAuthChallenges(),
-      issueBirthdayCoupons().catch((error: unknown) => ({ issued: 0, error: error instanceof Error ? error.message : "failed" })),
     ]);
     const notifications = await processNotificationOutbox(50);
     return jsonResponse({
@@ -72,10 +66,7 @@ async function maintenance(request: Request) {
       },
       expiredNotifications,
       reminders,
-      waitlist,
-      customerPlans,
       authChallenges,
-      birthdayCoupons,
       notifications,
       rateLimits: rateLimits.count,
     });

@@ -15,7 +15,7 @@ let catalog: TestCatalog;
 
 describeDb("BR-03 cancellation cutoff from settings", () => {
   beforeAll(async () => {
-    Object.assign(process.env, { PAYMENT_PROVIDER: "manual", NOTIFICATION_PROVIDER: "none", CALENDAR_PROVIDER: "none" });
+    process.env.NOTIFICATION_PROVIDER = "console";
     catalog = await createTestCatalog(prefix);
   });
   afterAll(async () => {
@@ -31,8 +31,8 @@ describeDb("BR-03 cancellation cutoff from settings", () => {
       phone: "+523314400001",
       idempotencyKey: randomUUID(),
       managementToken,
-      layout: "SEQUENTIAL",
       items: [{ position: 0, serviceId: catalog.serviceAId, technicianId: catalog.technicianAId, startAt: atLocal(catalog.date, 600) }],
+      createdByStaffId: catalog.staffId,
     });
     expect(created.appointment.canCancel).toBe(true);
 

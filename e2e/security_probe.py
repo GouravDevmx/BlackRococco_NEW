@@ -109,22 +109,21 @@ _, tech_cookie = staff_login(tech_email, "Tecnica-Nueva-2026!")
 check("technician can log in after changing the temporary password", changed.status_code == 200 and tech_cookie, changed.status_code)
 # GET /api/admin/settings is open to every staff role on purpose: the agenda needs
 # the salon's time zone and hours. Changing settings is owner-only and checked below.
-owner_only = ["/api/admin/coupons", "/api/admin/customer-coupons", "/api/admin/staff", "/api/admin/reports", "/api/admin/audit", "/api/admin/drinks", "/api/admin/customers", "/api/admin/notifications", "/api/admin/notifications/retry"]
+# Specialists read the menu and the team (the agenda needs them) but change neither.
+closed = [("GET", "/api/admin/staff"), ("GET", "/api/admin/customers"), ("GET", "/api/admin/notifications"), ("PATCH", "/api/admin/notifications"),
+          ("PATCH", "/api/admin/settings"), ("POST", "/api/admin/categories"), ("POST", "/api/admin/services"), ("POST", "/api/admin/services/photos"),
+          ("POST", "/api/admin/technicians"), ("POST", "/api/admin/time-off"), ("POST", "/api/admin/staff")]
 open_doors = []
-settings_write = call("PATCH", "/api/admin/settings", {}, cookie=tech_cookie)
-if settings_write.status_code not in (403, 405):
-    open_doors.append(f"PATCH /api/admin/settings -> {settings_write.status_code}")
-for route in owner_only:
-    for method in ["GET", "POST"]:
-        response = call(method, route, {} if method == "POST" else None, cookie=tech_cookie)
-        if response.status_code not in (403, 405):
-            open_doors.append(f"{method} {route} -> {response.status_code}")
-check("technician gets 403 on coupons, staff, settings, reports, audit, drinks, customers, message log", not open_doors, "; ".join(open_doors))
+for method, route in closed:
+    response = call(method, route, None if method == "GET" else {}, cookie=tech_cookie)
+    if response.status_code not in (403, 405):
+        open_doors.append(f"{method} {route} -> {response.status_code}")
+check("technician gets 403 on staff, clients, messages, settings, menu and team changes", not open_doors, "; ".join(open_doors))
 promote = call("PATCH", "/api/admin/staff", {"id": "self", "role": "OWNER"}, cookie=tech_cookie)
 check("technician cannot promote themselves", promote.status_code in (403, 405), promote.status_code)
 
 print("\n5. Session handling")
-forged = call("GET", "/api/admin/coupons", cookie="salon_session=eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.")
+forged = call("GET", "/api/admin/staff", cookie="salon_session=eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.")
 check("unsigned (alg=none) staff token is rejected", forged.status_code in (401, 403), forged.status_code)
 logout = call("POST", "/api/auth/logout", {}, cookie=tech_cookie)
 after = call("GET", "/api/admin/appointments", cookie=tech_cookie)
@@ -143,12 +142,10 @@ check("lock answer says when to retry", "retry" in correct.text.lower() or corre
 same_answer = staff_login("nobody-here@blackrococo.test", "whatever")[0]
 check("unknown email and wrong password get the same answer (no account enumeration)", same_answer.status_code == 401 and statuses[0] == 401, f"{same_answer.status_code} vs {statuses[0]}")
 
-print("\n7. Cron, webhook and health")
+print("\n7. Cron and health")
 check("cron without secret is refused", call("POST", "/api/cron/notifications").status_code == 401)
 check("cron with wrong secret is refused", call("POST", "/api/cron/maintenance", headers={"authorization": "Bearer nope"}).status_code == 401)
 check("cron with the right secret runs", call("POST", "/api/cron/notifications", headers={"authorization": f"Bearer {CRON}"}).status_code == 200)
-hook = call("POST", "/api/webhooks/mercadopago", {"type": "payment", "data": {"id": "123"}})
-check("unsigned payment webhook does not mark anything paid", hook.status_code in (200, 400, 401, 403, 503) and sql("SELECT count(*) FROM \"Payment\" WHERE status='PAID'") == "0", hook.status_code)
 health = requests.get(BASE + "/api/health", timeout=10)
 check("health endpoint leaks no secrets", not re.search(r"postgres://|secret|password", health.text, re.I), health.text[:80])
 
@@ -176,9 +173,7 @@ verify = call("POST", "/api/customer/auth/verify", {"requestId": signup.json().g
 client_cookie, raw_client = session_cookie(verify)
 print(f"    (code {'found' if code else 'missing'}, verify {verify.status_code})")
 check("client cookie is HttpOnly + Secure + SameSite", all(flag in raw_client.lower() for flag in ["httponly", "secure", "samesite"]), raw_client)
-call("PATCH", "/api/customer/profile", {"allergies": "<script>window.__xss=2</script>látex"}, cookie=client_cookie)
-open("/tmp/claude-0/s/883682156351/scratchpad/xss-cookie.txt", "w").write(client_cookie or "")
-open("/tmp/claude-0/s/883682156351/scratchpad/xss-owner-cookie.txt", "w").write(owner_cookie or "")
+call("PATCH", "/api/customer/profile", {"name": xss_name, "allergies": "<script>window.__xss=2</script>látex", "birthMonth": None, "birthDay": None}, cookie=client_cookie)
 for path, cookie in [("/customer", client_cookie), ("/admin", owner_cookie)]:
     html = call("GET", path, cookie=cookie).text
     check(f"{path}: hostile markup is escaped in the server HTML", "<img src=x onerror" not in html and "<script>window.__xss" not in html)

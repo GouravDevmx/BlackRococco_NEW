@@ -1,11 +1,9 @@
 import { z } from "zod";
 import { requirePermission } from "@/lib/auth";
-import { writeAudit } from "@/lib/audit";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
 import { getSalonSettings } from "@/lib/settings";
 import {
-  dateStringInTimeZone,
   isValidLocalDate,
   zonedDateTimeToUtc,
 } from "@/lib/timezone";
@@ -44,7 +42,7 @@ function localToUtc(value: string, timezone: string) {
 export async function POST(request: Request) {
   return apiHandler(request, async () => {
     assertSameOrigin(request);
-    const user = await requirePermission("team:write");
+    await requirePermission("team:write");
     const parsed = createSchema.safeParse(await readJson(request));
     if (!parsed.success) throw new AppError("Periodo de ausencia inválido.", 400, "INVALID_TIME_OFF_INPUT");
     const settings = await getSalonSettings();
@@ -88,18 +86,6 @@ export async function POST(request: Request) {
           reason: parsed.data.reason || null,
         },
       });
-      await writeAudit(tx, {
-        staffUserId: user.id,
-        action: "time_off.create",
-        entityType: "TimeOff",
-        entityId: created.id,
-        details: {
-          technicianId: parsed.data.technicianId,
-          startAt: startAt.toISOString(),
-          endAt: endAt.toISOString(),
-          startLocalDate: dateStringInTimeZone(startAt, settings.timezone),
-        },
-      });
       return created;
     });
     return jsonResponse({ timeOff: item }, { status: 201 });
@@ -109,7 +95,7 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   return apiHandler(request, async () => {
     assertSameOrigin(request);
-    const user = await requirePermission("team:write");
+    await requirePermission("team:write");
     const parsed = deleteSchema.safeParse(await readJson(request));
     if (!parsed.success) throw new AppError("Ausencia inválida.", 400, "INVALID_TIME_OFF_INPUT");
     await withSerializableRetry(async (tx) => {
@@ -117,12 +103,6 @@ export async function DELETE(request: Request) {
       if (!item) throw new AppError("Ausencia no encontrada.", 404, "TIME_OFF_NOT_FOUND");
       await lockTechnicianConfiguration(tx, item.technicianId);
       await tx.timeOff.delete({ where: { id: item.id } });
-      await writeAudit(tx, {
-        staffUserId: user.id,
-        action: "time_off.delete",
-        entityType: "TimeOff",
-        entityId: item.id,
-      });
     });
     return jsonResponse({ ok: true });
   });

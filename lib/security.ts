@@ -8,10 +8,6 @@ export function hashToken(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-export function hashPayload(value: string): string {
-  return createHash("sha256").update(value).digest("hex");
-}
-
 export function safeEqualHex(left: string, right: string): boolean {
   if (left.length !== right.length) return false;
   try {

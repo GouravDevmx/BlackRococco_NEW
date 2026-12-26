@@ -73,7 +73,7 @@ export function ServiceSwatch({ index, label }: { index: number; label: string }
   const shade = SHADES[index % SHADES.length];
   const id = `sw${index}`;
   return (
-    <svg className="nail-art swatch" viewBox="0 0 240 180" role="img" aria-label={label} preserveAspectRatio="xMidYMid slice">
+    <svg className="nail-art" viewBox="0 0 240 180" role="img" aria-label={label} preserveAspectRatio="xMidYMid slice">
       <defs>
         <linearGradient id={`${id}-bg`} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#FBF7F3" />
@@ -88,5 +88,3 @@ export function ServiceSwatch({ index, label }: { index: number; label: string }
     </svg>
   );
 }
-
-export const shadeNames = SHADES.map((shade) => shade.name);

@@ -60,7 +60,7 @@ export async function clearSession() {
   (await cookies()).delete(COOKIE);
 }
 
-export async function getSession(): Promise<SessionPayload | null> {
+async function getSession(): Promise<SessionPayload | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   try {
@@ -132,30 +132,6 @@ export async function verifyAppointmentAccessToken(token: string): Promise<strin
   try {
     const { payload } = await jwtVerify(token, secret());
     if (payload.scope !== "appointment:manage" || !payload.sub) return null;
-    return payload.sub;
-  } catch {
-    return null;
-  }
-}
-
-
-export async function createWaitlistAccessToken(
-  waitlistEntryId: string,
-  expiresInSeconds = 30 * 60,
-): Promise<string> {
-  const safeExpiresInSeconds = Math.min(Math.max(Math.floor(expiresInSeconds), 5 * 60), 24 * 60 * 60);
-  return new SignJWT({ scope: "waitlist:booking" })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject(waitlistEntryId)
-    .setIssuedAt()
-    .setExpirationTime(Math.floor(Date.now() / 1000) + safeExpiresInSeconds)
-    .sign(secret());
-}
-
-export async function verifyWaitlistAccessToken(token: string): Promise<string | null> {
-  try {
-    const { payload } = await jwtVerify(token, secret());
-    if (payload.scope !== "waitlist:booking" || !payload.sub) return null;
     return payload.sub;
   } catch {
     return null;

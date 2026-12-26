@@ -1,25 +1,15 @@
 import { createHash } from "node:crypto";
-import type { VisitLayout } from "@prisma/client";
+import type { SalonSettings } from "@prisma/client";
+import { categoryLabel, categoryWithParent } from "../catalog";
 import { db } from "../db";
 import { AppError } from "../errors";
 import { getSalonSettings } from "../settings";
-import {
-  addLocalDays,
-  compareLocalDates,
-  dayOfWeekForLocalDate,
-  isValidLocalDate,
-  localDayBounds,
-  localToday,
-} from "../timezone";
+import { addLocalDays, compareLocalDates, dayOfWeekForLocalDate, isValidLocalDate, localDayBounds, localToday } from "../timezone";
 import { withSerializableRetry } from "../transaction";
 import { cleanupExpiredReservations } from "./slot-policy";
-import {
-  buildVisitPlans,
-  type RequestedService,
-  type VisitPlan,
-} from "./visit-plan";
+import { buildVisitPlans, type PlanService, type RequestedService, type VisitPlan } from "./visit-plan";
 
-export type AvailabilityPlanItem = {
+type AvailabilityPlanItem = {
   position: number;
   serviceId: string;
   serviceName: string;
@@ -35,7 +25,6 @@ export type AvailabilityPlanItem = {
 
 export type AvailabilityPlan = {
   id: string;
-  layout: VisitLayout;
   startAt: string;
   endAt: string;
   visitDurationMinutes: number;
@@ -44,133 +33,49 @@ export type AvailabilityPlan = {
   items: AvailabilityPlanItem[];
 };
 
+/** Days looked at, after an empty day, to suggest the next free ones. */
+const NEXT_DATES_SCAN_DAYS = 21;
+const NEXT_DATES_COUNT = 3;
+
 function serializePlan(plan: VisitPlan): AvailabilityPlan {
   const canonical = [
-    plan.layout,
     plan.startAt.toISOString(),
     plan.endAt.toISOString(),
-    ...plan.items.map(
-      (item) =>
-        `${item.position}:${item.serviceId}:${item.technicianId}:${item.startAt.toISOString()}:${item.endAt.toISOString()}`,
-    ),
+    ...plan.items.map((item) => `${item.position}:${item.serviceId}:${item.technicianId}:${item.startAt.toISOString()}:${item.endAt.toISOString()}`),
   ].join("|");
   return {
     id: createHash("sha256").update(canonical).digest("base64url").slice(0, 24),
-    layout: plan.layout,
     startAt: plan.startAt.toISOString(),
     endAt: plan.endAt.toISOString(),
     visitDurationMinutes: plan.visitDurationMinutes,
     totalPriceCents: plan.totalPriceCents,
     totalDepositCents: plan.totalDepositCents,
-    items: plan.items.map((item) => ({
-      position: item.position,
-      serviceId: item.serviceId,
-      serviceName: item.serviceName,
-      serviceCategory: item.serviceCategory,
-      priceCents: item.priceCents,
-      durationMinutes: item.durationMinutes,
-      depositCents: item.depositCents,
-      technicianId: item.technicianId,
-      technicianName: item.technicianName,
-      startAt: item.startAt.toISOString(),
-      endAt: item.endAt.toISOString(),
-    })),
+    items: plan.items.map((item) => ({ ...item, startAt: item.startAt.toISOString(), endAt: item.endAt.toISOString() })),
   };
 }
 
-export async function getAvailability(input: {
-  services: RequestedService[];
-  layout: VisitLayout;
+async function plansForDate(input: {
   date: string;
-  now?: Date;
+  services: RequestedService[];
+  planServices: PlanService[];
+  settings: SalonSettings;
+  now: Date;
   excludeAppointmentId?: string;
   limit?: number;
-}): Promise<{
-  plans: AvailabilityPlan[];
-  timezone: string;
-  date: string;
-  layout: VisitLayout;
-}> {
-  const now = input.now ?? new Date();
-  const settings = await getSalonSettings();
-  if (!isValidLocalDate(input.date)) {
-    throw new AppError("Selecciona una fecha válida.", 400, "INVALID_DATE");
-  }
-  if (!input.services.length || input.services.length > 6) {
-    throw new AppError(
-      "Selecciona entre uno y seis servicios.",
-      400,
-      "INVALID_SERVICE_SELECTION",
-    );
-  }
-  if (new Set(input.services.map((item) => item.serviceId)).size !== input.services.length) {
-    throw new AppError(
-      "Cada servicio puede seleccionarse una sola vez por cita.",
-      400,
-      "DUPLICATE_SERVICE_SELECTION",
-    );
-  }
-
-  const today = localToday(settings.timezone, now);
-  const latest = addLocalDays(today, settings.bookingHorizonDays);
-  if (compareLocalDates(input.date, today) < 0 || compareLocalDates(input.date, latest) > 0) {
-    throw new AppError(
-      "La fecha está fuera del periodo disponible para reservar.",
-      400,
-      "DATE_OUT_OF_RANGE",
-    );
-  }
-
+}) {
   const serviceIds = input.services.map((item) => item.serviceId);
-  const serviceRows = await db.service.findMany({
-    where: { id: { in: serviceIds }, active: true },
-  });
-  if (serviceRows.length !== serviceIds.length) {
-    throw new AppError("Uno de los servicios ya no está disponible.", 400, "INVALID_SERVICE");
-  }
-
-  await withSerializableRetry((tx) => cleanupExpiredReservations(tx, now));
-
   const dayOfWeek = dayOfWeekForLocalDate(input.date);
-  const { start: dayStart, end: dayEnd } = localDayBounds(input.date, settings.timezone);
-  const requestedTechnicianIds = input.services
-    .map((item) => item.technicianId)
-    .filter((value): value is string => Boolean(value));
+  const { start: dayStart, end: dayEnd } = localDayBounds(input.date, input.settings.timezone);
   const technicians = await db.technician.findMany({
-    where: {
-      active: true,
-      services: { some: { serviceId: { in: serviceIds } } },
-      schedules: { some: { dayOfWeek } },
-    },
+    where: { active: true, services: { some: { serviceId: { in: serviceIds } } }, schedules: { some: { dayOfWeek } } },
     include: {
       services: { where: { serviceId: { in: serviceIds } }, select: { serviceId: true } },
       schedules: { where: { dayOfWeek }, orderBy: { startMinutes: "asc" } },
-      timeOff: {
-        where: { active: true, startAt: { lt: dayEnd }, endAt: { gt: dayStart } },
-        select: { startAt: true, endAt: true },
-      },
+      timeOff: { where: { active: true, startAt: { lt: dayEnd }, endAt: { gt: dayStart } }, select: { startAt: true, endAt: true } },
     },
     orderBy: { name: "asc" },
   });
-
-  if (requestedTechnicianIds.length) {
-    const availableIds = new Set(technicians.map((technician) => technician.id));
-    for (const request of input.services) {
-      if (!request.technicianId) continue;
-      const technician = technicians.find((item) => item.id === request.technicianId);
-      if (
-        !availableIds.has(request.technicianId) ||
-        !technician?.services.some((item) => item.serviceId === request.serviceId)
-      ) {
-        throw new AppError(
-          "Una especialista seleccionada no ofrece el servicio indicado ese día.",
-          400,
-          "INVALID_TECHNICIAN",
-        );
-      }
-    }
-  }
-
+  if (!technicians.length) return [];
   const technicianIds = technicians.map((technician) => technician.id);
   const [appointmentItems, holdItems] = await Promise.all([
     db.appointmentItem.findMany({
@@ -184,32 +89,18 @@ export async function getAvailability(input: {
       select: { technicianId: true, startAt: true, endAt: true },
     }),
     db.bookingHoldItem.findMany({
-      where: {
-        technicianId: { in: technicianIds },
-        bookingHold: { expiresAt: { gt: now } },
-        startAt: { lt: dayEnd },
-        endAt: { gt: dayStart },
-      },
+      where: { technicianId: { in: technicianIds }, bookingHold: { expiresAt: { gt: input.now } }, startAt: { lt: dayEnd }, endAt: { gt: dayStart } },
       select: { technicianId: true, startAt: true, endAt: true },
     }),
   ]);
-
-  const plans = buildVisitPlans({
+  return buildVisitPlans({
     date: input.date,
-    timezone: settings.timezone,
+    timezone: input.settings.timezone,
     dayOfWeek,
-    slotMinutes: settings.slotMinutes,
-    minimumStart: new Date(now.getTime() + settings.minLeadMinutes * 60_000),
-    layout: input.layout,
+    slotMinutes: input.settings.slotMinutes,
+    minimumStart: new Date(input.now.getTime() + input.settings.minLeadMinutes * 60_000),
     requests: input.services,
-    services: serviceRows.map((service) => ({
-      id: service.id,
-      name: service.name,
-      category: service.category,
-      priceCents: service.priceCents,
-      durationMinutes: service.durationMinutes,
-      depositCents: service.depositCents,
-    })),
+    services: input.planServices,
     technicians: technicians.map((technician) => ({
       id: technician.id,
       name: technician.name,
@@ -219,7 +110,74 @@ export async function getAvailability(input: {
     })),
     busy: [...appointmentItems, ...holdItems],
     limit: input.limit,
-  }).map(serializePlan);
+  });
+}
 
-  return { plans, timezone: settings.timezone, date: input.date, layout: input.layout };
+/**
+ * Free visit plans for the chosen services on one day. When the day has none,
+ * `nextDates` lists the next days that do (for the client, not for staff reschedules).
+ */
+export async function getAvailability(input: {
+  services: RequestedService[];
+  date: string;
+  now?: Date;
+  excludeAppointmentId?: string;
+  limit?: number;
+  suggestNextDates?: boolean;
+}): Promise<{ plans: AvailabilityPlan[]; timezone: string; date: string; nextDates: string[] }> {
+  const now = input.now ?? new Date();
+  const settings = await getSalonSettings();
+  if (!isValidLocalDate(input.date)) throw new AppError("Selecciona una fecha válida.", 400, "INVALID_DATE");
+  if (!input.services.length || input.services.length > 6) {
+    throw new AppError("Selecciona entre uno y seis servicios.", 400, "INVALID_SERVICE_SELECTION");
+  }
+  if (new Set(input.services.map((item) => item.serviceId)).size !== input.services.length) {
+    throw new AppError("Cada servicio puede seleccionarse una sola vez por cita.", 400, "DUPLICATE_SERVICE_SELECTION");
+  }
+  const today = localToday(settings.timezone, now);
+  const latest = addLocalDays(today, settings.bookingHorizonDays);
+  if (compareLocalDates(input.date, today) < 0 || compareLocalDates(input.date, latest) > 0) {
+    throw new AppError("La fecha está fuera del periodo disponible para reservar.", 400, "DATE_OUT_OF_RANGE");
+  }
+
+  const serviceIds = input.services.map((item) => item.serviceId);
+  const serviceRows = await db.service.findMany({
+    where: { id: { in: serviceIds }, active: true },
+    include: { category: categoryWithParent },
+  });
+  if (serviceRows.length !== serviceIds.length) {
+    throw new AppError("Uno de los servicios ya no está disponible.", 400, "INVALID_SERVICE");
+  }
+  for (const request of input.services) {
+    if (!request.technicianId) continue;
+    const offers = await db.technicianService.findUnique({
+      where: { technicianId_serviceId: { technicianId: request.technicianId, serviceId: request.serviceId } },
+      select: { technician: { select: { active: true } } },
+    });
+    if (!offers?.technician.active) {
+      throw new AppError("La especialista elegida no ofrece este servicio.", 400, "INVALID_TECHNICIAN");
+    }
+  }
+  await withSerializableRetry((tx) => cleanupExpiredReservations(tx, now));
+
+  const planServices = serviceRows.map((service) => ({
+    id: service.id,
+    name: service.name,
+    category: categoryLabel(service.category),
+    priceCents: service.priceCents,
+    durationMinutes: service.durationMinutes,
+    depositCents: service.depositCents,
+  }));
+  const common = { services: input.services, planServices, settings, now, excludeAppointmentId: input.excludeAppointmentId };
+  const plans = await plansForDate({ ...common, date: input.date, limit: input.limit });
+
+  const nextDates: string[] = [];
+  if (!plans.length && input.suggestNextDates) {
+    for (let offset = 1; offset <= NEXT_DATES_SCAN_DAYS && nextDates.length < NEXT_DATES_COUNT; offset += 1) {
+      const date = addLocalDays(input.date, offset);
+      if (compareLocalDates(date, latest) > 0) break;
+      if ((await plansForDate({ ...common, date, limit: 1 })).length) nextDates.push(date);
+    }
+  }
+  return { plans: plans.map(serializePlan), timezone: settings.timezone, date: input.date, nextDates };
 }

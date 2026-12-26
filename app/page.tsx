@@ -2,7 +2,7 @@ import { configuredAppUrl } from "@/lib/app-url";
 import { formatMoney } from "@/lib/format-money";
 import { brand, faqItems, googleReviewsUrl, salonInstagram } from "@/lib/brand";
 import { whatsappLink } from "@/lib/contact";
-import { db } from "@/lib/db";
+import { publicCatalog } from "@/lib/public-catalog";
 import { getSalonSettings } from "@/lib/settings";
 import { Icon, type IconName } from "@/components/Icons";
 import { HeroNailArt, ServiceSwatch } from "@/components/NailArt";
@@ -37,29 +37,13 @@ function StructuredData({ data }: { data: object }) {
 }
 
 export default async function HomePage() {
-  const [services, gallery, settings, catalogue] = await Promise.all([
-    safe(
-      db.service.findMany({
-        where: { active: true },
-        orderBy: [{ sortOrder: "asc" }, { category: "asc" }, { name: "asc" }],
-        take: 6,
-      }),
-      [],
-    ),
-    safe(
-      db.galleryItem.findMany({
-        where: { active: true },
-        orderBy: [{ featured: "desc" }, { sortOrder: "asc" }, { createdAt: "desc" }],
-        take: 7,
-        include: { service: { select: { name: true } } },
-      }),
-      [],
-    ),
+  const [catalog, settings] = await Promise.all([
+    safe(publicCatalog(), { categories: [], technicians: [] }),
     getSalonSettings().catch(() => null),
-    // "Desde" covers the whole public catalogue (every active service the booking page offers),
-    // not only the six featured cards. Null when the query fails or the catalogue is empty.
-    safe(db.service.aggregate({ where: { active: true }, _min: { priceCents: true } }), null),
   ]);
+  const services = catalog.categories.flatMap((category) => category.subcategories.flatMap((sub) => sub.services));
+  // Real work only: the photos the studio uploaded for its services.
+  const photos = services.flatMap((service) => service.photos.map((photo) => ({ ...photo, service })));
 
   const locale = settings?.locale || "es-MX";
   const currency = settings?.currency || "MXN";
@@ -68,10 +52,9 @@ export default async function HomePage() {
   const instagram = salonInstagram();
   const reviewsUrl = googleReviewsUrl();
   const faq = faqItems(settings?.cancellationCutoffHours ?? null);
-  const [heroImage, ...rest] = gallery;
-  const whyImage = rest[0];
-  const portfolio = gallery.slice(heroImage ? 1 : 0, (heroImage ? 1 : 0) + 6);
-  const fromPrice = catalogue?._min.priceCents ?? null;
+  const [heroImage, whyImage] = photos;
+  const portfolio = photos.slice(2, 8);
+  const fromPrice = services.length ? Math.min(...services.map((service) => service.priceCents)) : null;
   const address = settings?.address && !/pendiente/i.test(settings.address) ? settings.address : null;
   const appUrl = configuredAppUrl() ?? "";
 
@@ -106,7 +89,7 @@ export default async function HomePage() {
   };
 
   return (
-    <main className="home">
+    <main>
       <StructuredData data={salonSchema} />
       <StructuredData data={faqSchema} />
 
@@ -134,7 +117,7 @@ export default async function HomePage() {
             ) : null}
           </div>
           <div className="hx-arch">
-            {heroImage ? <img src={heroImage.imageUrl} alt={heroImage.title} fetchPriority="high" /> : <HeroNailArt />}
+            {heroImage ? <img src={heroImage.url} alt={heroImage.service.name} fetchPriority="high" /> : <HeroNailArt />}
             <div className="hx-arch-card">
               <Icon name="sparkle" />
               <div>
@@ -171,29 +154,34 @@ export default async function HomePage() {
             </div>
             <p>{brand.services.lede}</p>
           </header>
-          {services.length ? (
-            <div className={`hx-services count-${Math.min(services.length, 6)}`}>
-              {services.map((service, index) => (
-                <a className="hx-service reveal" key={service.id} href={`/booking?service=${encodeURIComponent(service.id)}`}>
-                  <div className="hx-service-media">
-                    {service.imageUrl ? <img src={service.imageUrl} alt={service.name} loading="lazy" /> : <ServiceSwatch index={index} label={service.name} />}
-                    <span className="hx-chip">{service.category}</span>
-                  </div>
-                  <div className="hx-service-body">
-                    <div className="hx-service-title">
-                      <h3>{service.name}</h3>
-                      <strong>{money(service.priceCents, locale, currency)}</strong>
-                    </div>
-                    <p>{service.description || brand.services.fallbackDescription}</p>
-                    <div className="hx-service-meta">
-                      <span><Icon name="clock" />{duration(service.durationMinutes)}</span>
-                      <span className="hx-service-cta">Reservar <Icon name="arrow" /></span>
-                    </div>
-                  </div>
-                </a>
-              ))}
-            </div>
-          ) : null}
+          {catalog.categories.map((category) => {
+            const items = category.subcategories.flatMap((sub) => sub.services);
+            return (
+              <div className="hx-menu-group" key={category.id}>
+                <h3 className="hx-menu-title">{category.name}</h3>
+                <div className={`hx-services count-${Math.min(items.length, 6)}`}>
+                  {items.map((service, index) => (
+                    <a className="hx-service reveal" key={service.id} href={`/booking?service=${encodeURIComponent(service.id)}`}>
+                      <div className="hx-service-media">
+                        {service.photos[0] ? <img src={service.photos[0].url} alt={service.name} loading="lazy" /> : <ServiceSwatch index={index} label={service.name} />}
+                      </div>
+                      <div className="hx-service-body">
+                        <div className="hx-service-title">
+                          <h4>{service.name}</h4>
+                          <strong>{money(service.priceCents, locale, currency)}</strong>
+                        </div>
+                        <p>{service.description || brand.services.fallbackDescription}</p>
+                        <div className="hx-service-meta">
+                          <span><Icon name="clock" />{duration(service.durationMinutes)}</span>
+                          <span className="hx-service-cta">Reservar</span>
+                        </div>
+                      </div>
+                    </a>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
           <div className="lux-center"><a className="button large" href="/booking">{brand.services.cta}</a></div>
         </div>
       </section>
@@ -239,7 +227,7 @@ export default async function HomePage() {
             </ul>
           </div>
           <div className="hx-arch dark reveal">
-            {whyImage ? <img src={whyImage.imageUrl} alt={whyImage.title} loading="lazy" /> : <HeroNailArt className="muted-art" />}
+            {whyImage ? <img src={whyImage.url} alt={whyImage.service.name} loading="lazy" /> : <HeroNailArt className="muted-art" />}
           </div>
         </div>
       </section>
@@ -257,18 +245,14 @@ export default async function HomePage() {
             </header>
             <div className="lux-portfolio">
               {portfolio.map((item) => (
-                <a key={item.id} className="reveal" href="/gallery">
+                <a key={item.url} className="reveal" href={`/booking?service=${encodeURIComponent(item.service.id)}`}>
                   <figure style={{ margin: 0, height: "100%" }}>
-                    <img src={item.thumbnailUrl || item.imageUrl} alt={item.title} loading="lazy" />
-                    <figcaption>
-                      <strong>{item.title}</strong>
-                      {item.service?.name ? <small>{item.service.name}</small> : null}
-                    </figcaption>
+                    <img src={item.url} alt={item.service.name} loading="lazy" />
+                    <figcaption><strong>{item.service.name}</strong></figcaption>
                   </figure>
                 </a>
               ))}
             </div>
-            <div className="lux-center"><a className="button secondary" href="/gallery">{brand.portfolio.cta}</a></div>
           </div>
         </section>
       ) : null}

@@ -1,6 +1,7 @@
 import { cache } from "react";
 import type { Metadata, Viewport } from "next";
 import SiteChrome from "@/components/SiteChrome";
+import { customerAccountsReady } from "@/lib/customer-auth";
 import { brand, salonInstagram } from "@/lib/brand";
 import { fallbackSettings, getSalonSettings } from "@/lib/settings";
 // Fonts are bundled with the app: no request to Google, faster first paint.
@@ -46,6 +47,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           phone={settings.phone}
           address={settings.address}
           instagram={salonInstagram()}
+          accountsReady={customerAccountsReady()}
         >
           {children}
         </SiteChrome>

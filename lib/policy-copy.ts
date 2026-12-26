@@ -4,7 +4,7 @@
  */
 
 /** The one sentence about changes, used everywhere a client looks for it. */
-export const CHANGE_POLICY = "Cancela en línea. Para cambiar tu horario, comunícate con el estudio.";
+export const CHANGE_POLICY = "Para cambiar tu horario, comunícate con el estudio.";
 
 /**
  * "hasta 4 horas antes de tu cita". Mirrors canCustomerCancel: a client may

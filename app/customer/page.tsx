@@ -1,16 +1,21 @@
 import type { Metadata } from "next";
 import CustomerPortal from "@/components/CustomerPortal";
-import { getSalonSettings } from "@/lib/settings";
+import { customerAccountsReady } from "@/lib/customer-auth";
 
 export const metadata: Metadata = { title: "Mi cuenta" };
 export const dynamic = "force-dynamic";
 
-export default async function CustomerAccountPage() {
-  const settings = await getSalonSettings().catch(() => null);
+export default function CustomerAccountPage() {
   return (
     <main className="account-page">
       <div className="container account-shell">
-        <CustomerPortal salonName={settings?.name || "Black Rococó"} salonWhatsapp={settings?.whatsapp || null} salonPhone={settings?.phone || null} />
+        {customerAccountsReady() ? <CustomerPortal /> : (
+          <div className="empty-state">
+            <h1>Mi cuenta llega muy pronto</h1>
+            <p>Mientras tanto, reserva sin cuenta y consulta o cancela tu cita en “Mi cita” con tu referencia y tu teléfono.</p>
+            <div className="action-row"><a className="button" href="/booking">Reservar</a><a className="button secondary" href="/appointment">Mi cita</a></div>
+          </div>
+        )}
       </div>
     </main>
   );

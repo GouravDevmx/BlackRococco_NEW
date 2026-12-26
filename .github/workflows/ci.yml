@@ -42,9 +42,7 @@ jobs:
       RATE_LIMIT_SALT: ci-rate-limit-salt-at-least-thirty-two-characters
       CRON_SECRET: ci-cron-secret-at-least-thirty-two-characters
       NEXT_PUBLIC_APP_URL: http://localhost:3000
-      PAYMENT_PROVIDER: manual
-      NOTIFICATION_PROVIDER: none
-      CALENDAR_PROVIDER: none
+      NOTIFICATION_PROVIDER: console
       SALON_TIMEZONE: America/Mexico_City
       SALON_CURRENCY: MXN
     steps:
@@ -68,7 +66,7 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d blackrococcov1_test \
             -c "ALTER DATABASE blackrococcov1_test SET timezone TO 'America/Mexico_City'"
           npm run test:ci
-      - name: Upgrade check (1.3.x database and data -> this release, plus drift check)
+      - name: Upgrade check (1.4.x database and data -> this release, plus drift check)
         env:
           UPGRADE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/blackrococcov1_upgrade?schema=public
         run: npm run test:upgrade
@@ -108,17 +106,13 @@ jobs:
       RATE_LIMIT_SALT: e2e-rate-limit-salt-0123456789abcdefgh
       CRON_SECRET: e2e-cron-secret-0123456789abcdefghijklm
       E2E_CRON_SECRET: e2e-cron-secret-0123456789abcdefghijklm
-      # Synthetic data and local providers only. Nothing here talks to WhatsApp, email or Mercado Pago.
-      CUSTOMER_AUTH_CHANNEL: console
+      # Synthetic data and local providers only. Nothing here talks to WhatsApp or Supabase Storage.
       ALLOW_CONSOLE_CUSTOMER_AUTH: "true"
       NOTIFICATION_PROVIDER: console
-      PAYMENT_PROVIDER: manual
-      CALENDAR_PROVIDER: none
       SALON_TIMEZONE: America/Mexico_City
       SALON_CURRENCY: MXN
       SALON_WHATSAPP: "+52 33 1234 5678"
       SALON_INSTAGRAM: blackrococo.gdl
-      SEED_CATALOG: "true"
       CHROME: bundled
     steps:
       - uses: actions/checkout@v4

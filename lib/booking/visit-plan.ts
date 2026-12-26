@@ -1,4 +1,3 @@
-import type { VisitLayout } from "@prisma/client";
 import { zonedDateTimeToUtc } from "../timezone";
 
 export type RequestedService = {
@@ -15,18 +14,18 @@ export type PlanService = {
   depositCents: number;
 };
 
-export type PlanSchedule = { dayOfWeek: number; startMinutes: number; endMinutes: number };
-export type PlanTimeOff = { startAt: Date; endAt: Date };
-export type PlanTechnician = {
+type PlanSchedule = { dayOfWeek: number; startMinutes: number; endMinutes: number };
+type PlanTimeOff = { startAt: Date; endAt: Date };
+type PlanTechnician = {
   id: string;
   name: string;
   serviceIds: string[];
   schedules: PlanSchedule[];
   timeOff: PlanTimeOff[];
 };
-export type BusyInterval = { technicianId: string; startAt: Date; endAt: Date };
+type BusyInterval = { technicianId: string; startAt: Date; endAt: Date };
 
-export type VisitPlanItem = {
+type VisitPlanItem = {
   position: number;
   serviceId: string;
   serviceName: string;
@@ -41,7 +40,6 @@ export type VisitPlanItem = {
 };
 
 export type VisitPlan = {
-  layout: VisitLayout;
   startAt: Date;
   endAt: Date;
   visitDurationMinutes: number;
@@ -56,7 +54,6 @@ type BuildInput = {
   dayOfWeek: number;
   slotMinutes: number;
   minimumStart: Date;
-  layout: VisitLayout;
   requests: RequestedService[];
   services: PlanService[];
   technicians: PlanTechnician[];
@@ -120,7 +117,6 @@ function technicianAvailable(input: {
 
 function planKey(plan: VisitPlan) {
   return [
-    plan.layout,
     plan.startAt.toISOString(),
     ...plan.items.map(
       (item) =>
@@ -130,9 +126,8 @@ function planKey(plan: VisitPlan) {
 }
 
 /**
- * Finds valid visit plans for a set of services. In SEQUENTIAL mode each
- * service begins when the previous one ends. In PARALLEL mode all services
- * begin together and overlapping work must use different technicians.
+ * Finds valid visit plans for a set of services: each service begins when the
+ * previous one ends, each with a specialist who offers it and is free then.
  */
 export function buildVisitPlans(input: BuildInput): VisitPlan[] {
   if (!Number.isInteger(input.slotMinutes) || input.slotMinutes < 5) return [];
@@ -147,10 +142,7 @@ export function buildVisitPlans(input: BuildInput): VisitPlan[] {
   if (requested.some((item) => !item)) return [];
   const selections = requested.filter((item): item is NonNullable<typeof item> => Boolean(item));
 
-  const visitDurationMinutes =
-    input.layout === "PARALLEL"
-      ? Math.max(...selections.map((item) => item.service.durationMinutes))
-      : selections.reduce((total, item) => total + item.service.durationMinutes, 0);
+  const visitDurationMinutes = selections.reduce((total, item) => total + item.service.durationMinutes, 0);
   const totalPriceCents = selections.reduce((total, item) => total + item.service.priceCents, 0);
   const totalDepositCents = selections.reduce((total, item) => total + item.service.depositCents, 0);
   const candidateStarts = new Set<number>();
@@ -181,15 +173,14 @@ export function buildVisitPlans(input: BuildInput): VisitPlan[] {
 
     const assigned: VisitPlanItem[] = [];
     const solutions: VisitPlanItem[][] = [];
-    const search = (index: number, sequentialOffset: number) => {
+    const search = (index: number, offset: number) => {
       if (solutions.length >= 4) return;
       if (index >= selections.length) {
         solutions.push([...assigned]);
         return;
       }
       const selection = selections[index];
-      const startMinute =
-        input.layout === "PARALLEL" ? commonStartMinute : commonStartMinute + sequentialOffset;
+      const startMinute = commonStartMinute + offset;
       let startAt: Date;
       try {
         startAt = zonedDateTimeToUtc(input.date, startMinute, input.timezone);
@@ -233,12 +224,7 @@ export function buildVisitPlans(input: BuildInput): VisitPlan[] {
           startAt,
           endAt,
         });
-        search(
-          index + 1,
-          input.layout === "PARALLEL"
-            ? sequentialOffset
-            : sequentialOffset + selection.service.durationMinutes,
-        );
+        search(index + 1, offset + selection.service.durationMinutes);
         assigned.pop();
       }
     };
@@ -248,7 +234,6 @@ export function buildVisitPlans(input: BuildInput): VisitPlan[] {
       const startAt = new Date(Math.min(...items.map((item) => item.startAt.getTime())));
       const endAt = new Date(Math.max(...items.map((item) => item.endAt.getTime())));
       const plan: VisitPlan = {
-        layout: input.layout,
         startAt,
         endAt,
         visitDurationMinutes,

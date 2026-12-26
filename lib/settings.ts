@@ -18,20 +18,3 @@ export async function getSalonSettings(client: DbWithSettings = db): Promise<Sal
   const settings = await client.salonSettings.findUnique({ where: { id: "primary" } });
   return settings ?? fallbackSettings();
 }
-
-export function publicSalonSettings(settings: SalonSettings) {
-  return {
-    name: settings.name,
-    address: settings.address,
-    phone: settings.phone,
-    whatsapp: settings.whatsapp,
-    timezone: settings.timezone,
-    currency: settings.currency,
-    locale: settings.locale,
-    slotMinutes: settings.slotMinutes,
-    bookingHorizonDays: settings.bookingHorizonDays,
-    minLeadMinutes: settings.minLeadMinutes,
-    cancellationCutoffHours: settings.cancellationCutoffHours,
-    manualPaymentInstructions: settings.manualPaymentInstructions,
-  };
-}

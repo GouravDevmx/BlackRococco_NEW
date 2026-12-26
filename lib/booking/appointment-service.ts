@@ -1,7 +1,5 @@
-import type { AppointmentStatus, Role, VisitLayout } from "@prisma/client";
-import { writeAudit } from "../audit";
+import type { AppointmentStatus, Role } from "@prisma/client";
 import { createAppointmentAccessToken, verifyAppointmentAccessToken } from "../auth";
-import { deleteAppointmentEvent, syncConfirmedAppointment } from "../calendar/service";
 import { db } from "../db";
 import { appointmentInclude, publicAppointmentDto } from "../dto";
 import { AppError, isAppointmentOverlapError } from "../errors";
@@ -9,7 +7,6 @@ import {
   enqueueAppointmentNotification,
   processNotificationOutbox,
 } from "../notifications/service";
-import { refundProviderPayment } from "../payments/provider";
 import { normalizePhone } from "../phone";
 import { hashToken } from "../security";
 import { getSalonSettings } from "../settings";
@@ -18,11 +15,6 @@ import {
   assertStatusTransition,
 } from "../status-policy";
 import { withSerializableRetry } from "../transaction";
-import { awardCompletionPoints, restoreRedeemedPoints } from "../loyalty/service";
-import { consumeInventoryForAppointment } from "../inventory/service";
-import { notifyWaitlistForOpening } from "../waitlist/service";
-import { restoreCustomerPlanCredits } from "../offers/service";
-import { restoreCustomerCoupon } from "../coupons/service";
 import { assertBookableVisitPlan, type VisitPlanRequestItem } from "./slot-policy";
 
 async function appointmentByAccess(input: { managementToken?: string; accessToken?: string }) {
@@ -137,97 +129,23 @@ async function cancelCore(input: {
       where: { appointmentId: appointment.id },
       data: { blocksSchedule: false },
     });
-    await restoreRedeemedPoints(tx, appointment);
-    await restoreCustomerPlanCredits(tx, appointment.id);
-    await restoreCustomerCoupon(tx, appointment.id);
+    // A paid deposit waits as REFUND_PENDING until management returns the money.
     if (paidPayment) {
-      await tx.payment.update({
-        where: { id: paidPayment.id },
-        data: { status: "REFUND_PENDING", providerStatus: "refund_pending" },
-      });
+      await tx.payment.update({ where: { id: paidPayment.id }, data: { status: "REFUND_PENDING" } });
     } else if (hasPendingPayment) {
       await tx.payment.updateMany({
         where: { appointmentId: appointment.id, status: "PENDING" },
-        data: { status: "FAILED", providerStatus: "cancelled_before_payment" },
+        data: { status: "FAILED" },
       });
     }
-    if (input.actor) {
-      await writeAudit(tx, {
-        staffUserId: input.actor.id,
-        action: "appointment.cancel",
-        entityType: "Appointment",
-        entityId: appointment.id,
-        details: { reason: input.reason, priorStatus: appointment.status },
-      });
-    }
-    return { appointment, paidPayment };
+    return appointment.id;
   });
 
-  if (result.paidPayment) {
-    try {
-      const refund = await refundProviderPayment({
-        provider: result.paidPayment.provider,
-        providerPaymentId: result.paidPayment.providerPaymentId,
-        appointmentId: result.appointment.id,
-        amountCents: result.paidPayment.amountCents,
-      });
-      await withSerializableRetry(async (tx) => {
-        const [currentAppointment, currentPayment] = await Promise.all([
-          tx.appointment.findUnique({ where: { id: result.appointment.id } }),
-          tx.payment.findUnique({ where: { id: result.paidPayment!.id } }),
-        ]);
-        if (!currentAppointment || !currentPayment) {
-          throw new AppError(
-            "No fue posible registrar el reembolso completado.",
-            500,
-            "REFUND_PERSISTENCE_ERROR",
-          );
-        }
-        if (currentAppointment.status !== "CANCELLED") {
-          throw new AppError(
-            "La cita cambió de estado durante el reembolso.",
-            409,
-            "REFUND_STATE_CONFLICT",
-          );
-        }
-        if (currentPayment.status !== "REFUNDED") {
-          await tx.payment.update({
-            where: { id: currentPayment.id },
-            data: {
-              status: "REFUNDED",
-              refundExternalId: refund.externalId,
-              providerStatus: refund.providerStatus,
-              refundedAt: new Date(),
-            },
-          });
-        }
-        if (currentAppointment.paymentStatus !== "REFUNDED") {
-          await tx.appointment.update({
-            where: { id: currentAppointment.id },
-            data: { paymentStatus: "REFUNDED" },
-          });
-        }
-      });
-    } catch (error) {
-      // REFUND_PENDING is durable and visible to management for reconciliation.
-      console.error("REFUND_PENDING", { appointmentId: result.appointment.id, error });
-    }
-  }
-
-  const appointment = await db.appointment.findUnique({
-    where: { id: result.appointment.id },
-    include: appointmentInclude,
-  });
+  const appointment = await db.appointment.findUnique({ where: { id: result }, include: appointmentInclude });
   if (!appointment) throw new AppError("Cita no encontrada.", 404, "APPOINTMENT_NOT_FOUND");
 
-  await deleteAppointmentEvent(appointment).catch((error) =>
-    console.error("CALENDAR_DELETE_ERROR", { appointmentId: appointment.id, error }),
-  );
   await enqueueAppointmentNotification("BOOKING_CANCELLED", appointment, settings).catch((error) =>
     console.error("NOTIFICATION_QUEUE_ERROR", { appointmentId: appointment.id, error }),
-  );
-  await notifyWaitlistForOpening(appointment.id).catch((error) =>
-    console.error("WAITLIST_NOTIFICATION_ERROR", { appointmentId: appointment.id, error }),
   );
   await processNotificationOutbox(5).catch(() => undefined);
   const refundPending = appointment.paymentStatus === "REFUND_PENDING";
@@ -291,7 +209,7 @@ export async function changeAppointmentStatus(input: {
   if (input.nextStatus === "CANCELLED") {
     throw new AppError("Usa la operación de cancelación.", 400, "USE_CANCELLATION_OPERATION");
   }
-  const appointment = await withSerializableRetry(async (tx) => {
+  return withSerializableRetry(async (tx) => {
     const current = await tx.appointment.findUnique({
       where: { id: input.appointmentId },
       include: { payments: true, items: true },
@@ -334,18 +252,13 @@ export async function changeAppointmentStatus(input: {
         "PAYMENT_REQUIRED_BEFORE_CONFIRMATION",
       );
     }
-    const settings = await getSalonSettings(tx);
-    if (input.nextStatus === "COMPLETED") {
-      await consumeInventoryForAppointment(tx, current.id, input.actor.id, settings);
-      await awardCompletionPoints(tx, current, settings);
-    }
     if (input.nextStatus === "NO_SHOW") {
       await tx.appointmentItem.updateMany({
         where: { appointmentId: current.id },
         data: { blocksSchedule: false },
       });
     }
-    const updated = await tx.appointment.update({
+    return tx.appointment.update({
       where: { id: current.id },
       data: {
         status: input.nextStatus,
@@ -361,23 +274,7 @@ export async function changeAppointmentStatus(input: {
       },
       include: appointmentInclude,
     });
-    await writeAudit(tx, {
-      staffUserId: input.actor.id,
-      action: "appointment.status_change",
-      entityType: "Appointment",
-      entityId: current.id,
-      details: { from: current.status, to: input.nextStatus, reason: input.reason || null },
-    });
-    return updated;
   });
-
-  if (appointment.status === "CONFIRMED") {
-    const settings = await getSalonSettings();
-    await syncConfirmedAppointment(appointment, settings).catch((error) =>
-      console.error("CALENDAR_SYNC_ERROR", { appointmentId: appointment.id, error }),
-    );
-  }
-  return appointment;
 }
 
 export async function confirmManualPayment(input: {
@@ -395,25 +292,14 @@ export async function confirmManualPayment(input: {
     if (!payment || payment.status !== "PENDING") {
       throw new AppError("No hay un depósito pendiente.", 409, "NO_PENDING_PAYMENT");
     }
-    if (payment.provider !== "manual") {
-      throw new AppError(
-        "Este pago debe confirmarse mediante su proveedor en línea.",
-        409,
-        "ONLINE_PAYMENT_REQUIRES_WEBHOOK",
-      );
-    }
     if (current.status !== "PENDING") {
       throw new AppError("La cita no está pendiente de confirmación.", 409, "INVALID_APPOINTMENT_STATE");
     }
     await tx.payment.update({
       where: { id: payment.id },
-      data: {
-        status: "PAID",
-        method: input.method,
-        providerStatus: "confirmed_by_staff",
-      },
+      data: { status: "PAID", method: input.method },
     });
-    const updated = await tx.appointment.update({
+    return tx.appointment.update({
       where: { id: current.id },
       data: {
         status: "CONFIRMED",
@@ -431,28 +317,15 @@ export async function confirmManualPayment(input: {
       },
       include: appointmentInclude,
     });
-    await writeAudit(tx, {
-      staffUserId: input.actor.id,
-      action: "payment.confirm",
-      entityType: "Appointment",
-      entityId: current.id,
-      details: { paymentId: payment.id, method: input.method },
-    });
-    return updated;
   });
 
   const settings = await getSalonSettings();
   await enqueueAppointmentNotification("PAYMENT_RECEIVED", appointment, settings).catch(() => undefined);
-  await syncConfirmedAppointment(appointment, settings).catch(() => undefined);
   await processNotificationOutbox(5).catch(() => undefined);
   return appointment;
 }
 
-export async function markRefundComplete(input: {
-  appointmentId: string;
-  reference?: string;
-  actor: StaffActor;
-}) {
+export async function markRefundComplete(input: { appointmentId: string; actor: StaffActor }) {
   if (!(["OWNER", "MANAGER"] as Role[]).includes(input.actor.role)) {
     throw new AppError("Solo gerencia puede confirmar reembolsos.", 403, "FORBIDDEN");
   }
@@ -471,37 +344,18 @@ export async function markRefundComplete(input: {
     ) {
       throw new AppError("No hay un reembolso pendiente para esta cita.", 409, "NO_PENDING_REFUND");
     }
-    const now = new Date();
-    await tx.payment.update({
-      where: { id: payment.id },
-      data: {
-        status: "REFUNDED",
-        refundExternalId: input.reference?.trim() || `manual-refund-${payment.id}`,
-        providerStatus: "refund_confirmed_by_staff",
-        refundedAt: now,
-      },
-    });
-    const updated = await tx.appointment.update({
+    await tx.payment.update({ where: { id: payment.id }, data: { status: "REFUNDED", refundedAt: new Date() } });
+    return tx.appointment.update({
       where: { id: current.id },
       data: { paymentStatus: "REFUNDED" },
       include: appointmentInclude,
     });
-    await writeAudit(tx, {
-      staffUserId: input.actor.id,
-      action: "payment.refund_complete",
-      entityType: "Appointment",
-      entityId: current.id,
-      details: { paymentId: payment.id, reference: input.reference?.trim() || null },
-    });
-    return updated;
   });
 }
 
 export async function rescheduleAppointment(input: {
   appointmentId: string;
-  layout: VisitLayout;
   items: VisitPlanRequestItem[];
-  reason?: string;
   actor: StaffActor;
 }) {
   const updated = await (async () => {
@@ -536,14 +390,13 @@ export async function rescheduleAppointment(input: {
           existingItems.some((item, index) => item.serviceId !== requestedItems[index]?.serviceId);
         if (servicesChanged) {
           throw new AppError(
-            "La reprogramación solo puede cambiar horario, modalidad o especialistas. Para cambiar servicios, cancela y crea una visita nueva.",
+            "La reprogramación solo puede cambiar horario o especialistas. Para cambiar servicios, cancela y crea una visita nueva.",
             409,
             "RESCHEDULE_SERVICE_CHANGE_NOT_ALLOWED",
           );
         }
 
         const plan = await assertBookableVisitPlan(tx, {
-          layout: input.layout,
           items: requestedItems,
           excludeAppointmentId: current.id,
           allowInactiveService: true,
@@ -568,12 +421,11 @@ export async function rescheduleAppointment(input: {
           }
         }
         const primary = plan.items[0];
-        const result = await tx.appointment.update({
+        return tx.appointment.update({
           where: { id: current.id },
           data: {
             serviceId: primary.service.id,
             technicianId: primary.technician.id,
-            layout: plan.layout,
             startAt: plan.startAt,
             endAt: plan.endAt,
             bookedDurationMinutes: plan.visitDurationMinutes,
@@ -588,13 +440,10 @@ export async function rescheduleAppointment(input: {
                   startAt: item.startAt,
                   endAt: item.endAt,
                   bookedServiceName: snapshot?.bookedServiceName ?? item.service.name,
-                  bookedServiceCategory: snapshot?.bookedServiceCategory ?? item.service.category,
+                  bookedServiceCategory: snapshot?.bookedServiceCategory ?? item.categoryName,
                   bookedPriceCents: snapshot!.bookedPriceCents,
                   bookedDurationMinutes: snapshot!.bookedDurationMinutes,
                   bookedDepositCents: snapshot!.bookedDepositCents,
-                  planCreditUsed: snapshot!.planCreditUsed,
-                  planDiscountCents: snapshot!.planDiscountCents,
-                  inventoryConsumedAt: snapshot!.inventoryConsumedAt,
                   blocksSchedule: true,
                 };
               }),
@@ -602,20 +451,6 @@ export async function rescheduleAppointment(input: {
           },
           include: appointmentInclude,
         });
-        await writeAudit(tx, {
-          staffUserId: input.actor.id,
-          action: "appointment.reschedule",
-          entityType: "Appointment",
-          entityId: current.id,
-          details: {
-            fromStartAt: current.startAt.toISOString(),
-            toStartAt: plan.startAt.toISOString(),
-            fromTechnicianIds: current.items.map((item) => item.technicianId),
-            toTechnicianIds: plan.items.map((item) => item.technician.id),
-            reason: input.reason?.trim() || null,
-          },
-        });
-        return result;
       });
     } catch (error) {
       if (isAppointmentOverlapError(error)) {
@@ -626,11 +461,6 @@ export async function rescheduleAppointment(input: {
   })();
 
   const settings = await getSalonSettings();
-  if (updated.status === "CONFIRMED") {
-    await syncConfirmedAppointment(updated, settings).catch((error) =>
-      console.error("CALENDAR_SYNC_ERROR", { appointmentId: updated.id, error }),
-    );
-  }
   await enqueueAppointmentNotification("BOOKING_RESCHEDULED", updated, settings).catch((error) =>
     console.error("NOTIFICATION_QUEUE_ERROR", { appointmentId: updated.id, error }),
   );

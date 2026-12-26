@@ -1,4 +1,4 @@
-export type PublicAppointmentItem = {
+type PublicAppointmentItem = {
   id: string;
   position: number;
   startAt: string;
@@ -18,19 +18,16 @@ export type PublicAppointment = {
   reference: string;
   status: string;
   paymentStatus: string;
-  layout: "SEQUENTIAL" | "PARALLEL";
   startAt: string;
   endAt: string;
   totalPriceCents: number;
-  discountCents: number;
   totalDepositCents: number;
+  /** The client still has to transfer the deposit, before paymentDueAt. */
+  depositDue: boolean;
   /** When the deposit must be paid by, while the visit is waiting for it. */
   paymentDueAt: string | null;
-  /** Payment actions the server allows right now. */
-  paymentActions: { canPay: boolean; canRetry: boolean; preparing: boolean; manual: boolean };
   /** Server clock when this was read, so the page can tell when a deadline passes. */
   serverNow: string;
-  loyaltyPointsRedeemed: number;
   service: {
     name: string;
     category: string;
@@ -42,13 +39,10 @@ export type PublicAppointment = {
   items: PublicAppointmentItem[];
   customer: { name: string; maskedPhone: string };
   notes: string | null;
-  referenceImageUrl: string | null;
   cancellationReason: string | null;
   cancelledAt: string | null;
   canCancel: boolean;
   cancellationCutoffHours: number;
-  checkoutUrl: string | null;
-  paymentProvider: string | null;
   manualPaymentInstructions: string | null;
   salon: {
     name: string;

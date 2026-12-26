@@ -1,59 +1,58 @@
 import { z } from "zod";
 import { requirePermission, requireStaff } from "@/lib/auth";
-import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
-import { isHttpsUrl } from "@/lib/url-validation";
+import { deleteServicePhotos, photoStorageReady, photoUrl } from "@/lib/photo-storage";
 
-const descriptionSchema = z.union([z.string().trim().max(500), z.literal(""), z.null()]);
-const imageSchema = z.union([z.string().trim().url().max(1000).refine(isHttpsUrl, "Usa una URL HTTPS."), z.literal(""), z.null()]);
-const createSchema = z.object({
+const fields = {
   name: z.string().trim().min(2).max(100),
-  category: z.string().trim().min(2).max(60),
-  description: descriptionSchema.optional(),
-  imageUrl: imageSchema.optional(),
+  categoryId: z.string().min(1).max(100),
+  description: z.string().trim().max(500).nullable(),
   priceCents: z.number().int().min(0).max(10_000_000),
   durationMinutes: z.number().int().min(5).max(720),
   depositCents: z.number().int().min(0).max(10_000_000),
-  sortOrder: z.number().int().min(-1000).max(1000).default(0),
-  active: z.boolean().default(true),
-}).superRefine((value, context) => {
-  if (value.depositCents > value.priceCents) {
-    context.addIssue({
-      code: "custom",
-      message: "El depósito no puede ser mayor al precio.",
-      path: ["depositCents"],
-    });
-  }
-});
+  active: z.boolean(),
+  sortOrder: z.number().int().min(-10_000).max(10_000),
+  technicianIds: z.array(z.string().min(1).max(100)).max(100),
+};
+const createSchema = z.object({ ...fields, sortOrder: fields.sortOrder.optional(), active: fields.active.default(true) });
+const updateSchema = z.object({ id: z.string().min(1).max(100) }).extend(z.object(fields).partial().shape);
+const deleteSchema = z.object({ id: z.string().min(1).max(100) });
 
-const updateSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().trim().min(2).max(100).optional(),
-  category: z.string().trim().min(2).max(60).optional(),
-  description: descriptionSchema.optional(),
-  imageUrl: imageSchema.optional(),
-  priceCents: z.number().int().min(0).max(10_000_000).optional(),
-  durationMinutes: z.number().int().min(5).max(720).optional(),
-  depositCents: z.number().int().min(0).max(10_000_000).optional(),
-  sortOrder: z.number().int().min(-1000).max(1000).optional(),
-  active: z.boolean().optional(),
-});
+function invalid(message = "Revisa los datos del servicio.") {
+  return new AppError(message, 400, "INVALID_SERVICE_INPUT");
+}
+
+/** Every specialist named must exist; returns the ids without repeats. */
+async function existingTechnicians(ids: string[]) {
+  const unique = [...new Set(ids)];
+  if ((await db.technician.count({ where: { id: { in: unique } } })) !== unique.length) throw invalid("Una de las especialistas elegidas ya no existe.");
+  return unique;
+}
+
+/** Services hang from a subcategory (a category with a parent). */
+async function assertSubcategory(categoryId: string) {
+  const category = await db.serviceCategory.findUnique({ where: { id: categoryId }, select: { parentId: true } });
+  if (!category?.parentId) throw invalid("Elige una subcategoría para el servicio.");
+}
 
 export async function GET(request: Request) {
   return apiHandler(request, async () => {
-    if (!await requireStaff()) {
-      throw new AppError("Inicia sesión para continuar.", 401, "UNAUTHORIZED");
-    }
+    if (!(await requireStaff())) throw new AppError("Inicia sesión para continuar.", 401, "UNAUTHORIZED");
     const services = await db.service.findMany({
-      orderBy: [{ category: "asc" }, { sortOrder: "asc" }, { name: "asc" }],
-      include: { technicians: { select: { technicianId: true } } },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      include: {
+        technicians: { select: { technicianId: true } },
+        photos: { orderBy: { sortOrder: "asc" } },
+      },
     });
     return jsonResponse({
-      services: services.map(({ technicians, ...service }) => ({
+      photoStorageReady: photoStorageReady(),
+      services: services.map(({ technicians, photos, ...service }) => ({
         ...service,
         technicianIds: technicians.map((item) => item.technicianId),
+        photos: photos.map((photo) => ({ id: photo.id, url: photoUrl(photo.path), width: photo.width, height: photo.height })),
       })),
     });
   });
@@ -62,25 +61,21 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return apiHandler(request, async () => {
     assertSameOrigin(request);
-    const user = await requirePermission("catalog:write");
+    await requirePermission("catalog:write");
     const parsed = createSchema.safeParse(await readJson(request));
-    if (!parsed.success) {
-      throw new AppError("Revisa los datos del servicio.", 400, "INVALID_SERVICE_INPUT", {
-        fields: parsed.error.flatten().fieldErrors,
-      });
-    }
-    const service = await db.$transaction(async (tx) => {
-      const created = await tx.service.create({
-        data: { ...parsed.data, description: parsed.data.description || null, imageUrl: parsed.data.imageUrl || null },
-      });
-      await writeAudit(tx, {
-        staffUserId: user.id,
-        action: "service.create",
-        entityType: "Service",
-        entityId: created.id,
-        details: { name: created.name },
-      });
-      return created;
+    if (!parsed.success) throw invalid();
+    const { technicianIds, sortOrder, ...data } = parsed.data;
+    if (data.depositCents > data.priceCents) throw invalid("El anticipo no puede ser mayor al precio.");
+    await assertSubcategory(data.categoryId);
+    const ids = await existingTechnicians(technicianIds);
+    const last = await db.service.aggregate({ where: { categoryId: data.categoryId }, _max: { sortOrder: true } });
+    const service = await db.service.create({
+      data: {
+        ...data,
+        description: data.description || null,
+        sortOrder: sortOrder ?? (last._max.sortOrder ?? 0) + 10,
+        technicians: { create: ids.map((technicianId) => ({ technicianId })) },
+      },
     });
     return jsonResponse({ service }, { status: 201 });
   });
@@ -89,39 +84,46 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   return apiHandler(request, async () => {
     assertSameOrigin(request);
-    const user = await requirePermission("catalog:write");
+    await requirePermission("catalog:write");
     const parsed = updateSchema.safeParse(await readJson(request));
-    if (!parsed.success) {
-      throw new AppError("Revisa los datos del servicio.", 400, "INVALID_SERVICE_INPUT", {
-        fields: parsed.error.flatten().fieldErrors,
-      });
-    }
-    const { id, ...patch } = parsed.data;
+    if (!parsed.success) throw invalid();
+    const { id, technicianIds, ...data } = parsed.data;
     const current = await db.service.findUnique({ where: { id } });
     if (!current) throw new AppError("Servicio no encontrado.", 404, "SERVICE_NOT_FOUND");
-    const priceCents = patch.priceCents ?? current.priceCents;
-    const depositCents = patch.depositCents ?? current.depositCents;
-    if (depositCents > priceCents) {
-      throw new AppError("El depósito no puede ser mayor al precio.", 400, "INVALID_DEPOSIT");
+    if ((data.depositCents ?? current.depositCents) > (data.priceCents ?? current.priceCents)) {
+      throw invalid("El anticipo no puede ser mayor al precio.");
     }
-    const service = await db.$transaction(async (tx) => {
-      const updated = await tx.service.update({
-        where: { id },
-        data: {
-          ...patch,
-          ...(patch.description !== undefined ? { description: patch.description || null } : {}),
-          ...(patch.imageUrl !== undefined ? { imageUrl: patch.imageUrl || null } : {}),
-        },
-      });
-      await writeAudit(tx, {
-        staffUserId: user.id,
-        action: "service.update",
-        entityType: "Service",
-        entityId: id,
-        details: patch,
-      });
-      return updated;
+    if (data.categoryId) await assertSubcategory(data.categoryId);
+    const ids = technicianIds && (await existingTechnicians(technicianIds));
+    const service = await db.service.update({
+      where: { id },
+      data: {
+        ...data,
+        ...(data.description !== undefined ? { description: data.description || null } : {}),
+        ...(ids ? { technicians: { deleteMany: {}, create: ids.map((technicianId) => ({ technicianId })) } } : {}),
+      },
     });
     return jsonResponse({ service });
+  });
+}
+
+/** Only a service nobody has booked can be deleted; booked ones are hidden instead. */
+export async function DELETE(request: Request) {
+  return apiHandler(request, async () => {
+    assertSameOrigin(request);
+    await requirePermission("catalog:write");
+    const parsed = deleteSchema.safeParse(await readJson(request));
+    if (!parsed.success) throw invalid();
+    const service = await db.service.findUnique({
+      where: { id: parsed.data.id },
+      select: { photos: { select: { path: true } }, _count: { select: { appointmentItems: true, appointments: true } } },
+    });
+    if (!service) throw new AppError("Servicio no encontrado.", 404, "SERVICE_NOT_FOUND");
+    if (service._count.appointmentItems || service._count.appointments) {
+      throw new AppError("Este servicio ya tiene citas: ocúltalo en lugar de borrarlo.", 409, "SERVICE_HAS_APPOINTMENTS");
+    }
+    await db.service.delete({ where: { id: parsed.data.id } });
+    await deleteServicePhotos(service.photos.map((photo) => photo.path));
+    return jsonResponse({ ok: true });
   });
 }

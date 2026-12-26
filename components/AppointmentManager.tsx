@@ -61,7 +61,6 @@ export default function AppointmentManager() {
   const [appointment, setAppointment] = useState<PublicAppointment | null>(null);
   const [loading, setLoading] = useState(true);
   const [cancelling, setCancelling] = useState(false);
-  const [retryingPayment, setRetryingPayment] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -113,8 +112,8 @@ export default function AppointmentManager() {
     }
   }, []);
 
-  // Reload the authoritative state: after the payment deadline, or when the
-  // client comes back to this tab (for example from the checkout page).
+  // Reload the authoritative state after the deposit deadline, or when the
+  // client comes back to this tab.
   const lastRefresh = useRef(0);
   const refresh = useCallback(() => {
     const credential = credentialFromFragment(token);
@@ -146,9 +145,6 @@ export default function AppointmentManager() {
   }, [appointment, refresh]);
 
   async function cancel() {
-    const reason = window.prompt("Motivo de cancelación (opcional):", "Cambio de planes");
-    if (reason === null) return;
-    if (!window.confirm("¿Confirmas que deseas cancelar esta cita?")) return;
     setCancelling(true);
     setError("");
     try {
@@ -157,7 +153,7 @@ export default function AppointmentManager() {
       const response = await fetch("/api/public/appointments/cancel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...credential, reason }),
+        body: JSON.stringify(credential),
       });
       const data = (await response.json().catch(() => ({}))) as ManageResponse;
       if (!response.ok || !data.appointment) throw new Error(data.error || "No se pudo cancelar la cita.");
@@ -169,29 +165,6 @@ export default function AppointmentManager() {
       setError(userMessage(reason, "No se pudo cancelar la cita."));
     } finally {
       setCancelling(false);
-    }
-  }
-
-  async function retryPayment() {
-    setRetryingPayment(true);
-    setError("");
-    try {
-      const credential = credentialFromFragment(token);
-      if (!credential) throw new Error("La clave de acceso ya no está disponible.");
-      const response = await fetch("/api/public/appointments/payment/retry", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(credential),
-      });
-      const data = (await response.json().catch(() => ({}))) as ManageResponse;
-      if (!response.ok || !data.appointment) {
-        throw new Error(data.error || "No se pudo preparar el pago.");
-      }
-      setAppointment(data.appointment);
-    } catch (reason) {
-      setError(userMessage(reason, "No se pudo preparar el pago."));
-    } finally {
-      setRetryingPayment(false);
     }
   }
 
@@ -208,9 +181,7 @@ export default function AppointmentManager() {
           <AppointmentDetails
             appointment={appointment}
             cancelling={cancelling}
-            retryingPayment={retryingPayment}
             onCancel={cancel}
-            onRetryPayment={retryPayment}
             onRefresh={refresh}
           />
         </>

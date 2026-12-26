@@ -1,6 +1,6 @@
 import { isSupportedCurrency } from "./format-money";
 
-export function integerFromEnv(
+function integerFromEnv(
   name: string,
   fallback: number,
   minimum: number,
@@ -11,7 +11,7 @@ export function integerFromEnv(
   return Math.min(Math.max(value, minimum), maximum);
 }
 
-export function normalizeTimeZone(
+function normalizeTimeZone(
   value: string | null | undefined,
   fallback = "America/Mexico_City",
 ): string {
@@ -32,7 +32,7 @@ export function normalizeCurrency(
   return candidate && /^[A-Z]{3}$/.test(candidate) && isSupportedCurrency(candidate) ? candidate : fallback;
 }
 
-export function normalizeLocale(
+function normalizeLocale(
   value: string | null | undefined,
   fallback = "es-MX",
 ): string {
@@ -65,12 +65,7 @@ export function salonEnvironmentDefaults() {
     minLeadMinutes: integerFromEnv("BOOKING_MIN_LEAD_MINUTES", 60, 0, 10_080),
     cancellationCutoffHours: integerFromEnv("CANCELLATION_CUTOFF_HOURS", 4, 0, 720),
     paymentHoldMinutes: integerFromEnv("PAYMENT_HOLD_MINUTES", 30, 5, 10_080),
-    waitlistOfferMinutes: integerFromEnv("WAITLIST_OFFER_MINUTES", 30, 5, 1440),
     customerLoginCodeMinutes: integerFromEnv("CUSTOMER_LOGIN_CODE_MINUTES", 10, 5, 60),
-    loyaltyEarnEveryCents: integerFromEnv("LOYALTY_EARN_EVERY_CENTS", 1000, 1, 1_000_000),
-    loyaltyRedemptionCents: integerFromEnv("LOYALTY_REDEMPTION_CENTS", 100, 1, 100_000),
-    loyaltyMinimumRedeemPoints: integerFromEnv("LOYALTY_MINIMUM_REDEEM_POINTS", 20, 1, 1_000_000),
-    allowNegativeInventory: process.env.ALLOW_NEGATIVE_INVENTORY === "true",
     manualPaymentInstructions: process.env.MANUAL_PAYMENT_INSTRUCTIONS?.trim() || null,
   };
 }

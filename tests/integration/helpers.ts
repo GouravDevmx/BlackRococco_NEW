@@ -6,7 +6,7 @@ import {
   zonedDateTimeToUtc,
 } from "../../lib/timezone";
 
-export const TEST_TIMEZONE = "America/Mexico_City";
+const TEST_TIMEZONE = "America/Mexico_City";
 
 export type TestCatalog = {
   prefix: string;
@@ -16,6 +16,8 @@ export type TestCatalog = {
   depositServiceId: string;
   technicianAId: string;
   technicianBId: string;
+  /** A receptionist, for visits entered from the agenda. */
+  staffId: string;
 };
 
 export function hasIntegrationDatabase() {
@@ -38,7 +40,7 @@ export function hasIntegrationDatabase() {
 }
 
 export async function resetTestScope(prefix: string) {
-  const [services, technicians, customers, offers, inventoryItems, staffUsers] = await Promise.all([
+  const [services, technicians, customers, staffUsers] = await Promise.all([
     db.service.findMany({
       where: { id: { startsWith: `${prefix}-` } },
       select: { id: true },
@@ -51,14 +53,6 @@ export async function resetTestScope(prefix: string) {
       where: { email: { startsWith: `${prefix}-` } },
       select: { id: true },
     }),
-    db.offerPlan.findMany({
-      where: { id: { startsWith: `${prefix}-` } },
-      select: { id: true },
-    }),
-    db.inventoryItem.findMany({
-      where: { id: { startsWith: `${prefix}-` } },
-      select: { id: true },
-    }),
     db.staffUser.findMany({
       where: { OR: [{ id: { startsWith: `${prefix}-` } }, { email: { startsWith: `${prefix}-` } }] },
       select: { id: true },
@@ -67,8 +61,6 @@ export async function resetTestScope(prefix: string) {
   const serviceIds = services.map((item) => item.id);
   const technicianIds = technicians.map((item) => item.id);
   const customerIds = customers.map((item) => item.id);
-  const offerIds = offers.map((item) => item.id);
-  const inventoryItemIds = inventoryItems.map((item) => item.id);
   const staffUserIds = staffUsers.map((item) => item.id);
 
   if (serviceIds.length || technicianIds.length) {
@@ -82,9 +74,6 @@ export async function resetTestScope(prefix: string) {
       },
     });
   }
-  await db.waitlistEntry.deleteMany({
-    where: customerIds.length ? { customerId: { in: customerIds } } : { id: "__none__" },
-  });
   if (serviceIds.length || technicianIds.length || customerIds.length) {
     await db.appointment.deleteMany({
       where: {
@@ -108,12 +97,10 @@ export async function resetTestScope(prefix: string) {
     });
   }
   if (customerIds.length) await db.customer.deleteMany({ where: { id: { in: customerIds } } });
-  if (offerIds.length) await db.offerPlan.deleteMany({ where: { id: { in: offerIds } } });
-  if (inventoryItemIds.length) {
-    await db.inventoryItem.deleteMany({ where: { id: { in: inventoryItemIds } } });
-  }
   if (technicianIds.length) await db.technician.deleteMany({ where: { id: { in: technicianIds } } });
   if (serviceIds.length) await db.service.deleteMany({ where: { id: { in: serviceIds } } });
+  await db.serviceCategory.deleteMany({ where: { id: { startsWith: `${prefix}-` }, parentId: { not: null } } });
+  await db.serviceCategory.deleteMany({ where: { id: { startsWith: `${prefix}-` } } });
 }
 
 export async function createTestCatalog(prefix: string): Promise<TestCatalog> {
@@ -132,12 +119,7 @@ export async function createTestCatalog(prefix: string): Promise<TestCatalog> {
       minLeadMinutes: 0,
       cancellationCutoffHours: 0,
       paymentHoldMinutes: 5,
-      waitlistOfferMinutes: 30,
       customerLoginCodeMinutes: 10,
-      loyaltyEarnEveryCents: 1000,
-      loyaltyRedemptionCents: 100,
-      loyaltyMinimumRedeemPoints: 20,
-      allowNegativeInventory: false,
     },
     update: {
       timezone: TEST_TIMEZONE,
@@ -148,12 +130,7 @@ export async function createTestCatalog(prefix: string): Promise<TestCatalog> {
       minLeadMinutes: 0,
       cancellationCutoffHours: 0,
       paymentHoldMinutes: 5,
-      waitlistOfferMinutes: 30,
       customerLoginCodeMinutes: 10,
-      loyaltyEarnEveryCents: 1000,
-      loyaltyRedemptionCents: 100,
-      loyaltyMinimumRedeemPoints: 20,
-      allowNegativeInventory: false,
     },
   });
 
@@ -162,12 +139,15 @@ export async function createTestCatalog(prefix: string): Promise<TestCatalog> {
   const depositServiceId = `${prefix}-service-deposit`;
   const technicianAId = `${prefix}-tech-a`;
   const technicianBId = `${prefix}-tech-b`;
+  const categoryId = `${prefix}-cat-sub`;
+  await db.serviceCategory.create({ data: { id: `${prefix}-cat-top`, name: "Pruebas" } });
+  await db.serviceCategory.create({ data: { id: categoryId, name: "Integración", parentId: `${prefix}-cat-top` } });
   await db.service.createMany({
     data: [
       {
         id: serviceAId,
         name: "Manicure integration",
-        category: "Manos",
+        categoryId,
         priceCents: 45000,
         durationMinutes: 120,
         depositCents: 0,
@@ -175,7 +155,7 @@ export async function createTestCatalog(prefix: string): Promise<TestCatalog> {
       {
         id: serviceBId,
         name: "Pedicure integration",
-        category: "Pies",
+        categoryId,
         priceCents: 55000,
         durationMinutes: 60,
         depositCents: 0,
@@ -183,7 +163,7 @@ export async function createTestCatalog(prefix: string): Promise<TestCatalog> {
       {
         id: depositServiceId,
         name: "Servicio con depósito",
-        category: "Pruebas",
+        categoryId,
         priceCents: 30000,
         durationMinutes: 30,
         depositCents: 10000,
@@ -218,6 +198,8 @@ export async function createTestCatalog(prefix: string): Promise<TestCatalog> {
       endMinutes: 1200,
     })),
   });
+  const staffId = `${prefix}-desk`;
+  await db.staffUser.create({ data: { id: staffId, name: "Recepción", email: `${prefix}-desk@example.test`, passwordHash: "x", role: "RECEPTIONIST" } });
 
   return {
     prefix,
@@ -227,13 +209,10 @@ export async function createTestCatalog(prefix: string): Promise<TestCatalog> {
     depositServiceId,
     technicianAId,
     technicianBId,
+    staffId,
   };
 }
 
 export function atLocal(date: string, minutes: number) {
   return zonedDateTimeToUtc(date, minutes, TEST_TIMEZONE);
-}
-
-export async function disconnectIntegrationDatabase() {
-  await db.$disconnect();
 }

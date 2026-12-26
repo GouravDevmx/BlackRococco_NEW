@@ -8,11 +8,10 @@ const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 const schema = z
   .object({
-    name: z.string().trim().min(2).max(100).optional(),
-    allergies: z.string().trim().max(500).nullable().optional(),
-    drinkOptionId: z.string().trim().min(1).max(100).nullable().optional(),
-    birthMonth: z.number().int().min(1).max(12).nullable().optional(),
-    birthDay: z.number().int().min(1).max(31).nullable().optional(),
+    name: z.string().trim().min(2).max(100),
+    allergies: z.string().trim().max(500).nullable(),
+    birthMonth: z.number().int().min(1).max(12).nullable(),
+    birthDay: z.number().int().min(1).max(31).nullable(),
   })
   .refine((value) => (value.birthMonth == null) === (value.birthDay == null), { message: "birthday" })
   .refine((value) => !value.birthMonth || !value.birthDay || value.birthDay <= DAYS_IN_MONTH[value.birthMonth - 1], { message: "birthday" });
@@ -23,35 +22,13 @@ export async function PATCH(request: Request) {
     const customer = await requireCustomerSession();
     const parsed = schema.safeParse(await readJson(request));
     if (!parsed.success) throw new AppError("Revisa los datos de tu perfil.", 400, "INVALID_PROFILE_INPUT");
-    const input = parsed.data;
-
-    if (input.drinkOptionId) {
-      const drink = await db.drinkOption.findFirst({ where: { id: input.drinkOptionId, active: true } });
-      if (!drink) throw new AppError("Esa bebida ya no está en el menú.", 409, "DRINK_UNAVAILABLE");
-    }
-    // The birthday unlocks a yearly gift, so clients set it once; changes go through the salon.
-    const birthdayLocked = customer.birthMonth !== null;
-    if (birthdayLocked && input.birthMonth !== undefined && (input.birthMonth !== customer.birthMonth || input.birthDay !== customer.birthDay)) {
-      throw new AppError("Para cambiar tu cumpleaños escríbenos por WhatsApp.", 409, "BIRTHDAY_LOCKED");
-    }
-
+    const { name, allergies, birthMonth, birthDay } = parsed.data;
     const updated = await db.customer.update({
       where: { id: customer.id },
-      data: {
-        ...(input.name ? { name: input.name } : {}),
-        ...(input.allergies !== undefined ? { allergies: input.allergies || null } : {}),
-        ...(input.drinkOptionId !== undefined ? { drinkOptionId: input.drinkOptionId } : {}),
-        ...(!birthdayLocked && input.birthMonth && input.birthDay ? { birthMonth: input.birthMonth, birthDay: input.birthDay } : {}),
-      },
+      data: { name, allergies: allergies || null, birthMonth, birthDay },
     });
     return jsonResponse({
-      customer: {
-        name: updated.name,
-        allergies: updated.allergies,
-        drinkOptionId: updated.drinkOptionId,
-        birthMonth: updated.birthMonth,
-        birthDay: updated.birthDay,
-      },
+      customer: { name: updated.name, allergies: updated.allergies, birthMonth: updated.birthMonth, birthDay: updated.birthDay },
     });
   });
 }

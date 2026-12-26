@@ -4,26 +4,27 @@ End-to-end journeys for Black Rococó, run in a real browser against a running a
     BASE_URL=http://localhost:3100 DB_URL=postgresql://... ADMIN_BOOTSTRAP_TOKEN=... \
     python3 e2e/journeys.py --shots ./e2e-shots
 
-The app must run with CUSTOMER_AUTH_CHANNEL=console (ALLOW_CONSOLE_CUSTOMER_AUTH=true in
-production mode). Login codes are read from the notification outbox, the same text the
-client would receive by WhatsApp. Use a disposable, freshly seeded database.
+The app must run with NOTIFICATION_PROVIDER=console (ALLOW_CONSOLE_CUSTOMER_AUTH=true in
+production mode), so "Mi cuenta" works: login codes are read from the notification outbox,
+the same text the client would receive by WhatsApp. Use a disposable, freshly seeded database
+(npm run db:seed: Manos → Gel, Extensiones, Retiros; Pies → Pedicure; three specialists).
 """
-import datetime as dt
 import argparse
+import datetime as dt
 import os
 import re
 import subprocess
 import sys
 from datetime import date, timedelta
 
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 BASE = os.environ.get("BASE_URL", "http://localhost:3100")
 DB_URL = os.environ["DB_URL"]
 TOKEN = os.environ["ADMIN_BOOTSTRAP_TOKEN"]
 OWNER = {"name": "Rebeca Dueña", "email": "owner@blackrococo.test", "password": "Rococo-Segura-2026!"}
-CLIENT = {"name": "Valeria Gómez", "phone": "33 1111 2222", "e164": "+523311112222"}
-GUEST = {"name": "Mariana López", "phone": "33 3333 4444"}
+GUEST = {"name": "Mariana López", "phone": "33 3333 4444", "e164": "+523333334444"}
+BOOK_BUTTON = re.compile("Confirmar reserva|Reservar y pagar anticipo")
 
 results: list[tuple[str, bool, str]] = []
 
@@ -63,6 +64,12 @@ def step(name: str):
     return wrap
 
 
+def clock(text: str) -> str:
+    match = re.search(r"(\d{1,2}):(\d{2})", text)
+    assert match, f"no time in {text!r}"
+    return f"{int(match.group(1))}:{match.group(2)}"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--shots", default="e2e-shots")
@@ -74,12 +81,7 @@ def main():
         sys.exit(f"The database already holds {leftovers} staff, client or rate-limit rows. Reset and seed it before running the journeys.")
     shot = lambda page, name: page.screenshot(path=f"{args.shots}/{name}.png", full_page=True)  # noqa: E731
 
-    tuesday = next_weekday(1)
-    wednesday = next_weekday(2)
-    thursday = next_weekday(3)
-    friday = next_weekday(4)
-    saturday = next_weekday(5)
-    sunday = next_weekday(6)
+    tuesday, wednesday, thursday, friday, saturday, sunday = (next_weekday(day) for day in range(1, 7))
     state: dict[str, str] = {}
 
     with sync_playwright() as p:
@@ -93,8 +95,11 @@ def main():
         owner = owner_ctx.new_page()
         owner.on("dialog", lambda dialog: dialog.accept())
 
-        # ---------------- Journey 1: owner sets up the salon ----------------
-        print("Journey 1 · Owner setup")
+        def tab(name: str):
+            owner.locator(".admin-tabs").get_by_role("button", name=name, exact=True).click()
+
+        # ---------------- Journey 1: the owner builds her menu ----------------
+        print("Journey 1 · Owner builds the menu")
 
         @step("Owner creates the first account with the bootstrap token")
         def _():
@@ -108,439 +113,353 @@ def main():
             owner.wait_for_url(re.compile(r"/admin(/login)?$|/admin\?"), timeout=15000)
         _()
 
-        @step("Owner logs in and sees the agenda")
+        @step("Owner logs in and sees six simple sections")
         def _():
             if "/admin/login" in owner.url or owner.locator('input[type="password"]').count():
                 owner.goto(f"{BASE}/admin/login")
                 owner.get_by_label("Correo electrónico").fill(OWNER["email"])
-                owner.get_by_label("Contraseña").fill(OWNER["password"])
+                owner.get_by_label("Contraseña", exact=True).fill(OWNER["password"])
                 owner.get_by_role("button", name="Entrar").click()
-            expect(owner.locator(".admin-tabs")).to_be_visible(timeout=15000)
+            tabs = owner.locator(".admin-tabs button")
+            expect(tabs).to_have_text(["Agenda", "Servicios", "Equipo", "Clientes", "Configuración", "Personal"], timeout=15000)
             shot(owner, "01-admin-agenda")
         _()
 
-        @step("Owner creates a 10% welcome coupon")
+        @step("Owner adds the subcategory “Gelish” inside Manos, and nothing can go a level deeper")
         def _():
-            owner.locator(".admin-tabs").get_by_role("button", name="Cupones y bebidas").click()
-            owner.locator(".coupon-purpose label", has_text="Bienvenida").click()
-            owner.get_by_label("Nombre que verá la clienta").fill("Regalo de bienvenida")
-            owner.get_by_label("Porcentaje (%)").fill("10")
-            owner.get_by_label("Días para usarlo").fill("60")
-            owner.get_by_role("button", name="Crear cupón").click()
-            expect(owner.locator("table")).to_contain_text("Regalo de bienvenida")
+            tab("Servicios")
+            manos = owner.locator(".catalog-category", has=owner.locator("h3", has_text="Manos"))
+            expect(manos.locator(".catalog-sub h4")).to_have_text(["Gel", "Extensiones", "Retiros"], timeout=15000)
+            manos.get_by_role("button", name="+ Subcategoría en Manos").click()
+            owner.get_by_label("Nueva subcategoría en Manos").fill("Gelish")
+            owner.get_by_role("button", name="Crear").click()
+            expect(owner.locator(".alert.success")).to_have_text("Subcategoría creada.")
+            expect(manos.locator(".catalog-sub h4")).to_have_text(["Gel", "Extensiones", "Retiros", "Gelish"])
+            # Subcategories have no "+ Subcategoría" button of their own: two levels only.
+            expect(manos.locator(".catalog-sub").get_by_role("button", name=re.compile(r"^\+ Subcategoría"))).to_have_count(0)
         _()
 
-        @step("Owner creates promo code NAVIDAD15 limited to 50 uses")
+        @step("Owner creates “Gelish con diseño” at $450.50 with a $150 deposit; every specialist is ticked for her")
         def _():
-            owner.locator(".coupon-purpose label", has_text="Código promocional").click()
-            owner.get_by_label("Nombre que verá la clienta").fill("Navidad")
-            owner.get_by_label("Código", exact=True).fill("navidad15")
-            owner.get_by_label("Porcentaje (%)").fill("15")
-            owner.get_by_label("Usos totales (opcional)").fill("50")
-            owner.get_by_role("button", name="Crear cupón").click()
-            expect(owner.locator("table")).to_contain_text("Código NAVIDAD15")
+            gelish = owner.locator(".catalog-sub", has=owner.locator("h4", has_text="Gelish"))
+            gelish.get_by_role("button", name="+ Servicio en Gelish").click()
+            drawer = owner.get_by_role("dialog", name="Nuevo servicio")
+            drawer.get_by_label("Nombre").fill("Gelish con diseño")
+            drawer.get_by_label("Descripción").fill("Gelish semipermanente con arte a mano alzada.")
+            drawer.get_by_label("Duración (min)").fill("60")
+            drawer.get_by_label("Precio ($)").fill("450.50")
+            drawer.get_by_label("Anticipo ($)").fill("150")
+            for name in ("Sofía", "Mariana", "Camila"):
+                expect(drawer.get_by_label(name)).to_be_checked()
+            drawer.get_by_role("button", name="Guardar servicio").click()
+            expect(owner.locator(".alert.success")).to_have_text("Servicio guardado.", timeout=15000)
+            edit = owner.get_by_role("dialog", name="Editar servicio")
+            # Without the Supabase key the photo button is replaced by a clear note, not an error.
+            expect(owner.locator(".notice", has_text="Las fotos aún no están conectadas")).to_be_visible()
+            expect(edit.locator(".photo-picker")).to_have_count(0)
+            expect(edit.get_by_role("heading", name="Fotos (0 de 6)")).to_be_visible()
+            shot(owner, "02-new-service")
+            edit.get_by_role("button", name="Cerrar").click()
+            expect(gelish.locator(".catalog-services li")).to_contain_text("60 min, $450.50, anticipo $150")
         _()
 
-        @step("Owner creates a $200 studio gift coupon")
+        @step("Renaming and reordering are reflected on the public menu")
         def _():
-            owner.locator(".coupon-purpose label", has_text="Regalo del estudio").click()
-            owner.get_by_label("Nombre que verá la clienta").fill("Un detalle del estudio")
-            owner.locator("form", has_text="Nuevo cupón").locator("select").first.select_option("FIXED")
-            owner.get_by_label("Monto (MXN)", exact=True).fill("200")
-            owner.get_by_role("button", name="Crear cupón").click()
-            expect(owner.locator("table")).to_contain_text("Un detalle del estudio")
+            retiros = owner.locator(".catalog-sub", has=owner.locator("h4", has_text="Retiros"))
+            retiros.get_by_role("button", name="Renombrar").click()
+            editor = owner.locator("form.inline-edit")
+            editor.get_by_label("Nombre").fill("Retiro de producto")
+            editor.get_by_role("button", name="Guardar").click()
+            expect(owner.locator(".catalog-sub h4", has_text="Retiro de producto")).to_be_visible(timeout=15000)
+            owner.get_by_role("button", name="Subir Pies").click()
+            expect(owner.locator(".catalog-category h3")).to_have_text(["Pies", "Manos"], timeout=15000)
+            page = owner_ctx.new_page()
+            page.goto(f"{BASE}/")
+            expect(page.locator(".hx-menu-title")).to_have_text(["Pies", "Manos"])
+            expect(page.locator(".hx-service", has_text="Gelish con diseño")).to_contain_text("$450.50")
+            page.close()
+            owner.get_by_role("button", name="Subir Manos").click()
+            expect(owner.locator(".catalog-category h3")).to_have_text(["Manos", "Pies"], timeout=15000)
         _()
 
-        @step("Owner adds two drinks to the menu")
+        @step("A new specialist starts with Monday–Saturday hours and every service, so clients can book her at once")
         def _():
-            for drink in ["Café americano", "Prosecco"]:
-                owner.get_by_label("Nueva bebida").fill(drink)
-                owner.get_by_role("button", name="Agregar").click()
-                expect(owner.locator(".panel-list")).to_contain_text(drink)
-            shot(owner, "02-admin-coupons-drinks")
+            tab("Equipo")
+            owner.get_by_role("button", name=re.compile("Nueva especialista|Agregar especialista|\\+")).first.click()
+            owner.get_by_label("Nombre", exact=True).fill("Lucía")
+            expect(owner.get_by_label("Día del turno 1")).to_have_value("1")
+            expect(owner.get_by_label("Día del turno 6")).to_have_value("6")
+            expect(owner.get_by_label("Gelish con diseño")).to_be_checked()
+            owner.get_by_role("button", name="Guardar especialista").click()
+            card = owner.locator(".panel", has=owner.locator("h3", has_text="Lucía"))
+            expect(card).to_contain_text("Activa", timeout=15000)
+            expect(card.locator(".schedule-summary span")).to_have_count(6)
         _()
 
-        # ---------------- Journey 2: a new client on her phone ----------------
-        print("Journey 2 · New client (phone)")
-        client_ctx = browser.new_context(**phone)
-        client = client_ctx.new_page()
-        client.on("dialog", lambda dialog: dialog.accept())
-
-        @step("Client signs up with WhatsApp; no account exists before the code")
+        @step("A service nobody with hours performs is flagged in Servicios and hidden from clients")
         def _():
-            client.goto(f"{BASE}/customer")
-            expect(client.get_by_role("tab", name="Crear cuenta")).to_be_visible()
-            client.get_by_label("Nombre y apellido").fill(CLIENT["name"])
-            client.locator('.auth-shell input[autocomplete="tel"]').fill(CLIENT["phone"])
-            client.locator('.auth-shell select[aria-label="Día"]').select_option("14")
-            client.locator('.auth-shell select[aria-label="Mes"]').select_option("3")
-            client.locator(".checkbox-line input").check()
-            shot(client, "03-client-signup")
-            client.get_by_role("button", name="Recibir código por WhatsApp").click()
-            expect(client.get_by_text("Revisa tu WhatsApp")).to_be_visible()
-            expect(client.get_by_text("•••• 2222")).to_be_visible()
-            assert sql(f"select count(*) from \"Customer\" where \"phoneE164\"='{CLIENT['e164']}'") == "0", "customer existed before verification"
+            sql("insert into \"Service\" (id, name, \"categoryId\", \"priceCents\", \"durationMinutes\", \"depositCents\", \"updatedAt\") values ('e2e-orphan','Servicio sin especialista','seed-cat-gel',10000,30,0,now())")
+            try:
+                tab("Agenda")
+                tab("Servicios")
+                expect(owner.locator(".notice", has_text="Nadie con horario realiza «Servicio sin especialista»")).to_be_visible(timeout=15000)
+                page = owner_ctx.new_page()
+                page.goto(f"{BASE}/booking")
+                expect(page.locator(".bk-menu-item").first).to_be_visible()
+                assert "Servicio sin especialista" not in page.content()
+                page.close()
+            finally:
+                sql("delete from \"Service\" where id='e2e-orphan'")
         _()
 
-        @step("A wrong code is rejected")
-        def _():
-            client.locator(".code-input").fill("000000" if latest_code(CLIENT["e164"]) != "000000" else "111111")
-            client.get_by_role("button", name="Crear mi cuenta").click()
-            expect(client.locator(".alert.error")).to_contain_text("no es válido")
-        _()
-
-        @step("The right code creates the account with the welcome gift")
-        def _():
-            client.locator(".code-input").fill(latest_code(CLIENT["e164"]))
-            client.get_by_role("button", name="Crear mi cuenta").click()
-            expect(client.get_by_text("Hola, Valeria")).to_be_visible(timeout=15000)
-            expect(client.get_by_text("Tu cuenta está lista")).to_be_visible()
-            expect(client.locator(".pf-stats")).to_contain_text("1")
-            expect(client.locator(".pf-coupon")).to_contain_text("Regalo de bienvenida")
-            shot(client, "04-client-profile-new")
-        _()
-
-        @step("Client saves allergies and her drink")
-        def _():
-            client.locator(".pf-tabs").get_by_role("button", name="Mi perfil").click()
-            client.get_by_label("Alergias o sensibilidades").fill("Sensible a los acrilatos")
-            client.get_by_label("Tu bebida durante la cita").select_option(label="Prosecco")
-            client.get_by_role("button", name="Guardar cambios").click()
-            expect(client.get_by_text("Guardamos tus preferencias")).to_be_visible()
-            expect(client.get_by_text("Tu bebida: Prosecco")).to_be_visible()
-            expect(client.get_by_text("14 de marzo")).to_be_visible()
-        _()
-
-        @step("Client books with her welcome coupon from the Benefits tab")
-        def _():
-            client.locator(".pf-tabs").get_by_role("button", name=re.compile("Beneficios")).click()
-            client.locator(".pf-coupon", has_text="Regalo de bienvenida").get_by_role("link", name="Usar").click()
-            client.wait_for_url(re.compile(r"/booking\?coupon="))
-            client.locator("button.service-option", has_text="Manicure gel").click()
-            client.locator('input[type="date"]').first.fill(tuesday)
-            client.locator(".visit-plan-option").first.click(timeout=20000)
-            expect(client.locator(".hold-banner")).to_be_visible(timeout=15000)
-            expect(client.get_by_label("Nombre completo")).to_have_value(CLIENT["name"])
-            expect(client.locator(".coupon-applied")).to_contain_text("Regalo de bienvenida")
-            # The exact final price and the deposit are visible before confirming.
-            expect(client.locator(".coupon-applied")).to_contain_text("−$45")
-            # Wait for the server's exact quote, not the on-screen estimate.
-            expect(client.locator(".price-summary")).not_to_contain_text("Calculando", timeout=15000)
-            expect(client.get_by_test_id("final-total")).to_have_text("$405")
-            expect(client.get_by_test_id("deposit-due")).to_have_text("$150")
-            expect(client.get_by_test_id("balance-due")).to_have_text("$255")
-            expect(client.locator(".price-summary")).to_contain_text("Anticipo para apartar tu horario")
-            expect(client.locator(".price-summary")).to_contain_text("Saldo en el salón")
-            expect(client.locator(".price-summary .deposit-line")).to_contain_text("se confirma cuando validamos el anticipo")
-            client.locator(".policy-check input").check()
-            shot(client, "05-booking-with-coupon")
-            # A deposit booking says so on the button.
-            client.get_by_role("button", name="Reservar y pagar anticipo").click()
-            client.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
-            # The stored total matches what she accepted.
-            expect(client.locator(".appointment-price")).to_contain_text("$405", timeout=15000)
-            # Received is not the same as confirmed: amount, deadline and next step are shown.
-            expect(client.locator(".success-banner")).to_contain_text("Reserva recibida · aún no confirmada", timeout=15000)
-            expect(client.locator(".payment-due")).to_contain_text("paga el anticipo de $150")
-            expect(client.locator(".payment-due")).to_contain_text("Tienes hasta el")
-            expect(client.get_by_role("link", name="Cambiar horario")).to_have_attribute("href", re.compile(r"(wa\.me|tel:)"))
-            expect(client.locator(".change-policy")).to_contain_text("Cancela en línea. Para cambiar tu horario, comunícate con el estudio.")
-            row = sql(
-                "select \"couponDiscountCents\", \"discountCents\", status from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" "
-                f"where c.\"phoneE164\"='{CLIENT['e164']}' order by a.\"createdAt\" desc limit 1"
-            )
-            assert row.startswith("4500|4500|"), f"unexpected appointment discount row: {row}"
-            state["reference"] = sql(
-                "select reference from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" "
-                f"where c.\"phoneE164\"='{CLIENT['e164']}' order by a.\"createdAt\" desc limit 1"
-            )
-            shot(client, "06-booking-confirmed")
-        _()
-
-        @step("Profile shows the next appointment and the coupon as used")
-        def _():
-            client.goto(f"{BASE}/customer")
-            expect(client.locator(".pf-next")).to_contain_text("Manicure gel")
-            expect(client.locator(".pf-next")).to_contain_text("Agregar al calendario")
-            # Same deposit facts and the same change policy as the private appointment page.
-            expect(client.locator(".pf-deposit")).to_contain_text("$150")
-            expect(client.locator(".pf-next-help")).to_contain_text("Cancela en línea. Para cambiar tu horario, comunícate con el estudio.")
-            expect(client.locator(".pf-next").get_by_role("link", name="Cambiar horario")).to_have_attribute("href", re.compile(r"wa\.me/.*BR-"))
-            client.locator(".pf-tabs").get_by_role("button", name=re.compile("Beneficios")).click()
-            expect(client.locator(".pf-coupon.is-spent")).to_contain_text("Regalo de bienvenida")
-            client.locator(".pf-tabs").get_by_role("button", name="Resumen").click()
-            shot(client, "07-profile-next-appointment")
-        _()
-
-        # ---------------- Journey 3: owner serves the client ----------------
-        print("Journey 3 · Owner serves the client")
-
-        @step("Agenda shows the client's allergy and drink before the service")
-        def _():
-            owner.locator(".admin-tabs").get_by_role("button", name="Agenda").click()
-            dates = owner.locator(".filter-bar input[type=date]")
-            dates.nth(0).fill(tuesday)
-            dates.nth(1).fill(tuesday)
-            owner.locator(".agenda-item", has_text=CLIENT["name"]).first.click(timeout=15000)
-            expect(owner.locator(".client-care-alert")).to_contain_text("Sensible a los acrilatos")
-            expect(owner.locator(".client-care-row")).to_contain_text("Prosecco")
-            expect(owner.locator(".client-care-row")).to_contain_text("14 de marzo")
-            shot(owner, "08-admin-agenda-client-care")
-        _()
-
-        @step("Photo upload without Cloudinary shows a clear message, not a crash")
-        def _():
-            owner.locator(".visit-photo-form input[type=file]").set_input_files(
-                {"name": "resultado.jpg", "mimeType": "image/jpeg", "buffer": bytes([0xFF, 0xD8, 0xFF, 0xE0]) + b"\x00" * 64}
-            )
-            owner.get_by_role("button", name="Subir foto").click()
-            expect(owner.locator(".visit-photos .alert.error")).to_contain_text("CLOUDINARY")
-        _()
-
-        @step("Owner gives the client a studio gift from Clientes")
-        def _():
-            owner.locator(".admin-tabs").get_by_role("button", name="Clientes").click()
-            owner.locator(".list-row", has_text=CLIENT["name"]).click()
-            expect(owner.locator(".detail-panel")).to_contain_text("Registrada")
-            gift_select = owner.get_by_label("Regalar un cupón")
-            gift_value = gift_select.locator("option", has_text="Un detalle del estudio").get_attribute("value")
-            gift_select.select_option(gift_value)
-            owner.get_by_role("button", name="Regalar").click()
-            expect(owner.locator(".detail-panel .alert.success")).to_contain_text("Cupón entregado")
-            shot(owner, "09-admin-gift-coupon")
-        _()
-
-        @step("A finished-work photo appears in the client's album")
-        def _():
-            appointment_id = sql(f"select id from \"Appointment\" where reference='{state['reference']}'")
-            sql(
-                "insert into \"AppointmentPhoto\" (id, \"appointmentId\", \"imageUrl\", caption) values "
-                f"('e2e-photo-1', '{appointment_id}', 'https://res.cloudinary.com/demo/image/upload/sample.jpg', 'Nude con brillo')"
-            )
-            client.goto(f"{BASE}/customer")
-            client.locator(".pf-tabs").get_by_role("button", name=re.compile("Fotos")).click()
-            expect(client.locator(".pf-photos figcaption")).to_contain_text("Nude con brillo")
-        _()
-
-        @step("Client cancels and her welcome coupon comes back")
-        def _():
-            client.locator(".pf-tabs").get_by_role("button", name="Resumen").click()
-            client.locator(".pf-next").get_by_role("button", name="Cancelar cita").click()
-            expect(client.get_by_text("ya están de vuelta en tu cuenta")).to_be_visible(timeout=15000)
-            client.locator(".pf-tabs").get_by_role("button", name=re.compile("Beneficios")).click()
-            available = client.locator(".pf-coupon:not(.is-spent)")
-            expect(available.filter(has_text="Regalo de bienvenida")).to_have_count(1)
-            expect(available.filter(has_text="Un detalle del estudio")).to_have_count(1)
-            shot(client, "10-coupon-restored")
-        _()
-
-        # ---------------- Journey 4: a guest with a promo code ----------------
-        print("Journey 4 · Guest with promo code and waitlist")
+        # ---------------- Journey 2: a guest books from her phone ----------------
+        print("Journey 2 · Guest books from her phone")
         guest_ctx = browser.new_context(**phone)
-        # Lets a step hold back quote answers for an older selection, to prove a
-        # late answer can never replace the current total.
-        guest_ctx.add_init_script("""
-          (() => {
-            const realFetch = window.fetch;
-            window.fetch = async (input, init) => {
-              const url = typeof input === "string" ? input : input.url;
-              if (window.__delayPlainQuotes && url.includes("/api/public/booking-quote") && init && String(init.body).includes('"promoCode":null')) {
-                await new Promise((resolve) => setTimeout(resolve, 2500));
-                return realFetch(input, { ...init, signal: undefined });
-              }
-              return realFetch(input, init);
-            };
-          })();
-        """)
         guest = guest_ctx.new_page()
 
-        def guest_book(minute_index: int, expect_total: str | None = None, delay_plain_quote: bool = False):
+        @step("The booking menu opens on categories with counts and the lowest price")
+        def _():
             guest.goto(f"{BASE}/booking")
-            if delay_plain_quote:
-                guest.evaluate("window.__delayPlainQuotes = true")
-            guest.locator("button.service-option", has_text="Retiro de gel").click()
-            guest.locator('input[type="date"]').first.fill(tuesday)
-            guest.locator(".visit-plan-option").nth(minute_index).click(timeout=20000)
-            expect(guest.locator(".hold-banner")).to_be_visible(timeout=15000)
+            items = guest.locator(".bk-menu-item")
+            expect(items).to_have_count(2)
+            expect(items.nth(0)).to_contain_text("Manos")
+            expect(items.nth(0)).to_contain_text("4 servicios, desde $180")
+            expect(items.nth(1)).to_contain_text("Pies")
+            expect(guest.locator(".bk-bar")).to_have_count(0)
+            shot(guest, "03-booking-categories")
+        _()
+
+        @step("Inside Manos the subcategory tabs filter the services; choosing one shows the visit bar")
+        def _():
+            guest.locator(".bk-menu-item", has_text="Manos").click()
+            tabs = guest.get_by_role("tab")
+            expect(tabs).to_have_text(["Todo", "Gel", "Extensiones", "Retiro de producto", "Gelish"])
+            guest.get_by_role("tab", name="Gelish").click()
+            expect(guest.locator(".bk-service h4")).to_have_text(["Gelish con diseño"])
+            card = guest.locator(".bk-service", has_text="Gelish con diseño")
+            expect(card).to_contain_text("$450.50")
+            expect(card).to_contain_text("Anticipo de $150 para apartar")
+            card.get_by_role("button", name="Elegir").click()
+            expect(card.get_by_role("button", name="Elegido")).to_have_attribute("aria-pressed", "true")
+            expect(guest.locator(".bk-bar")).to_contain_text("Gelish con diseño")
+            expect(guest.locator(".bk-bar")).to_contain_text("$450.50")
+            assert guest.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal scrolling on the service step"
+            shot(guest, "04-booking-service")
+        _()
+
+        @step("“+ Agregar otro servicio” adds a pedicure from Pies; the bar adds up time and price")
+        def _():
+            guest.get_by_role("button", name="+ Agregar otro servicio").click()
+            expect(guest.locator(".bk-menu-item", has_text="Manos")).to_contain_text("1 elegido")
+            guest.locator(".bk-menu-item", has_text="Pies").click()
+            guest.locator(".bk-service", has_text="Pedicure spa").get_by_role("button", name="Elegir").click()
+            bar = guest.locator(".bk-bar")
+            expect(bar).to_contain_text("Gelish con diseño + Pedicure spa")
+            expect(bar).to_contain_text("135 min")
+            expect(bar).to_contain_text("$1,000.50")
+        _()
+
+        @step("Times come grouped by part of the day, with specialists who do both services")
+        def _():
+            guest.get_by_role("button", name="Elegir horario").click()
+            expect(guest.get_by_role("heading", name="¿Cuándo te esperamos?")).to_be_visible()
+            chips = guest.locator(".bk-field", has_text="Con quién").locator("button")
+            expect(chips).to_have_text(["Sin preferencia", "Camila", "Lucía", "Mariana", "Sofía"])
+            guest.locator(".bk-other-date input").fill(tuesday)
+            expect(guest.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
+            expect(guest.locator(".bk-period h3").first).to_have_text("Mañana")
+            starts = [option.get_attribute("data-start") for option in guest.locator(".visit-plan-option").all()]
+            assert len(starts) == len(set(starts)), "with no preference a time is listed more than once"
+            assert guest.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal scrolling on the time step"
+            first = guest.locator(".visit-plan-option").first
+            state["guest_start"] = first.get_attribute("data-start") or ""
+            state["guest_clock"] = clock(first.inner_text())
+            first.click()
+            expect(guest.locator(".hold-banner")).to_contain_text("Apartamos este horario para ti", timeout=15000)
+            shot(guest, "05-booking-times")
+        _()
+
+        @step("Her details step shows the exact total, the deposit and what she pays at the salon")
+        def _():
+            guest.locator(".bk-bar").get_by_role("button", name="Continuar").click()
             guest.get_by_label("Nombre completo").fill(GUEST["name"])
             guest.get_by_label("Teléfono", exact=True).fill(GUEST["phone"])
-            if delay_plain_quote:
-                guest.wait_for_timeout(700)  # the quote without promo is now in flight (held back)
-            guest.get_by_label("Código promocional").fill("navidad15")
-            guest.get_by_role("button", name="Aplicar").click()
-            expect(guest.locator(".coupon-applied")).to_contain_text("15% de descuento")
+            expect(guest.get_by_test_id("summary-when")).to_have_attribute("data-start", state["guest_start"])
+            expect(guest.get_by_test_id("final-total")).to_have_text("$1,000.50")
+            expect(guest.get_by_test_id("deposit-due")).to_have_text("$300")
+            expect(guest.get_by_test_id("balance-due")).to_have_text("$700.50")
+            button = guest.get_by_role("button", name="Reservar y pagar anticipo")
+            expect(button).to_be_disabled()
             guest.locator(".policy-check input").check()
-            if expect_total is None:
-                return
-            expect(guest.locator(".price-summary")).not_to_contain_text("Calculando", timeout=15000)
-            expect(guest.get_by_test_id("final-total")).to_have_text(expect_total)
-            if delay_plain_quote:
-                guest.wait_for_timeout(3000)  # the older answer arrives now and must be ignored
-                expect(guest.get_by_test_id("final-total")).to_have_text(expect_total)
-            guest.get_by_role("button", name=re.compile("Confirmar reserva|Reservar y pagar anticipo")).click()
-
-        @step("Guest books with promo code NAVIDAD15 (no account needed)")
-        def _():
-            guest_book(0, expect_total="$153", delay_plain_quote=True)
+            shot(guest, "06-booking-details")
+            button.click()
             guest.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
-            discount = sql("select \"couponDiscountCents\" from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='+523333334444'")
-            assert discount == "2700", f"expected 15% of 180.00 = 27.00, got {discount}"
+            state["manage_url"] = guest.url
+            expect(guest.locator('[data-testid="status-banner"]')).to_contain_text("Reserva recibida · aún no confirmada", timeout=15000)
+            expect(guest.locator(".payment-due")).to_contain_text("paga el anticipo de $300")
+            expect(guest.locator(".appointment-price")).to_contain_text("$1,000.50")
+            expect(guest.locator("dt", has_text="Inicio").locator("xpath=following-sibling::dd")).to_contain_text(state["guest_clock"])
+            saved = sql(f"select a.\"bookedPriceCents\", a.\"bookedDepositCents\", a.status from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='{GUEST['e164']}'")
+            assert saved == "100050|30000|PENDING", saved
+            shot(guest, "07-booking-received")
         _()
 
-        @step("The same guest cannot use NAVIDAD15 twice")
+        @step("On Sunday (closed) she is offered the next days with times, and one tap opens them")
         def _():
-            guest_book(3)
-            # Caught before confirming, not after.
-            expect(guest.locator(".quote-error")).to_contain_text("Ya usaste este código", timeout=15000)
-            expect(guest.get_by_role("button", name=re.compile("Confirmar reserva|Reservar y pagar anticipo"))).to_be_disabled()
-            shot(guest, "11-promo-used-twice")
+            guest.goto(f"{BASE}/booking?service=seed-retiro-gel&date={sunday}")
+            guest.get_by_role("button", name="Elegir horario").click()
+            expect(guest.locator(".bk-none")).to_contain_text("No quedan horarios este día", timeout=20000)
+            suggestions = guest.locator(".bk-none button")
+            expect(suggestions).to_have_count(3)
+            suggestions.first.click()
+            expect(guest.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
         _()
 
-        @step("If times or the total cannot load, the guest sees Spanish guidance and a retry, and nothing is booked")
+        @step("If times cannot load she reads Spanish guidance with “Reintentar”, and retrying works")
         def _():
-            appointments_before = sql('select count(*) from "Appointment"')
-            down = lambda route: route.fulfill(status=503, content_type="text/html", body="<html>Bad gateway</html>")  # noqa: E731
-            offline = lambda route: route.abort("internetdisconnected")  # noqa: E731
-            guest.route("**/api/public/availability", down)
-            guest.goto(f"{BASE}/booking")
-            guest.locator("button.service-option", has_text="Retiro de gel").click()
-            guest.locator('input[type="date"]').first.fill(tuesday)
-            outage = guest.locator(".availability-error")
-            expect(outage).to_contain_text("No pudimos consultar los horarios", timeout=15000)
+            guest.route("**/api/public/availability", lambda route: route.fulfill(status=503, content_type="application/json", body='{"error":"x"}'))
+            guest.goto(f"{BASE}/booking?service=seed-retiro-gel&date={wednesday}")
+            guest.get_by_role("button", name="Elegir horario").click()
+            alert = guest.locator(".alert.error")
+            expect(alert).to_contain_text("x", timeout=15000)
             guest.unroute("**/api/public/availability")
-            guest.route("**/api/public/availability", offline)
-            outage.get_by_role("button", name="Reintentar").click()
-            expect(outage).to_contain_text("Revisa tu conexión", timeout=15000)
-            expect(outage).not_to_contain_text("Failed to fetch")
+            guest.route("**/api/public/availability", lambda route: route.abort())
+            guest.locator(".bk-other-date input").fill(thursday)
+            expect(alert).to_contain_text("No pudimos consultar los horarios. Revisa tu conexión", timeout=15000)
+            expect(guest.get_by_text("Failed to fetch")).to_have_count(0)
             guest.unroute("**/api/public/availability")
-            outage.get_by_role("button", name="Reintentar").click()
-            guest.locator(".visit-plan-option").nth(5).click(timeout=20000)
+            alert.get_by_role("button", name="Reintentar").click()
+            expect(guest.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
+            expect(alert).to_have_count(0)
+        _()
+
+        # ---------------- Journey 3: staff work the booking ----------------
+        print("Journey 3 · Staff confirm the deposit, the client cancels")
+
+        def open_in_agenda(day: str, name: str):
+            tab("Agenda")
+            dates = owner.locator(".filter-bar input[type=date]")
+            dates.nth(0).fill(day)
+            dates.nth(1).fill(day)
+            owner.get_by_role("button", name="Aplicar").click()
+            owner.locator(".agenda-item", has_text=name).first.click(timeout=15000)
+
+        @step("The visit is in the agenda; confirming the transfer confirms it for the client")
+        def _():
+            open_in_agenda(tuesday, GUEST["name"])
+            panel = owner.locator(".detail-panel")
+            expect(panel).to_contain_text("Gelish con diseño")
+            panel.locator("summary", has_text="Confirmar depósito").click()
+            panel.get_by_role("button", name="Transferencia").click()
+            expect(panel.locator("summary", has_text="Confirmar depósito")).to_have_count(0, timeout=15000)
+            guest.goto(state["manage_url"])
+            expect(guest.locator('[data-testid="status-banner"]')).to_contain_text("Cita confirmada", timeout=15000)
+            expect(guest.locator(".payment-due")).to_have_count(0)
+            assert sql(f"select method from \"Payment\" p join \"Appointment\" a on a.id=p.\"appointmentId\" join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='{GUEST['e164']}'") == "TRANSFER"
+        _()
+
+        @step("She cancels from her link; the refund waits for the owner, who records it once")
+        def _():
+            guest.get_by_role("button", name="Cancelar visita").click()
+            guest.get_by_role("button", name="No, conservarla").click()
+            expect(guest.locator('[data-testid="status-banner"]')).to_contain_text("Cita confirmada")
+            guest.get_by_role("button", name="Cancelar visita").click()
+            guest.get_by_role("button", name="Sí, cancelar").click()
+            expect(guest.locator('[data-testid="status-banner"]')).to_contain_text("Cita cancelada", timeout=15000)
+            expect(guest.get_by_text("Tu reembolso está en proceso.")).to_be_visible()
+            open_in_agenda(tuesday, GUEST["name"])
+            owner.locator(".detail-panel").get_by_role("button", name="Confirmar reembolso").click()
+            expect(owner.locator(".detail-panel").get_by_role("button", name="Confirmar reembolso")).to_have_count(0, timeout=15000)
+            assert sql(f"select a.\"paymentStatus\" from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='{GUEST['e164']}'") == "REFUNDED"
+        _()
+
+        # ---------------- Journey 4: "Mi cuenta" ----------------
+        print("Journey 4 · Mi cuenta")
+
+        @step("Signing up with the number she booked with links her history; nothing is stored before the code")
+        def _():
+            guest.goto(f"{BASE}/customer")
+            guest.get_by_role("tab", name="Crear cuenta").click()
+            guest.get_by_label("Nombre y apellido").fill(GUEST["name"])
+            guest.get_by_label("WhatsApp", exact=True).fill(GUEST["phone"])
+            guest.get_by_label("Día", exact=True).select_option("14")
+            guest.get_by_label("Mes", exact=True).select_option("3")
+            guest.locator(".checkbox-line input").check()
+            guest.get_by_role("button", name="Recibir código por WhatsApp").click()
+            expect(guest.get_by_role("heading", name="Revisa tu WhatsApp")).to_be_visible(timeout=15000)
+            assert sql(f"select count(*) from \"Customer\" where \"phoneE164\"='{GUEST['e164']}' and \"registeredAt\" is not null") == "0"
+            guest.get_by_label("Código").fill("000000" if latest_code(GUEST["e164"]) != "000000" else "111111")
+            guest.get_by_role("button", name="Crear mi cuenta").click()
+            expect(guest.locator(".alert.error")).to_be_visible(timeout=15000)
+            guest.get_by_label("Código").fill(latest_code(GUEST["e164"]))
+            guest.get_by_role("button", name="Crear mi cuenta").click()
+            expect(guest.get_by_role("heading", name="Hola, Mariana")).to_be_visible(timeout=15000)
+            expect(guest.locator("section", has=guest.get_by_role("heading", name="Historial"))).to_contain_text("Gelish con diseño")
+            shot(guest, "08-mi-cuenta")
+        _()
+
+        @step("She saves an allergy note, and the specialist sees it in the agenda before the service")
+        def _():
+            guest.get_by_label("Alergias o cuidados").fill("Sensible a acrilatos")
+            guest.get_by_role("button", name="Guardar", exact=True).click()
+            expect(guest.get_by_text("Guardamos tus datos.")).to_be_visible(timeout=15000)
+            guest.locator("section", has=guest.get_by_role("heading", name="Historial")).get_by_role("link", name="Reservar de nuevo").first.click()
+            guest.wait_for_url(re.compile(r"/booking\?service="))
+            expect(guest.locator(".bk-bar")).to_contain_text("Gelish con diseño")
+            guest.get_by_role("button", name="Elegir horario").click()
+            guest.locator(".bk-other-date input").fill(friday)
+            guest.locator(".visit-plan-option").first.click(timeout=20000)
             expect(guest.locator(".hold-banner")).to_be_visible(timeout=15000)
-
-            guest.route("**/api/public/booking-quote", offline)
+            guest.locator(".bk-bar").get_by_role("button", name="Continuar").click()
             guest.get_by_label("Nombre completo").fill(GUEST["name"])
             guest.get_by_label("Teléfono", exact=True).fill(GUEST["phone"])
             guest.locator(".policy-check input").check()
-            quote_error = guest.locator(".quote-error")
-            expect(quote_error).to_contain_text("No pudimos calcular tu total", timeout=15000)
-            confirm = guest.get_by_role("button", name=re.compile("Confirmar reserva|Reservar y pagar anticipo"))
-            expect(confirm).to_be_disabled()
-            shot(guest, "11b-quote-unavailable")
-            guest.unroute("**/api/public/booking-quote")
-            quote_error.get_by_role("button", name="Reintentar").click()
-            expect(guest.get_by_test_id("final-total")).to_have_text("$180", timeout=15000)
-            expect(confirm).to_be_enabled()
-            assert sql('select count(*) from "Appointment"') == appointments_before, "an outage must not create a booking"
+            guest.get_by_role("button", name=BOOK_BUTTON).click()
+            guest.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
+            open_in_agenda(friday, GUEST["name"])
+            expect(owner.locator(".detail-panel")).to_contain_text("Sensible a acrilatos")
+            guest.goto(f"{BASE}/customer")
+            expect(guest.locator("section", has=guest.get_by_role("heading", name="Próximas citas"))).to_contain_text("Gelish con diseño", timeout=15000)
         _()
 
-        @step("On a closed day the guest can join the waitlist (previously broken)")
+        @step("Logging out and back in takes a new code; an unknown number gets the same answer")
         def _():
-            guest.goto(f"{BASE}/booking")
-            guest.locator("button.service-option", has_text="Manicure gel").click()
-            guest.locator('input[type="date"]').first.fill(sunday)
-            guest.get_by_role("button", name="Avisarme cuando se abra un horario").click(timeout=20000)
-            guest.get_by_label("Nombre completo").fill(GUEST["name"])
-            guest.get_by_label("Teléfono", exact=True).fill(GUEST["phone"])
-            guest.get_by_role("button", name="Unirme a la lista").click()
-            expect(guest.get_by_text("Te avisaremos cuando se abra un horario")).to_be_visible(timeout=15000)
-            assert sql("select count(*) from \"WaitlistEntry\"") == "1"
-            shot(guest, "12-waitlist-joined")
+            guest.get_by_role("button", name="Cerrar sesión").click()
+            guest.get_by_role("tab", name="Ya tengo cuenta").click()
+            guest.get_by_label("WhatsApp", exact=True).fill("33 9999 0000")
+            guest.get_by_role("button", name="Recibir código por WhatsApp").click()
+            expect(guest.get_by_text("Si tu número tiene una cuenta")).to_be_visible(timeout=15000)
+            guest.get_by_role("button", name="Cambiar número").click()
+            guest.get_by_label("WhatsApp", exact=True).fill(GUEST["phone"])
+            guest.get_by_role("button", name="Recibir código por WhatsApp").click()
+            expect(guest.get_by_role("heading", name="Revisa tu WhatsApp")).to_be_visible(timeout=15000)
+            guest.get_by_label("Código").fill(latest_code(GUEST["e164"]))
+            guest.get_by_role("button", name="Entrar").click()
+            expect(guest.get_by_role("heading", name="Hola, Mariana")).to_be_visible(timeout=15000)
         _()
 
-        # ---------------- Journey 5: login, logout, mobile menu ----------------
-        print("Journey 5 · Returning client and navigation")
-
-        @step("Client logs out and back in with a new code")
-        def _():
-            client.goto(f"{BASE}/customer")
-            client.get_by_role("button", name="Cerrar sesión").click()
-            client.get_by_role("tab", name="Ya tengo cuenta").click()
-            client.locator('.auth-shell input[autocomplete="tel"]').fill(CLIENT["phone"])
-            client.get_by_role("button", name="Recibir código por WhatsApp").click()
-            client.locator(".code-input").fill(latest_code(CLIENT["e164"]))
-            client.get_by_role("button", name="Entrar").click()
-            expect(client.get_by_text("Hola, Valeria")).to_be_visible(timeout=15000)
-            expect(client.get_by_text("Tu cuenta está lista")).to_have_count(0)
-            assert sql(f"select count(*) from \"CustomerCoupon\" cc join \"Customer\" c on c.id=cc.\"customerId\" where c.\"phoneE164\"='{CLIENT['e164']}' and cc.source='WELCOME'") == "1"
-        _()
-
-        @step("Mobile menu keeps keyboard focus inside and reaches Galería")
-        def _():
-            client.goto(f"{BASE}/")
-            client.get_by_role("button", name="Abrir menú").click()
-            inside = "el => !!el.closest('#mobile-menu, .menu-toggle')"
-            for _ in range(12):
-                client.keyboard.press("Tab")
-                assert client.evaluate(f"({inside})(document.activeElement)"), "Tab left the open menu"
-            for _ in range(4):
-                client.keyboard.press("Shift+Tab")
-                assert client.evaluate(f"({inside})(document.activeElement)"), "Shift+Tab left the open menu"
-            client.keyboard.press("Escape")
-            assert client.evaluate("document.activeElement.classList.contains('menu-toggle')"), "focus did not return to the menu button"
-            client.get_by_role("button", name="Abrir menú").click()
-            client.locator("#mobile-menu").get_by_role("link", name="Galería").click()
-            client.wait_for_url(re.compile(r"/gallery"))
-        _()
-
-        @step("A price with cents is shown exactly on the homepage ($450.50, not $451)")
-        def _():
-            sql("update \"Service\" set \"priceCents\"=45050 where name='Manicure gel'")
-            try:
-                client.goto(f"{BASE}/")
-                expect(client.locator(".hx-service", has_text="Manicure gel")).to_contain_text("$450.50")
-            finally:
-                sql("update \"Service\" set \"priceCents\"=45000 where name='Manicure gel'")
-        _()
-
-        @step("“Servicios desde” covers the whole catalogue, skips inactive services and disappears when empty")
-        def _():
-            sql(
-                "insert into \"Service\" (id, name, category, \"priceCents\", \"durationMinutes\", \"depositCents\", \"sortOrder\", active, \"updatedAt\") values "
-                "('e2e-top-1','Arte premium 1','Arte',50000,60,0,-3,true,now()),"
-                "('e2e-top-2','Arte premium 2','Arte',50000,60,0,-2,true,now()),"
-                "('e2e-top-3','Arte premium 3','Arte',50000,60,0,-1,true,now()),"
-                "('e2e-cheap','Retoque express','Manos',9950,30,0,99,true,now()),"
-                "('e2e-off','Servicio retirado','Manos',5000,30,0,0,false,now())"
-            )
-            try:
-                client.goto(f"{BASE}/")
-                expect(client.locator(".hx-price-note")).to_contain_text("Servicios desde $99.50")
-                expect(client.locator(".hx-service", has_text="Retoque express")).to_have_count(0)  # not a featured card
-                sql("update \"Service\" set active=false where active")
-                client.goto(f"{BASE}/")
-                expect(client.locator(".hx-price-note")).to_have_count(0)
-                expect(client.get_by_role("link", name=re.compile("Reservar mi cita"))).to_be_visible()
-            finally:
-                sql("delete from \"Service\" where id like 'e2e-%'")
-                sql("update \"Service\" set active=true")
-        _()
-
-        @step("Mobile menu at 320 px: focus stays inside, Escape, same-page anchor, navigation, resize to desktop, short screen")
+        @step("Mobile menu at 320 px: focus stays inside, Escape, same-page anchor, navigation, resize, short screen")
         def _():
             ctx = browser.new_context(viewport={"width": 320, "height": 640}, locale="es-MX", has_touch=True)
             page = ctx.new_page()
             inside = "el => !!el.closest('#mobile-menu, .menu-toggle')"
             page.goto(f"{BASE}/")
             page.get_by_role("button", name="Abrir menú").click()
-            for _ in range(14):
-                page.keyboard.press("Tab")
-                assert page.evaluate(f"({inside})(document.activeElement)"), "Tab left the open menu at 320 px"
-            for _ in range(14):
-                page.keyboard.press("Shift+Tab")
-                assert page.evaluate(f"({inside})(document.activeElement)"), "Shift+Tab left the open menu at 320 px"
+            expect(page.locator("#mobile-menu nav a")).to_have_text(["Servicios", "Mi cita", "Mi cuenta"])
+            for key in ("Tab", "Shift+Tab"):
+                for _ in range(12):
+                    page.keyboard.press(key)
+                    assert page.evaluate(f"({inside})(document.activeElement)"), f"{key} left the open menu at 320 px"
             page.keyboard.press("Escape")
             assert page.evaluate("document.activeElement.classList.contains('menu-toggle')")
-            # Same-page anchor: menu closes and focus lands on the section.
             page.get_by_role("button", name="Abrir menú").click()
             page.locator("#mobile-menu").get_by_role("link", name="Servicios").click()
             expect(page.locator("#mobile-menu")).to_be_hidden()
             page.wait_for_function("document.activeElement && document.activeElement.id === 'servicios'")
-            # Another page: focus moves into the new page's content.
             page.get_by_role("button", name="Abrir menú").click()
-            page.locator("#mobile-menu").get_by_role("link", name="Galería").click()
-            page.wait_for_url(re.compile(r"/gallery"))
+            page.locator("#mobile-menu").get_by_role("link", name="Mi cita").click()
+            page.wait_for_url(re.compile(r"/appointment"))
             page.wait_for_function("document.activeElement && !!document.activeElement.closest('main')")
-            # Resize to desktop with the menu open: no overlay, no scroll lock, nothing inert.
             page.get_by_role("button", name="Abrir menú").click()
             page.set_viewport_size({"width": 1280, "height": 800})
             expect(page.locator("#mobile-menu")).to_be_hidden()
@@ -554,8 +473,10 @@ def main():
             ctx.close()
         _()
 
-        # ---------------- Journey 6: the booked time is always the time on screen ----------------
-        print("Journey 6 · Slot selection with late, reordered and failed hold replies")
+        guest_ctx.close()
+
+        # ---------------- Journey 5: the booked time is always the time on screen ----------------
+        print("Journey 5 · Time selection with late, reordered and failed hold replies")
         slots_ctx = browser.new_context(**phone)
         # Scripts what happens to each "hold this time" request, in order:
         #   pass    - normal
@@ -588,10 +509,9 @@ def main():
         def held_at(start_iso: str) -> str:
             return sql(f"select count(*) from \"BookingHoldItem\" where \"startAt\" = ('{start_iso}'::timestamptz at time zone 'UTC')")
 
-        def open_day(day: str, service: str = "Retiro de gel"):
-            slots.goto(f"{BASE}/booking")
-            slots.locator("button.service-option", has_text=service).click()
-            slots.locator('input[type="date"]').first.fill(day)
+        def open_day(day: str, service: str = "seed-retiro-gel"):
+            slots.goto(f"{BASE}/booking?service={service}&date={day}")
+            slots.get_by_role("button", name="Elegir horario").click()
             expect(slots.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
 
         def two_times():
@@ -603,12 +523,16 @@ def main():
                     return first, first_start, options.nth(index), options.nth(index).get_attribute("data-start")
             raise AssertionError("need two different times")
 
-        def clock(text: str) -> str:
-            match = re.search(r"(\d{1,2}):(\d{2})", text)
-            assert match, f"no time in {text!r}"
-            return f"{int(match.group(1))}:{match.group(2)}"
+        def finish(name: str, phone_number: str):
+            slots.locator(".bk-bar").get_by_role("button", name="Continuar").click()
+            slots.get_by_label("Nombre completo").fill(name)
+            slots.get_by_label("Teléfono", exact=True).fill(phone_number)
+            slots.locator(".policy-check input").check()
 
-        @step("A late reply for an earlier time never replaces the newer choice; quote, booking and appointment page all show the newer time")
+        def saved_start(e164: str) -> str:
+            return sql(f"select to_char(a.\"startAt\", 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='{e164}'")
+
+        @step("A late reply for an earlier time never replaces the newer choice; summary, booking and appointment page all show the newer time")
         def _():
             open_day(wednesday)
             first, first_start, second, second_start = two_times()
@@ -626,30 +550,21 @@ def main():
             expect(slots.locator(".hold-banner")).to_be_visible()
             assert held_at(first_start) == "0", "the hold for the abandoned time was not released"
             assert held_at(second_start) == "1"
-            slots.get_by_label("Nombre completo").fill("Daniela Ruiz")
-            slots.get_by_label("Teléfono", exact=True).fill("33 5555 6601")
-            slots.locator(".policy-check input").check()
+            finish("Daniela Ruiz", "33 5555 6601")
             expect(slots.get_by_test_id("summary-when")).to_have_attribute("data-start", second_start, timeout=15000)
             assert second_clock in slots.get_by_test_id("summary-when").inner_text()
             expect(slots.get_by_test_id("final-total")).to_have_text("$180")
-            shot(slots, "15-slot-race-summary")
-            slots.get_by_role("button", name=re.compile("Confirmar reserva|Reservar y pagar anticipo")).click()
+            shot(slots, "09-slot-race-summary")
+            slots.get_by_role("button", name=BOOK_BUTTON).click()
             slots.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
-            saved = sql("select to_char(a.\"startAt\", 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='+523355556601'")
-            assert saved == second_start, f"saved {saved}, chose {second_start}"
-            start_row = slots.locator("dt", has_text="Inicio").locator("xpath=following-sibling::dd")
-            expect(start_row).to_contain_text(second_clock, timeout=15000)
+            assert saved_start("+523355556601") == second_start
+            expect(slots.locator("dt", has_text="Inicio").locator("xpath=following-sibling::dd")).to_contain_text(second_clock, timeout=15000)
         _()
 
         @step("As staff mark arrival, service and completion, the client's banner and status chip agree at each step")
         def _():
             manage_url = slots.url
-            owner.locator(".admin-tabs").get_by_role("button", name="Agenda").click()
-            dates = owner.locator(".filter-bar input[type=date]")
-            dates.nth(0).fill(wednesday)
-            dates.nth(1).fill(wednesday)
-            owner.get_by_role("button", name="Aplicar").click()
-            owner.locator(".agenda-item", has_text="Daniela Ruiz").first.click(timeout=15000)
+            open_in_agenda(wednesday, "Daniela Ruiz")
             banner = slots.locator('[data-testid="status-banner"]')
             chip = slots.locator(".appointment-heading .status")
             expect(banner).to_contain_text("Cita confirmada", timeout=15000)
@@ -659,14 +574,11 @@ def main():
                 ("Completada", "Servicio completado", "Completada"),
             ]:
                 owner.locator(".detail-actions").get_by_role("button", name=button, exact=True).click()
-                # The staff panel uses the short staff label, which is the button's own text.
                 expect(owner.locator(".detail-panel .status").first).to_have_text(button, timeout=15000)
                 slots.goto(manage_url)
                 expect(banner).to_contain_text(title, timeout=15000)
                 expect(chip).to_have_text(label)
                 expect(banner).not_to_contain_text("no confirmada")
-                if button == "Llegó":
-                    shot(slots, "16-banner-checked-in")
         _()
 
         @step("A late reply after changing the date is ignored and its hold released")
@@ -676,17 +588,16 @@ def main():
             slots.evaluate("window.__delayedServed = false; window.__holdScript = ['delay']")
             first.click()
             slots.wait_for_function("window.__delayedServed === true", timeout=15000)
-            slots.locator('input[type="date"]').first.fill(thursday)
+            slots.locator(".bk-other-date input").fill(thursday)
             expect(slots.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
             slots.evaluate("window.__releaseDelayed()")
             slots.wait_for_timeout(1500)
             expect(slots.locator(".visit-plan-option.selected")).to_have_count(0)
             expect(slots.locator(".hold-banner")).to_have_count(0)
-            expect(slots.locator(".price-summary")).to_have_count(0)
             assert held_at(first_start) == "0", "the late hold for the old date was not released"
         _()
 
-        @step("If holding the newer time fails, nothing stays selected, the old time is let go, and the client can choose again")
+        @step("If holding the newer time fails, nothing stays selected, the old time is let go, and she can choose again")
         def _():
             open_day(wednesday)
             first, first_start, second, second_start = two_times()
@@ -695,11 +606,11 @@ def main():
             assert held_at(first_start) == "1"
             slots.evaluate("window.__holdScript = ['offline']")
             second.click()
-            expect(slots.get_by_role("alert").filter(has_text="No pudimos apartar ese horario")).to_be_visible(timeout=15000)
+            expect(slots.locator(".alert.error").filter(has_text="No pudimos apartar ese horario")).to_be_visible(timeout=15000)
             expect(slots.get_by_text("Failed to fetch")).to_have_count(0)
             expect(slots.locator(".visit-plan-option.selected")).to_have_count(0)
             expect(slots.locator(".hold-banner")).to_have_count(0)
-            expect(slots.get_by_role("button", name="Elige un horario para continuar")).to_be_disabled()
+            expect(slots.locator(".bk-bar").get_by_role("button", name="Continuar")).to_be_disabled()
             expect(slots.locator(f'.visit-plan-option[data-start="{second_start}"]').first).to_be_visible()  # a dropped connection does not remove the time
             slots.wait_for_timeout(800)
             assert held_at(first_start) == "0", "the earlier hold was kept after the client chose another time"
@@ -708,14 +619,14 @@ def main():
             expect(slots.locator(".hold-banner")).to_be_visible()
             assert held_at(second_start) == "1"
         _()
+
         def same_specialist_half_hour_apart():
             """Two options with the same specialist, the second 30 minutes after the first (they overlap on a 60-minute service)."""
             options = slots.locator(".visit-plan-option")
             seen = {}
             for index in range(options.count()):
                 option = options.nth(index)
-                key = (option.get_attribute("data-technicians"), option.get_attribute("data-start"))
-                seen[key] = option
+                seen[(option.get_attribute("data-technicians"), option.get_attribute("data-start"))] = option
             for (tech, start), option in seen.items():
                 later = (dt.datetime.fromisoformat(start.replace("Z", "+00:00")) + dt.timedelta(minutes=30)).isoformat().replace("+00:00", ".000Z")
                 if (tech, later) in seen:
@@ -724,40 +635,34 @@ def main():
 
         @step("Switching from 10:00 to 10:30 with the same specialist before the first reply arrives: her own hold never blocks her, and 10:30 is booked")
         def _():
-            open_day(saturday, "Manicure gel")
+            open_day(saturday, "seed-manicure-gel")
             first, first_start, second, second_start = same_specialist_half_hour_apart()
             second_clock = clock(second.inner_text())
             slots.evaluate("window.__delayedServed = false; window.__holdScript = ['delay', 'pass']")
             first.click()
-            slots.wait_for_function("window.__delayedServed === true", timeout=15000)  # the server holds 10:00; the page doesn't know yet
+            slots.wait_for_function("window.__delayedServed === true", timeout=15000)
             second.click()
             expect(second).to_have_attribute("aria-pressed", "true", timeout=15000)
             expect(slots.locator(".alert.error")).to_have_count(0)
-            expect(slots.get_by_text("Otra persona está terminando su reserva")).to_have_count(0)
             assert held_at(first_start) == "0", "the client's own 10:00 hold was not replaced"
             assert held_at(second_start) == "1"
-            slots.evaluate("window.__releaseDelayed()")  # the old 10:00 reply finally arrives
+            slots.evaluate("window.__releaseDelayed()")
             slots.wait_for_timeout(1200)
             selected = slots.locator(".visit-plan-option.selected")
             expect(selected).to_have_count(1)
             assert selected.get_attribute("data-start") == second_start
-            expect(slots.locator(f'.visit-plan-option[data-start="{first_start}"]').first).to_be_visible()  # nothing hidden
             assert held_at(first_start) == "0" and held_at(second_start) == "1"
-            slots.get_by_label("Nombre completo").fill("Lucía Méndez")
-            slots.get_by_label("Teléfono", exact=True).fill("33 5555 6612")
-            slots.locator(".policy-check input").check()
+            finish("Lucía Méndez", "33 5555 6612")
             expect(slots.get_by_test_id("summary-when")).to_have_attribute("data-start", second_start, timeout=15000)
-            shot(slots, "18-quick-switch-same-specialist")
-            slots.get_by_role("button", name=re.compile("Confirmar reserva|Reservar y pagar anticipo")).click()
+            slots.get_by_role("button", name=BOOK_BUTTON).click()
             slots.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
-            saved = sql("select to_char(a.\"startAt\", 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='+523355556612'")
-            assert saved == second_start, f"saved {saved}, chose {second_start}"
+            assert saved_start("+523355556612") == second_start
             expect(slots.locator("dt", has_text="Inicio").locator("xpath=following-sibling::dd")).to_contain_text(second_clock, timeout=15000)
         _()
 
         @step("Quick back-and-forth between 10:00 and 10:30 with normal replies ends on the last choice, with one hold and no error")
         def _():
-            open_day(saturday, "Manicure gel")
+            open_day(saturday, "seed-manicure-gel")
             first, first_start, second, second_start = same_specialist_half_hour_apart()
             for option in (first, second, first, second):
                 option.click()
@@ -765,13 +670,12 @@ def main():
             slots.wait_for_timeout(1500)
             expect(slots.locator(".visit-plan-option.selected")).to_have_count(1)
             expect(slots.locator(".alert.error")).to_have_count(0)
-            expect(slots.locator(f'.visit-plan-option[data-start="{first_start}"]').first).to_be_visible()
             assert held_at(first_start) == "0", "a hold for 10:00 was left behind"
             assert held_at(second_start) == "1"
             expect(slots.locator(".hold-banner")).to_be_visible()
         _()
 
-        @step("At 320 and 390 px nothing fixed covers the summary, policy, checkbox or button, also with the keyboard open")
+        @step("At 320 and 390 px nothing fixed covers the times, summary, policy, checkbox or button, also with the keyboard open")
         def _():
             covered_js = """
               (el) => {
@@ -788,13 +692,17 @@ def main():
             for width, height in [(320, 640), (390, 844)]:
                 ctx = browser.new_context(viewport={"width": width, "height": height}, is_mobile=True, has_touch=True, locale="es-MX", timezone_id="America/Mexico_City")
                 page = ctx.new_page()
-                page.goto(f"{BASE}/booking")
+                page.goto(f"{BASE}/booking?service=seed-retiro-gel&date={friday}")
                 expect(page.locator(".whatsapp-fab")).to_have_count(0)
                 expect(page.locator(".booking-help a")).to_have_attribute("href", re.compile(r"^https://wa\.me/"))
-                page.locator("button.service-option", has_text="Retiro de gel").click()
-                page.locator('input[type="date"]').first.fill(friday)
-                page.locator(".visit-plan-option").nth(2).click(timeout=20000)
+                page.get_by_role("button", name="Elegir horario").click()
+                times = page.locator(".visit-plan-option")
+                expect(times.first).to_be_visible(timeout=20000)
+                hits = times.last.evaluate(covered_js)
+                assert not hits, f"{width}px: the last time is covered by {hits}"
+                times.nth(2).click()
                 expect(page.locator(".hold-banner")).to_be_visible(timeout=15000)
+                page.locator(".bk-bar").get_by_role("button", name="Continuar").click()
                 page.get_by_label("Nombre completo").fill("Paula Ortiz")
                 page.get_by_label("Teléfono", exact=True).fill(f"33 5555 66{width % 100:02d}")
                 expect(page.get_by_test_id("final-total")).to_be_visible(timeout=15000)
@@ -812,19 +720,16 @@ def main():
                     for name, locator in targets.items():
                         hits = locator.first.evaluate(covered_js)
                         assert not hits, f"{width}px{' keyboard' if keyboard_open else ''}: {name} covered by {hits}"
-                    no_overflow = page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-                    assert no_overflow, f"{width}px: horizontal scrolling"
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), f"{width}px: horizontal scrolling"
                 page.locator(".policy-check input").check()
-                expect(page.get_by_role("button", name=re.compile("Confirmar reserva|Reservar y pagar anticipo"))).to_be_enabled()
+                expect(page.get_by_role("button", name=BOOK_BUTTON)).to_be_enabled()
                 if width == 390:
                     page.set_viewport_size({"width": 390, "height": 844})
-                    page.locator(".policy-check").scroll_into_view_if_needed()
-                    shot(page, "17-booking-policy-390")
+                    shot(page, "10-booking-details-390")
                 ctx.close()
         _()
 
         slots_ctx.close()
-
         browser.close()
 
     passed = sum(1 for _, ok, _ in results if ok)

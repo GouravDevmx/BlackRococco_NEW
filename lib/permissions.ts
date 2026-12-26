@@ -6,71 +6,26 @@ export type Permission =
   | "appointments:cancel"
   | "payments:write"
   | "customers:read"
+  | "messages:send"
   | "catalog:write"
   | "team:write"
   | "settings:write"
-  | "staff:write"
-  | "audit:read"
-  | "reports:read"
-  | "waitlist:write"
-  | "gallery:write"
-  | "offers:write"
-  | "loyalty:write"
-  | "inventory:write"
-  | "notifications:read"
-  | "notifications:retry";
+  | "staff:write";
+
+const frontDesk: Permission[] = [
+  "appointments:read",
+  "appointments:write",
+  "appointments:cancel",
+  "payments:write",
+  "customers:read",
+  "messages:send",
+];
+const management: Permission[] = [...frontDesk, "catalog:write", "team:write", "settings:write"];
 
 const permissions: Record<Role, ReadonlySet<Permission>> = {
-  OWNER: new Set<Permission>([
-    "appointments:read",
-    "appointments:write",
-    "appointments:cancel",
-    "payments:write",
-    "customers:read",
-    "catalog:write",
-    "team:write",
-    "settings:write",
-    "staff:write",
-    "audit:read",
-    "reports:read",
-    "waitlist:write",
-    "gallery:write",
-    "offers:write",
-    "loyalty:write",
-    "inventory:write",
-    "notifications:read",
-    "notifications:retry",
-  ]),
-  MANAGER: new Set<Permission>([
-    "appointments:read",
-    "appointments:write",
-    "appointments:cancel",
-    "payments:write",
-    "customers:read",
-    "catalog:write",
-    "team:write",
-    "settings:write",
-    "audit:read",
-    "reports:read",
-    "waitlist:write",
-    "gallery:write",
-    "offers:write",
-    "loyalty:write",
-    "inventory:write",
-    "notifications:read",
-    "notifications:retry",
-  ]),
-  RECEPTIONIST: new Set<Permission>([
-    "appointments:read",
-    "appointments:write",
-    "appointments:cancel",
-    "payments:write",
-    "customers:read",
-    "waitlist:write",
-    "loyalty:write",
-    "notifications:read",
-    "notifications:retry",
-  ]),
+  OWNER: new Set<Permission>([...management, "staff:write"]),
+  MANAGER: new Set<Permission>(management),
+  RECEPTIONIST: new Set<Permission>(frontDesk),
   TECHNICIAN: new Set<Permission>(["appointments:read", "appointments:write"]),
 };
 

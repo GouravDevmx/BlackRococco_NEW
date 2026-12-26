@@ -1,4 +1,4 @@
-import type { NotificationChannel, NotificationOutbox } from "@prisma/client";
+import type { NotificationChannel } from "@prisma/client";
 import { AppError } from "../errors";
 
 /** Automatic attempts per message. After this, staff decide. */
@@ -14,7 +14,7 @@ export type FailureKind =
   | "EXPIRED";
 
 /** Reasons staff can read. They never include message bodies, codes, contact data or credentials. */
-export const FAILURE_REASONS: Record<FailureKind, string> = {
+const FAILURE_REASONS: Record<FailureKind, string> = {
   TEMPORARY: "El proveedor no respondió correctamente; se reintentará automáticamente.",
   RATE_LIMITED: "El proveedor pidió esperar por límite de envíos; se reintentará automáticamente.",
   TIMEOUT: "El proveedor tardó demasiado; se reintentará con la misma clave para no duplicar el mensaje.",
@@ -27,9 +27,9 @@ export const FAILURE_REASONS: Record<FailureKind, string> = {
 /** Kinds that stop automatic retries until staff act. */
 export const NEEDS_STAFF: ReadonlySet<FailureKind> = new Set(["PERMANENT", "UNCERTAIN", "EXPIRED"]);
 
-/** Providers that accept an idempotency key, so a retry after a timeout cannot duplicate a message. */
-export function channelIsIdempotent(channel: NotificationChannel) {
-  return channel === "EMAIL" || channel === "CONSOLE";
+/** Channels where repeating a send after a timeout cannot duplicate a message. */
+function channelIsIdempotent(channel: NotificationChannel) {
+  return channel === "CONSOLE";
 }
 
 /**
@@ -60,26 +60,4 @@ export function safeLastError(kind: FailureKind, httpStatus: number | null) {
 /** Minutes until the next automatic attempt: 2, 4, 8 … capped at 6 hours. */
 export function retryDelayMinutes(attempts: number) {
   return Math.min(2 ** Math.max(1, attempts), 360);
-}
-
-export type OperatorStatus = "queued" | "sending" | "sent" | "failed" | "exhausted";
-
-/** How staff see a message: failed (will retry) vs exhausted (needs a decision). */
-export function operatorStatus(row: Pick<NotificationOutbox, "status" | "attempts" | "failureKind">): OperatorStatus {
-  if (row.status === "PENDING") return "queued";
-  if (row.status === "PROCESSING") return "sending";
-  if (row.status === "SENT") return "sent";
-  if (row.attempts >= MAX_NOTIFICATION_ATTEMPTS || NEEDS_STAFF.has(row.failureKind as FailureKind)) return "exhausted";
-  return "failed";
-}
-
-/** "+52 ••• ••• 5678" or "a•••@dominio.com". */
-export function maskDestination(recipient: string) {
-  if (recipient.includes("@")) {
-    const [user, domain] = recipient.split("@");
-    return `${user.slice(0, 1)}•••@${domain}`;
-  }
-  const digits = recipient.replace(/\D/g, "");
-  if (digits.length < 4) return "•••";
-  return `${recipient.trim().startsWith("+") ? "+" : ""}${digits.slice(0, 2)} ••• ••• ${digits.slice(-4)}`;
 }

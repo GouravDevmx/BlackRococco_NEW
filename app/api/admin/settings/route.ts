@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { isSupportedCurrency } from "@/lib/format-money";
 import { requirePermission, requireStaff } from "@/lib/auth";
-import { writeAudit } from "@/lib/audit";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
 import { getSalonSettings } from "@/lib/settings";
@@ -25,12 +24,7 @@ const schema = z.object({
   minLeadMinutes: z.number().int().min(0).max(10_080),
   cancellationCutoffHours: z.number().int().min(0).max(720),
   paymentHoldMinutes: z.number().int().min(5).max(10_080),
-  waitlistOfferMinutes: z.number().int().min(5).max(1440),
   customerLoginCodeMinutes: z.number().int().min(5).max(60),
-  loyaltyEarnEveryCents: z.number().int().min(1).max(1_000_000),
-  loyaltyRedemptionCents: z.number().int().min(1).max(100_000),
-  loyaltyMinimumRedeemPoints: z.number().int().min(1).max(1_000_000),
-  allowNegativeInventory: z.boolean(),
   manualPaymentInstructions: z.union([z.string().trim().max(1000), z.literal(""), z.null()]).optional(),
 });
 
@@ -64,7 +58,7 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   return apiHandler(request, async () => {
     assertSameOrigin(request);
-    const user = await requirePermission("settings:write");
+    await requirePermission("settings:write");
     const parsed = schema.safeParse(await readJson(request));
     if (!parsed.success) {
       throw new AppError("Revisa la configuración del salón.", 400, "INVALID_SETTINGS_INPUT", {
@@ -109,17 +103,6 @@ export async function PATCH(request: Request) {
           phone: parsed.data.phone || null,
           whatsapp: parsed.data.whatsapp || null,
           manualPaymentInstructions: parsed.data.manualPaymentInstructions || null,
-        },
-      });
-      await writeAudit(tx, {
-        staffUserId: user.id,
-        action: "settings.update",
-        entityType: "SalonSettings",
-        entityId: "primary",
-        details: {
-          timezone: updated.timezone,
-          currency: updated.currency,
-          slotMinutes: updated.slotMinutes,
         },
       });
       return updated;

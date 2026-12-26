@@ -17,7 +17,6 @@ const schema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("REFUND"),
     id: z.string().min(1),
-    reference: z.string().trim().max(120).optional(),
   }),
 ]);
 
@@ -34,11 +33,7 @@ export async function POST(request: Request) {
           method: parsed.data.method,
           actor: user,
         })
-      : await markRefundComplete({
-          appointmentId: parsed.data.id,
-          reference: parsed.data.reference,
-          actor: user,
-        });
+      : await markRefundComplete({ appointmentId: parsed.data.id, actor: user });
 
     return jsonResponse({ appointment: adminAppointmentDto(appointment, user) });
   });

@@ -30,14 +30,13 @@ const technicians = [
 ];
 const minimumStart = zonedDateTimeToUtc(date, 0, timezone);
 
-function input(layout: "SEQUENTIAL" | "PARALLEL"): Parameters<typeof buildVisitPlans>[0] {
+function input(): Parameters<typeof buildVisitPlans>[0] {
   return {
     date,
     timezone,
     dayOfWeek,
     slotMinutes: 30,
     minimumStart,
-    layout,
     requests: [{ serviceId: "manicure" }, { serviceId: "pedicure" }],
     services,
     technicians,
@@ -48,7 +47,7 @@ function input(layout: "SEQUENTIAL" | "PARALLEL"): Parameters<typeof buildVisitP
 
 describe("multi-service visit planning", () => {
   it("builds one continuous sequential visit", () => {
-    const [plan] = buildVisitPlans(input("SEQUENTIAL"));
+    const [plan] = buildVisitPlans(input());
     expect(plan).toBeDefined();
     expect(plan.items).toHaveLength(2);
     expect(plan.items[1].startAt).toEqual(plan.items[0].endAt);
@@ -56,26 +55,18 @@ describe("multi-service visit planning", () => {
     expect(plan.totalPriceCents).toBe(100000);
   });
 
-  it("builds parallel services with different technicians and the longest duration", () => {
-    const [plan] = buildVisitPlans(input("PARALLEL"));
-    expect(plan).toBeDefined();
-    expect(plan.items).toHaveLength(2);
-    expect(plan.items[0].startAt).toEqual(plan.items[1].startAt);
-    expect(plan.items[0].technicianId).not.toBe(plan.items[1].technicianId);
-    expect(plan.visitDurationMinutes).toBe(120);
-    expect(plan.endAt.getTime() - plan.startAt.getTime()).toBe(120 * 60_000);
-  });
-
-  it("does not assign simultaneous work to one technician", () => {
-    const plans = buildVisitPlans({ ...input("PARALLEL"), technicians: technicians.slice(0, 1) });
-    expect(plans).toEqual([]);
+  it("does not book one technician twice: a taken slot moves the visit to the other one or later", () => {
+    const start = zonedDateTimeToUtc(date, 540, timezone);
+    const [plan] = buildVisitPlans({ ...input(), busy: [{ technicianId: "ana", startAt: start, endAt: zonedDateTimeToUtc(date, 720, timezone) }] });
+    expect(plan.startAt).toEqual(start);
+    expect(plan.items.every((item) => item.technicianId === "bea")).toBe(true);
   });
 
   it("honours time off and existing busy intervals", () => {
     const start = zonedDateTimeToUtc(date, 540, timezone);
     const end = zonedDateTimeToUtc(date, 660, timezone);
     const plans = buildVisitPlans({
-      ...input("PARALLEL"),
+      ...input(),
       technicians: [
         { ...technicians[0], timeOff: [{ startAt: start, endAt: end }] },
         technicians[1],

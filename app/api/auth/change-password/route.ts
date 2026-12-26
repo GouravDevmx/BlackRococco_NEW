@@ -1,7 +1,6 @@
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { createSession, requireStaff } from "@/lib/auth";
-import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
@@ -39,12 +38,6 @@ export async function POST(request: Request) {
           failedLoginCount: 0,
           lockedUntil: null,
         },
-      });
-      await writeAudit(tx, {
-        staffUserId: staff.id,
-        action: "staff.password_change",
-        entityType: "StaffUser",
-        entityId: staff.id,
       });
     });
     // The password change ends older sessions; give this device a fresh one.

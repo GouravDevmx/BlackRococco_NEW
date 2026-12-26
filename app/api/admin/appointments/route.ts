@@ -10,7 +10,6 @@ import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http
 import { randomToken } from "@/lib/security";
 import { getSalonSettings } from "@/lib/settings";
 import { addLocalDays, isValidLocalDate, localDayBounds, localToday } from "@/lib/timezone";
-import { isHttpsUrl } from "@/lib/url-validation";
 
 const appointmentStatuses = [
   "PENDING",
@@ -37,13 +36,11 @@ const planItemSchema = z.object({
   startAt: z.string().datetime({ offset: true }),
 });
 const createSchema = z.object({
-  layout: z.enum(["SEQUENTIAL", "PARALLEL"]),
   items: z.array(planItemSchema).min(1).max(6),
   name: z.string().trim().min(2).max(100),
   phone: z.string().trim().min(7).max(30),
   email: z.union([z.string().trim().email(), z.literal(""), z.null()]).optional(),
   notes: z.union([z.string().trim().max(500), z.literal(""), z.null()]).optional(),
-  referenceImageUrl: z.union([z.string().trim().url().max(1000).refine(isHttpsUrl, "Usa una URL HTTPS."), z.literal(""), z.null()]).optional(),
 });
 
 export async function GET(request: Request) {

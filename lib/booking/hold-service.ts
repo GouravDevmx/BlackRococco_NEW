@@ -1,7 +1,7 @@
-import type { VisitLayout } from "@prisma/client";
 import { db } from "../db";
 import { hashToken } from "../security";
 import { withSerializableRetry } from "../transaction";
+import { quoteFor } from "./quote";
 import { assertBookableVisitPlan, type VisitPlanRequestItem } from "./slot-policy";
 
 function holdMinutes() {
@@ -11,7 +11,6 @@ function holdMinutes() {
 
 export async function createOrMoveHold(input: {
   token: string;
-  layout: VisitLayout;
   items: VisitPlanRequestItem[];
   /**
    * The client's earlier hold tokens (an earlier click whose hold may not be released yet).
@@ -27,7 +26,6 @@ export async function createOrMoveHold(input: {
   const replacedHashes = [...new Set((input.replaces ?? []).map(hashToken))].filter((hash) => hash !== tokenHash);
   return withSerializableRetry(async (tx) => {
     const plan = await assertBookableVisitPlan(tx, {
-      layout: input.layout,
       items: input.items,
       ownHoldTokenHash: [tokenHash, ...replacedHashes],
       lock: true,
@@ -49,7 +47,6 @@ export async function createOrMoveHold(input: {
         tokenHash,
         serviceId: primary.service.id,
         technicianId: primary.technician.id,
-        layout: plan.layout,
         startAt: plan.startAt,
         endAt: plan.endAt,
         visitDurationMinutes: plan.visitDurationMinutes,
@@ -61,7 +58,6 @@ export async function createOrMoveHold(input: {
       update: {
         serviceId: primary.service.id,
         technicianId: primary.technician.id,
-        layout: plan.layout,
         startAt: plan.startAt,
         endAt: plan.endAt,
         visitDurationMinutes: plan.visitDurationMinutes,
@@ -70,21 +66,9 @@ export async function createOrMoveHold(input: {
         expiresAt,
         items: { deleteMany: {}, create: itemData },
       },
-      include: { items: { orderBy: { position: "asc" } } },
     });
-    return {
-      expiresAt: hold.expiresAt.toISOString(),
-      layout: hold.layout,
-      startAt: hold.startAt.toISOString(),
-      endAt: hold.endAt.toISOString(),
-      items: hold.items.map((item) => ({
-        position: item.position,
-        serviceId: item.serviceId,
-        technicianId: item.technicianId,
-        startAt: item.startAt.toISOString(),
-        endAt: item.endAt.toISOString(),
-      })),
-    };
+    // The exact total comes with the hold, so the client sees it as soon as she picks a time.
+    return quoteFor(tokenHash, plan, hold.expiresAt);
   });
 }
 

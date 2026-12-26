@@ -3,14 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLoad } from "@/lib/use-load";
 import { adminApi, money, paymentLabels, statusLabels } from "./api";
-import { AdminClientCare, AdminVisitPhotos } from "./AdminVisitExtras";
+import AdminClientCare from "./AdminClientCare";
 import type {
   AdminAppointment,
   AdminService,
   AdminTechnician,
   AvailabilityPlan,
   Role,
-  VisitLayout,
 } from "./types";
 import { userMessage } from "@/lib/user-message";
 
@@ -232,8 +231,6 @@ export default function AdminAgenda({
 
   async function confirmRefund() {
     if (!selected) return;
-    const reference = window.prompt("Referencia del reembolso (opcional):", "");
-    if (reference === null) return;
     if (!window.confirm("Confirma esta acción solo después de devolver el dinero a la clienta.")) {
       return;
     }
@@ -244,7 +241,7 @@ export default function AdminAgenda({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "REFUND", id: selected.id, reference }),
+          body: JSON.stringify({ action: "REFUND", id: selected.id }),
         },
       );
       setAppointments((current) =>
@@ -466,12 +463,10 @@ export default function AdminAgenda({
               <dl className="admin-details">
                 <div><dt>Inicio</dt><dd>{dateTime(selected.startAt, locale, timezone)}</dd></div>
                 <div><dt>Fin</dt><dd>{dateTime(selected.endAt, locale, timezone)}</dd></div>
-                <div><dt>Modalidad</dt><dd>{selected.layout === "PARALLEL" ? "Servicios simultáneos" : "Servicios consecutivos"}</dd></div>
-                <div><dt>Total</dt><dd>{money(Math.max(0, selected.totals.priceCents - selected.totals.discountCents), locale, currency)}</dd></div>
+                <div><dt>Total</dt><dd>{money(selected.service.priceCents, locale, currency)}</dd></div>
                 <div><dt>Teléfono</dt><dd><a href={`tel:${selected.customer.phoneE164 || selected.customer.phone}`}>{selected.customer.phone}</a></dd></div>
                 <div><dt>Correo</dt><dd>{selected.customer.email || "No registrado"}</dd></div>
                 <div><dt>Pago</dt><dd>{paymentLabels[selected.paymentStatus] || selected.paymentStatus}{selected.payment ? ` · ${money(selected.payment.amountCents, locale, currency)}` : ""}</dd></div>
-                <div><dt>Puntos</dt><dd>{selected.loyaltyPointsRedeemed ? `${selected.loyaltyPointsRedeemed} usados` : "Sin canje"}</dd></div>
               </dl>
 
               <AdminClientCare appointment={selected} />
@@ -486,14 +481,7 @@ export default function AdminAgenda({
                 ))}
               </section>
 
-              {selected.referenceImageUrl ? (
-                <a className="reference-preview" href={selected.referenceImageUrl} target="_blank" rel="noreferrer">
-                  <img src={selected.referenceImageUrl} alt="Diseño de referencia de la clienta" />
-                  <span>Ver diseño de referencia</span>
-                </a>
-              ) : null}
               {selected.notes ? <div className="notice"><strong>Notas</strong><p>{selected.notes}</p></div> : null}
-              <AdminVisitPhotos appointment={selected} onChanged={() => void loadAppointments(true)} />
               {selected.cancellationReason ? <div className="notice"><strong>Motivo de cancelación</strong><p>{selected.cancellationReason}</p></div> : null}
 
               <div className="detail-actions">
@@ -507,7 +495,7 @@ export default function AdminAgenda({
                     {next === "CANCELLED" ? "Cancelar" : statusLabels[next] || next}
                   </button>
                 ))}
-                {selected.payment?.status === "PENDING" && selected.payment.provider === "manual" && role !== "TECHNICIAN" ? (
+                {selected.payment?.status === "PENDING" && role !== "TECHNICIAN" ? (
                   <details className="inline-details">
                     <summary>Confirmar depósito</summary>
                     <div className="action-row">
@@ -576,7 +564,6 @@ function VisitPlanner({
   technicians,
   today,
   initialDate,
-  initialLayout = "SEQUENTIAL",
   initialRequests,
   excludeAppointmentId,
   locale,
@@ -589,17 +576,15 @@ function VisitPlanner({
   technicians: AdminTechnician[];
   today: string;
   initialDate?: string;
-  initialLayout?: VisitLayout;
   initialRequests?: VisitRequest[];
   excludeAppointmentId?: string;
   locale: string;
   timezone: string;
   currency: string;
-  onPlan: (plan: AvailabilityPlan | null, layout: VisitLayout) => void;
+  onPlan: (plan: AvailabilityPlan | null) => void;
   onError: (message: string) => void;
 }) {
   const activeServices = useMemo(() => services.filter((item) => item.active), [services]);
-  const [layout, setLayout] = useState<VisitLayout>(initialLayout);
   const [date, setDate] = useState(initialDate || today);
   const [requests, setRequests] = useState<VisitRequest[]>(() =>
     initialRequests?.length
@@ -630,12 +615,12 @@ function VisitPlanner({
     if (!date || requests.some((item) => !item.serviceId)) {
       setPlans([]);
       setSelectedPlanId("");
-      onPlan(null, layout);
+      onPlan(null);
       return;
     }
     setLoading(true);
     setSelectedPlanId("");
-    onPlan(null, layout);
+    onPlan(null);
     void adminApi<{ plans: AvailabilityPlan[] }>("/api/admin/availability", {
       method: "POST",
       signal: controller.signal,
@@ -645,7 +630,6 @@ function VisitPlanner({
           serviceId: item.serviceId,
           technicianId: item.technicianId || null,
         })),
-        layout,
         date,
         ...(excludeAppointmentId ? { excludeAppointmentId } : {}),
       }),
@@ -664,7 +648,7 @@ function VisitPlanner({
     return () => controller.abort();
     // requestKey deliberately represents the complete request array without an unstable object dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, excludeAppointmentId, layout, requestKey]);
+  }, [date, excludeAppointmentId, requestKey]);
 
   function updateRequest(index: number, patch: Partial<VisitRequest>) {
     setRequests((current) =>
@@ -697,13 +681,6 @@ function VisitPlanner({
   return (
     <div className="visit-planner form-stack">
       <div className="field-grid three-columns">
-        <label>
-          Modalidad
-          <select value={layout} onChange={(event) => setLayout(event.target.value as VisitLayout)}>
-            <option value="SEQUENTIAL">Consecutivos</option>
-            <option value="PARALLEL" disabled={requests.length < 2}>Simultáneos</option>
-          </select>
-        </label>
         <label>
           Fecha
           <input type="date" min={today} value={date} onChange={(event) => setDate(event.target.value)} required />
@@ -761,10 +738,10 @@ function VisitPlanner({
 
       <div className="availability-plans" aria-live="polite">
         <div className="panel-title">
-          <div><h4>Opciones disponibles</h4><p>{layout === "PARALLEL" ? "La duración es la del servicio más largo." : "Los servicios se realizan uno después de otro."}</p></div>
+          <div><h4>Horarios disponibles</h4><p>Los servicios se realizan uno después de otro.</p></div>
         </div>
         {loading ? <div className="loading-card">Buscando combinaciones de agenda…</div> : null}
-        {!loading && !plans.length ? <div className="empty-state compact"><strong>No hay combinaciones disponibles</strong><span>Prueba otra fecha, modalidad o especialista.</span></div> : null}
+        {!loading && !plans.length ? <div className="empty-state compact"><strong>No hay combinaciones disponibles</strong><span>Prueba otra fecha o especialista.</span></div> : null}
         <div className="plan-option-grid">
           {plans.map((plan) => (
             <label className={`plan-option ${selectedPlanId === plan.id ? "selected" : ""}`} key={plan.id}>
@@ -775,7 +752,7 @@ function VisitPlanner({
                 checked={selectedPlanId === plan.id}
                 onChange={() => {
                   setSelectedPlanId(plan.id);
-                  onPlan(plan, layout);
+                  onPlan(plan);
                 }}
               />
               <span className="plan-option-time">{timeOnly(plan.startAt, locale, timezone)}–{timeOnly(plan.endAt, locale, timezone)}</span>
@@ -809,7 +786,6 @@ function ManualBooking({
   onError: (message: string) => void;
 }) {
   const [plan, setPlan] = useState<AvailabilityPlan | null>(null);
-  const [layout, setLayout] = useState<VisitLayout>("SEQUENTIAL");
   const [saving, setSaving] = useState(false);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -825,7 +801,6 @@ function ManualBooking({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          layout,
           items: plan.items.map((item) => ({
             position: item.position,
             serviceId: item.serviceId,
@@ -848,7 +823,7 @@ function ManualBooking({
 
   return (
     <form className="panel admin-create-form form-stack" onSubmit={submit}>
-      <div className="panel-title"><div><h3>Nueva visita manual</h3><p>Combina hasta seis servicios con validación completa de agenda.</p></div></div>
+      <div className="panel-title"><div><h3>Nueva visita</h3><p>Para clientas que llegan sin cita o reservan por teléfono.</p></div></div>
       <VisitPlanner
         services={services}
         technicians={technicians}
@@ -856,10 +831,7 @@ function ManualBooking({
         locale={locale}
         timezone={timezone}
         currency={currency}
-        onPlan={(selected, selectedLayout) => {
-          setPlan(selected);
-          setLayout(selectedLayout);
-        }}
+        onPlan={setPlan}
         onError={onError}
       />
       <div className="field-grid three-columns">
@@ -895,7 +867,6 @@ function RescheduleForm({
   onError: (message: string) => void;
 }) {
   const [plan, setPlan] = useState<AvailabilityPlan | null>(null);
-  const [layout, setLayout] = useState<VisitLayout>(appointment.layout);
   const [saving, setSaving] = useState(false);
   const initialRequests = useMemo(
     () => appointment.items.map((item) => ({ serviceId: item.service.id, technicianId: item.technician.id })),
@@ -906,7 +877,6 @@ function RescheduleForm({
     event.preventDefault();
     if (!plan) return onError("Selecciona el nuevo plan de horario.");
     setSaving(true);
-    const form = new FormData(event.currentTarget);
     try {
       const data = await adminApi<{ appointment: AdminAppointment }>(
         "/api/admin/appointments/reschedule",
@@ -915,14 +885,12 @@ function RescheduleForm({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             id: appointment.id,
-            layout,
             items: plan.items.map((item) => ({
               position: item.position,
               serviceId: item.serviceId,
               technicianId: item.technicianId,
               startAt: item.startAt,
             })),
-            reason: form.get("reason") || "Reprogramación solicitada por el salón.",
           }),
         },
       );
@@ -936,27 +904,21 @@ function RescheduleForm({
 
   return (
     <form className="subpanel form-stack" onSubmit={submit}>
-      <h4>Reprogramar visita completa</h4>
-      <p>Los segmentos anteriores se reemplazan de forma atómica; no queda ningún servicio sin reservar.</p>
+      <h4>Cambiar horario</h4>
       <VisitPlanner
         services={services}
         technicians={technicians}
         today={today}
         initialDate={localDateInput(appointment.startAt, timezone)}
-        initialLayout={appointment.layout}
         initialRequests={initialRequests}
         excludeAppointmentId={appointment.id}
         locale={locale}
         timezone={timezone}
         currency={currency}
-        onPlan={(selected, selectedLayout) => {
-          setPlan(selected);
-          setLayout(selectedLayout);
-        }}
+        onPlan={setPlan}
         onError={onError}
       />
-      <label>Motivo<textarea name="reason" rows={2} maxLength={300} defaultValue="Reprogramación solicitada por el salón." /></label>
-      <button className="button" disabled={saving || !plan}>{saving ? "Reprogramando…" : "Guardar nuevo plan"}</button>
+      <button className="button" disabled={saving || !plan}>{saving ? "Guardando…" : "Guardar nuevo horario"}</button>
     </form>
   );
 }

@@ -1,12 +1,5 @@
-import type {
-  Prisma,
-  PrismaClient,
-  SalonSettings,
-  Appointment,
-  Service,
-  Technician,
-  VisitLayout,
-} from "@prisma/client";
+import type { Prisma, PrismaClient, SalonSettings, Service, Technician } from "@prisma/client";
+import { categoryLabel, categoryWithParent } from "../catalog";
 import { AppError } from "../errors";
 import { getSalonSettings } from "../settings";
 import {
@@ -19,22 +12,9 @@ import {
   zonedDateTimeToUtc,
 } from "../timezone";
 import { lockSalonConfigurationShared, lockTechnicianDay } from "../transaction";
-import { restoreRedeemedPoints } from "../loyalty/service";
-import { restoreCustomerPlanCredits } from "../offers/service";
-import { restoreCustomerCoupon } from "../coupons/service";
 
 export type BookingDb = PrismaClient | Prisma.TransactionClient;
 export const EXPIRY_CLEANUP_BATCH_SIZE = 200;
-
-export type SlotContext = {
-  settings: SalonSettings;
-  service: Service;
-  technician: Technician;
-  startAt: Date;
-  endAt: Date;
-  localDate: string;
-  localStartMinutes: number;
-};
 
 export type VisitPlanRequestItem = {
   position: number;
@@ -43,9 +23,11 @@ export type VisitPlanRequestItem = {
   startAt: Date | string;
 };
 
-export type ValidatedVisitItem = {
+type ValidatedVisitItem = {
   position: number;
   service: Service;
+  /** "Manos · Gelish", kept on the visit as booked. */
+  categoryName: string;
   technician: Technician;
   startAt: Date;
   endAt: Date;
@@ -54,7 +36,6 @@ export type ValidatedVisitItem = {
 
 export type ValidatedVisitPlan = {
   settings: SalonSettings;
-  layout: VisitLayout;
   localDate: string;
   startAt: Date;
   endAt: Date;
@@ -92,12 +73,9 @@ export async function cleanupExpiredReservations(client: BookingDb, now = new Da
       where: { appointmentId: appointment.id },
       data: { blocksSchedule: false },
     });
-    await restoreRedeemedPoints(client as Prisma.TransactionClient, appointment as Appointment);
-    await restoreCustomerPlanCredits(client as Prisma.TransactionClient, appointment.id);
-    await restoreCustomerCoupon(client as Prisma.TransactionClient, appointment.id);
     await client.payment.updateMany({
       where: { appointmentId: appointment.id, status: "PENDING" },
-      data: { status: "FAILED", providerStatus: "payment_window_expired" },
+      data: { status: "FAILED" },
     });
     await client.appointmentStatusHistory.create({
       data: {
@@ -132,47 +110,19 @@ function parseStartAt(input: Date | string): Date {
   return startAt;
 }
 
-function overlaps(leftStart: Date, leftEnd: Date, rightStart: Date, rightEnd: Date) {
-  return leftStart < rightEnd && leftEnd > rightStart;
-}
-
-function assertPlanShape(layout: VisitLayout, items: ValidatedVisitItem[]) {
+/** Services follow one another without gaps, each position used once. */
+function assertPlanShape(items: ValidatedVisitItem[]) {
   const ordered = [...items].sort((left, right) => left.position - right.position);
   if (new Set(ordered.map((item) => item.position)).size !== ordered.length) {
     throw new AppError("El orden de los servicios no es válido.", 400, "INVALID_VISIT_PLAN");
   }
-  if (layout === "PARALLEL") {
-    const start = ordered[0]?.startAt.getTime();
-    if (ordered.some((item) => item.startAt.getTime() !== start)) {
+  for (let index = 1; index < ordered.length; index += 1) {
+    if (ordered[index].startAt.getTime() !== ordered[index - 1].endAt.getTime()) {
       throw new AppError(
-        "Los servicios paralelos deben comenzar al mismo tiempo.",
+        "Los servicios consecutivos deben formar una visita continua.",
         400,
-        "INVALID_PARALLEL_PLAN",
+        "INVALID_SEQUENTIAL_PLAN",
       );
-    }
-  } else {
-    for (let index = 1; index < ordered.length; index += 1) {
-      if (ordered[index].startAt.getTime() !== ordered[index - 1].endAt.getTime()) {
-        throw new AppError(
-          "Los servicios consecutivos deben formar una visita continua.",
-          400,
-          "INVALID_SEQUENTIAL_PLAN",
-        );
-      }
-    }
-  }
-  for (let left = 0; left < ordered.length; left += 1) {
-    for (let right = left + 1; right < ordered.length; right += 1) {
-      if (
-        ordered[left].technician.id === ordered[right].technician.id &&
-        overlaps(ordered[left].startAt, ordered[left].endAt, ordered[right].startAt, ordered[right].endAt)
-      ) {
-        throw new AppError(
-          "Una especialista no puede realizar dos servicios al mismo tiempo.",
-          400,
-          "TECHNICIAN_PLAN_OVERLAP",
-        );
-      }
     }
   }
 }
@@ -180,7 +130,6 @@ function assertPlanShape(layout: VisitLayout, items: ValidatedVisitItem[]) {
 export async function assertBookableVisitPlan(
   client: BookingDb,
   input: {
-    layout: VisitLayout;
     items: VisitPlanRequestItem[];
     /** Holds that belong to this client and must not count as conflicts (current and replaced). */
     ownHoldTokenHash?: string | string[];
@@ -226,6 +175,7 @@ export async function assertBookableVisitPlan(
         id: { in: serviceIds },
         ...(input.allowInactiveService ? {} : { active: true }),
       },
+      include: { category: categoryWithParent },
     }),
     client.technician.findMany({
       where: { id: { in: parsedItems.map((item) => item.technicianId) }, active: true },
@@ -383,6 +333,7 @@ export async function assertBookableVisitPlan(
     validated.push({
       position: item.position,
       service,
+      categoryName: categoryLabel(service.category),
       technician,
       startAt: item.startAt,
       endAt,
@@ -390,12 +341,11 @@ export async function assertBookableVisitPlan(
     });
   }
 
-  assertPlanShape(input.layout, validated);
+  assertPlanShape(validated);
   const startAt = new Date(Math.min(...validated.map((item) => item.startAt.getTime())));
   const endAt = new Date(Math.max(...validated.map((item) => item.endAt.getTime())));
   return {
     settings,
-    layout: input.layout,
     localDate,
     startAt,
     endAt,
@@ -403,49 +353,5 @@ export async function assertBookableVisitPlan(
     totalPriceCents: validated.reduce((total, item) => total + item.service.priceCents, 0),
     totalDepositCents: validated.reduce((total, item) => total + item.service.depositCents, 0),
     items: validated,
-  };
-}
-
-export async function assertBookableSlot(
-  client: BookingDb,
-  input: {
-    serviceId: string;
-    technicianId: string;
-    startAt: Date | string;
-    ownHoldTokenHash?: string;
-    excludeAppointmentId?: string;
-    lock?: boolean;
-    now?: Date;
-    settings?: SalonSettings;
-    allowInactiveService?: boolean;
-    durationMinutesOverride?: number;
-  },
-): Promise<SlotContext> {
-  const plan = await assertBookableVisitPlan(client, {
-    layout: "SEQUENTIAL",
-    items: [{ position: 0, serviceId: input.serviceId, technicianId: input.technicianId, startAt: input.startAt }],
-    ownHoldTokenHash: input.ownHoldTokenHash,
-    excludeAppointmentId: input.excludeAppointmentId,
-    lock: input.lock,
-    now: input.now,
-    settings: input.settings,
-    allowInactiveService: input.allowInactiveService,
-  });
-  const item = plan.items[0];
-  if (input.durationMinutesOverride && input.durationMinutesOverride !== item.service.durationMinutes) {
-    throw new AppError(
-      "La duración histórica requiere una reprogramación por segmentos.",
-      400,
-      "DURATION_OVERRIDE_UNSUPPORTED",
-    );
-  }
-  return {
-    settings: plan.settings,
-    service: item.service,
-    technician: item.technician,
-    startAt: item.startAt,
-    endAt: item.endAt,
-    localDate: plan.localDate,
-    localStartMinutes: item.localStartMinutes,
   };
 }

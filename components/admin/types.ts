@@ -1,5 +1,4 @@
 export type Role = "OWNER" | "MANAGER" | "RECEPTIONIST" | "TECHNICIAN";
-export type VisitLayout = "SEQUENTIAL" | "PARALLEL";
 
 export type AdminSettings = {
   id: string;
@@ -15,21 +14,26 @@ export type AdminSettings = {
   minLeadMinutes: number;
   cancellationCutoffHours: number;
   paymentHoldMinutes: number;
-  waitlistOfferMinutes: number;
   customerLoginCodeMinutes: number;
-  loyaltyEarnEveryCents: number;
-  loyaltyRedemptionCents: number;
-  loyaltyMinimumRedeemPoints: number;
-  allowNegativeInventory: boolean;
   manualPaymentInstructions: string | null;
 };
+
+export type AdminCategory = {
+  id: string;
+  name: string;
+  parentId: string | null;
+  sortOrder: number;
+  active: boolean;
+};
+
+type AdminPhoto = { id: string; url: string; width: number; height: number };
 
 export type AdminService = {
   id: string;
   name: string;
-  category: string;
+  categoryId: string;
   description: string | null;
-  imageUrl: string | null;
+  photos: AdminPhoto[];
   priceCents: number;
   durationMinutes: number;
   depositCents: number;
@@ -45,7 +49,7 @@ export type ScheduleWindow = {
   endMinutes: number;
 };
 
-export type TimeOff = {
+type TimeOff = {
   id: string;
   startAt: string;
   endAt: string;
@@ -56,7 +60,6 @@ export type TimeOff = {
 export type AdminTechnician = {
   id: string;
   name: string;
-  bio: string | null;
   active: boolean;
   services: { serviceId: string }[];
   serviceIds?: string[];
@@ -65,7 +68,7 @@ export type AdminTechnician = {
   staffUser?: { id: string; email: string; role: Role; active: boolean } | null;
 };
 
-export type AppointmentServiceSnapshot = {
+type AppointmentServiceSnapshot = {
   id: string;
   name: string;
   category: string;
@@ -74,7 +77,7 @@ export type AppointmentServiceSnapshot = {
   depositCents: number;
 };
 
-export type AppointmentItem = {
+type AppointmentItem = {
   id: string;
   position: number;
   startAt: string;
@@ -89,7 +92,6 @@ export type AdminAppointment = {
   status: string;
   paymentStatus: string;
   paymentExpiresAt: string | null;
-  layout: VisitLayout;
   startAt: string;
   endAt: string;
   customer: {
@@ -99,37 +101,22 @@ export type AdminAppointment = {
     phoneE164: string | null;
     email: string | null;
     allergies: string | null;
-    drink: string | null;
     birthMonth: number | null;
     birthDay: number | null;
     registered: boolean;
   };
-  photos: { id: string; imageUrl: string; caption: string | null; createdAt: string }[];
-  /** Backward-compatible visit summary. Use items for scheduling and display. */
   service: AppointmentServiceSnapshot;
   technician: { id: string; name: string };
   items: AppointmentItem[];
-  totals: {
-    priceCents: number;
-    discountCents: number;
-    depositCents: number;
-    durationMinutes: number;
-  };
-  loyaltyPointsRedeemed: number;
-  loyaltyPointsEarned: number;
   notes: string | null;
-  referenceImageUrl: string | null;
   cancellationReason: string | null;
   cancellationSource: string | null;
   cancelledAt: string | null;
   payment: {
     id: string;
-    provider: string;
     amountCents: number;
-    method: string;
+    method: string | null;
     status: string;
-    providerStatus: string | null;
-    checkoutUrl: string | null;
     refundedAt: string | null;
   } | null;
   allowedNextStatuses: string[];
@@ -144,7 +131,7 @@ export type AdminAppointment = {
   updatedAt: string;
 };
 
-export type AvailabilityPlanItem = {
+type AvailabilityPlanItem = {
   position: number;
   serviceId: string;
   serviceName: string;
@@ -160,7 +147,6 @@ export type AvailabilityPlanItem = {
 
 export type AvailabilityPlan = {
   id: string;
-  layout: VisitLayout;
   startAt: string;
   endAt: string;
   visitDurationMinutes: number;

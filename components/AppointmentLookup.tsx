@@ -17,7 +17,6 @@ export default function AppointmentLookup({ initialReference = "" }: { initialRe
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [retryingPayment, setRetryingPayment] = useState(false);
 
   async function lookup(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -74,31 +73,6 @@ export default function AppointmentLookup({ initialReference = "" }: { initialRe
     }
   }
 
-  async function retryPayment() {
-    if (!accessToken) {
-      setError("Vuelve a buscar la cita para renovar el acceso.");
-      return;
-    }
-    setRetryingPayment(true);
-    setError("");
-    try {
-      const response = await fetch("/api/public/appointments/payment/retry", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accessToken }),
-      });
-      const data = (await response.json().catch(() => ({}))) as LookupResponse;
-      if (!response.ok || !data.appointment) {
-        throw new Error(data.error || "No se pudo preparar el pago.");
-      }
-      setAppointment(data.appointment);
-    } catch (reason) {
-      setError(userMessage(reason, "No se pudo preparar el pago."));
-    } finally {
-      setRetryingPayment(false);
-    }
-  }
-
   return (
     <div className="lookup-layout">
       <form className="panel form-stack" onSubmit={lookup}>
@@ -121,9 +95,7 @@ export default function AppointmentLookup({ initialReference = "" }: { initialRe
           <AppointmentDetails
             appointment={appointment}
             cancelling={cancelling}
-            retryingPayment={retryingPayment}
             onCancel={cancel}
-            onRetryPayment={retryPayment}
           />
         ) : (
           <div className="empty-state tall">

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { userMessage } from "@/lib/user-message";
 
 type CodeResponse = { requestId?: string; destination?: string | null; debugCode?: string; error?: string };
-type VerifyResponse = { ok?: boolean; newAccount?: boolean; welcomeCoupon?: boolean; error?: string };
+type VerifyResponse = { ok?: boolean; newAccount?: boolean; error?: string };
 
 const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -16,7 +16,7 @@ async function post<T>(url: string, body: unknown): Promise<{ ok: boolean; data:
   return { ok: response.ok, data };
 }
 
-export default function CustomerAuth({ onSignedIn }: { onSignedIn: (result: { newAccount: boolean; welcomeCoupon: boolean }) => void }) {
+export default function CustomerAuth({ onSignedIn }: { onSignedIn: (result: { newAccount: boolean }) => void }) {
   const [mode, setMode] = useState<"signup" | "login">("signup");
   const [step, setStep] = useState<"details" | "code">("details");
   const [name, setName] = useState("");
@@ -62,7 +62,7 @@ export default function CustomerAuth({ onSignedIn }: { onSignedIn: (result: { ne
               birthDay: birthDay ? Number(birthDay) : null,
               acceptPrivacy,
             })
-          : await post<CodeResponse>("/api/customer/auth/request", { identifier: phone });
+          : await post<CodeResponse>("/api/customer/auth/request", { phone });
       if (!ok) throw new Error(data.error || "No pudimos enviar el código. Inténtalo de nuevo.");
       setRequestId(data.requestId || "");
       setDestination(data.destination ?? null);
@@ -82,7 +82,7 @@ export default function CustomerAuth({ onSignedIn }: { onSignedIn: (result: { ne
     try {
       const { ok, data } = await post<VerifyResponse>("/api/customer/auth/verify", { requestId, code });
       if (!ok) throw new Error(data.error || "El código no es válido o venció.");
-      onSignedIn({ newAccount: Boolean(data.newAccount), welcomeCoupon: Boolean(data.welcomeCoupon) });
+      onSignedIn({ newAccount: Boolean(data.newAccount) });
     } catch (reason) {
       setError(userMessage(reason, "El código no es válido o venció."));
       setBusy(false);
@@ -103,7 +103,7 @@ export default function CustomerAuth({ onSignedIn }: { onSignedIn: (result: { ne
               <h2>{mode === "signup" ? "Tu espacio en Black Rococó" : "Bienvenida de nuevo"}</h2>
               <p>
                 {mode === "signup"
-                  ? "Guarda tus citas, tus fotos y tus cupones en un solo lugar. Te enviaremos un código por WhatsApp; no necesitas contraseña."
+                  ? "Consulta tus citas, cancélalas o reserva de nuevo en un toque. Te enviaremos un código por WhatsApp; no necesitas contraseña."
                   : "Escribe tu número de WhatsApp y te enviaremos un código para entrar."}
               </p>
             </div>
@@ -112,12 +112,12 @@ export default function CustomerAuth({ onSignedIn }: { onSignedIn: (result: { ne
             ) : null}
             <label>
               WhatsApp
-              <input value={phone} onChange={(event) => setPhone(event.target.value)} required inputMode="tel" autoComplete="tel" placeholder="33 1234 5678" minLength={7} maxLength={30} />
+              <input value={phone} onChange={(event) => setPhone(event.target.value)} aria-label="WhatsApp" required inputMode="tel" autoComplete="tel" placeholder="33 1234 5678" minLength={7} maxLength={30} />
               <span className="field-hint">Número a 10 dígitos. Si es de otro país, incluye la lada.</span>
             </label>
             {mode === "signup" ? (
               <fieldset className="birthday-field">
-                <legend>Cumpleaños <span className="field-hint">Opcional · te enviaremos un regalo ese mes</span></legend>
+                <legend>Cumpleaños <span className="field-hint">Opcional, para felicitarte</span></legend>
                 <div className="field-grid two-columns">
                   <label className="sr-label">Día
                     <select value={birthDay} onChange={(event) => setBirthDay(event.target.value)} aria-label="Día">

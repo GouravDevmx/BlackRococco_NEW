@@ -61,9 +61,9 @@ Nothing needs to be installed on your computer. Allow about 45 minutes the first
 
 1. Go to `https://<your address>/admin/setup`. Enter your name, email and a strong password, plus the **setup token** (the `ADMIN_BOOTSTRAP_TOKEN` value). This creates the owner account and only works once.
 2. In the staff area:
-   - **Configuración:** salon name, address, WhatsApp, Instagram, cancellation hours, deposit hold time.
-   - **Servicios:** each service with its price, deposit and duration.
-   - **Equipo:** each specialist, the services she does, and her weekly hours.
+   - **Configuración:** salon name, address, WhatsApp, deposit instructions, cancellation hours, deposit hold time.
+   - **Servicios:** first a category (for example *Manos*), inside it subcategories (*Manicura*, *Gelish*), and in each subcategory its services with price, deposit, duration and up to 6 photos.
+   - **Equipo:** each specialist. She starts with Monday–Saturday 10:00–19:00 and every service ticked; adjust what she does and her hours. A service only shows to clients once someone with hours performs it; Servicios warns you otherwise.
 3. From your phone, book a visit as a client would. Then confirm the transfer in the agenda and cancel it again.
 
 The site starts with no demo data: what you add here is what clients see.
@@ -76,16 +76,27 @@ The site starts with no demo data: what you add here is what clients see.
   1. Railway › Settings › Networking › **Custom Domain**.
   2. Add the record it shows at your domain provider.
   3. Add the variable `APP_URL=https://reservas.blackrococo.mx`.
-- Go through the checks in `STAGING_ACCEPTANCE.md` that apply to what you have switched on.
+- **Photos:** connect them with step 6b.
 
-What works from day one without extra accounts: online booking with exact prices, deposits paid by transfer and confirmed by staff, the client's appointment page, cancellation, waitlist, the full staff area and reminders queued in **Mensajes**.
+What works from day one without extra accounts: online booking with exact prices, deposits paid by transfer and confirmed by staff, the client's appointment page and cancellation, the staff area, and client messages (confirmations, reminders) waiting in **Agenda › Mensajes por enviar**, each sent from the studio's WhatsApp with one tap.
 
 What needs its own setup first:
-- **Client accounts** (login codes by WhatsApp): until WhatsApp is connected, clients are told politely to book without an account.
-- **Messages to clients:** WhatsApp or email. See `NOTIFICATIONS.md` and `CLIENT_ACCOUNTS.md`.
-- **Card payments:** Mercado Pago.
-- **Photo uploads:** Cloudinary.
-- **Calendar sync:** Google Calendar.
+- **Service photos:** step 6b.
+- **Automatic WhatsApp messages and "Mi cuenta"** (login codes by WhatsApp): once Meta's WhatsApp Business API is approved. See `NOTIFICATIONS.md` and `CLIENT_ACCOUNTS.md`. Until then "Mi cuenta" stays hidden and clients use "Mi cita".
+
+## 6b. Service photos
+
+Photos are kept in Supabase Storage, in a public folder (a "bucket") called `service-photos`.
+
+1. Supabase › **SQL Editor** › run:
+   ```sql
+   insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+   values ('service-photos', 'service-photos', true, 3145728, '{image/jpeg,image/png,image/webp}')
+   on conflict (id) do nothing;
+   ```
+2. Supabase › **Project Settings › API Keys › Secret keys**: create or reveal a secret key and copy it.
+3. Railway › Variables: add `SUPABASE_URL` (`https://<project-ref>.supabase.co`) and `SUPABASE_SECRET_KEY` (the key). Paste the key only there: never in a chat, an email or the code.
+4. After the deploy, Servicios › **Editar** a service › **Agregar fotos**. Photos taken with the phone are made smaller before they upload.
 
 ## 7. Backups (free option)
 
@@ -134,11 +145,9 @@ The helper page builds these for you. By hand:
 | `PORT` | `3000` |
 | `SALON_NAME`, `SALON_ADDRESS`, `SALON_PHONE`, `SALON_WHATSAPP`, `SALON_INSTAGRAM` | Starting values; editable later in Configuración. |
 | `SALON_TIMEZONE`, `SALON_CURRENCY`, `SALON_LOCALE` | `America/Mexico_City`, `MXN`, `es-MX` |
-| `PAYMENT_PROVIDER` | `manual` (transfers confirmed by staff) |
 | `MANUAL_PAYMENT_INSTRUCTIONS` | Your transfer details. |
-| `NOTIFICATION_PROVIDER` | `none` until WhatsApp or email is set up. |
-| `CUSTOMER_AUTH_CHANNEL` | `whatsapp` |
-| `CALENDAR_PROVIDER` | `none` |
+| `NOTIFICATION_PROVIDER` | `app` (staff send messages from the agenda) until the WhatsApp API is set up, then `whatsapp`. |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | For service photos (step 6b). |
 | `APP_URL` | Only with your own domain, for example `https://reservas.blackrococo.mx`. |
 | `DB_POOL_SIZE` | Optional; default 5. |
 

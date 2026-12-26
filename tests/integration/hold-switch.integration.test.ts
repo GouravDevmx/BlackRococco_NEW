@@ -37,7 +37,7 @@ const visit = (minute: number, technicianId = catalog.technicianAId) => ({
 });
 async function hold(holdToken: string, minute: number, extra: Record<string, unknown> = {}, technicianId?: string) {
   const response = await holdsPost(request("POST", { token: holdToken, ...visit(minute, technicianId), ...extra }));
-  return { status: response.status, body: (await response.json()) as { code?: string; items?: { startAt: string }[] } };
+  return { status: response.status, body: (await response.json()) as { code?: string; quote?: { items: { startAt: string }[] } } };
 }
 const held = (holdToken: string) => db.bookingHold.findUnique({ where: { tokenHash: hashToken(holdToken) }, include: { items: true } });
 
@@ -61,7 +61,7 @@ describeDb("switching times quickly never blocks the client on her own hold", ()
 
     const switched = await hold(second, 630, { replaces: [first] });
     expect(switched.status).toBe(201);
-    expect(switched.body.items?.[0].startAt).toBe(at(630));
+    expect(switched.body.quote?.items[0].startAt).toBe(at(630));
     expect(await held(first)).toBeNull();
     expect((await held(second))?.items.map((item) => item.startAt.toISOString())).toEqual([at(630)]);
   });

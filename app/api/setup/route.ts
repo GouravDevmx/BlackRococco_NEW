@@ -64,14 +64,6 @@ export async function POST(request: Request) {
           passwordChangedAt: new Date(),
         },
       });
-      await tx.auditLog.create({
-        data: {
-          staffUserId: created.id,
-          action: "setup.owner_created",
-          entityType: "StaffUser",
-          entityId: created.id,
-        },
-      });
       return created;
     });
 

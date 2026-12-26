@@ -1,6 +1,6 @@
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
 
-export type ZonedParts = {
+type ZonedParts = {
   year: number;
   month: number;
   day: number;
@@ -26,7 +26,7 @@ function formatter(timeZone: string) {
   return value;
 }
 
-export function zonedParts(value: Date | string, timeZone: string): ZonedParts {
+function zonedParts(value: Date | string, timeZone: string): ZonedParts {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) throw new Error("Invalid date");
   const parts = formatter(timeZone).formatToParts(date);
@@ -45,7 +45,7 @@ export function zonedParts(value: Date | string, timeZone: string): ZonedParts {
   };
 }
 
-export function timeZoneOffsetMilliseconds(value: Date, timeZone: string): number {
+function timeZoneOffsetMilliseconds(value: Date, timeZone: string): number {
   const parts = zonedParts(value, timeZone);
   const representedAsUtc = Date.UTC(
     parts.year,
@@ -147,8 +147,4 @@ export function formatInTimeZone(
   options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" },
 ): string {
   return new Intl.DateTimeFormat(locale, { ...options, timeZone }).format(new Date(value));
-}
-
-export function localDateInputValue(timeZone: string, now = new Date()): string {
-  return localToday(timeZone, now);
 }

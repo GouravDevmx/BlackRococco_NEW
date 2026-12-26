@@ -3,7 +3,7 @@ import { Prisma, type NotificationChannel, type NotificationType } from "@prisma
 import { db } from "../../lib/db";
 import { AppError } from "../../lib/errors";
 import { hasPermission, type Permission } from "../../lib/permissions";
-import { hasIntegrationDatabase } from "./helpers";
+import { atLocal, createTestCatalog, hasIntegrationDatabase, resetTestScope, type TestCatalog } from "./helpers";
 
 const staff = vi.hoisted(() => ({
   user: null as null | { id: string; name: string; email: string; role: "OWNER" | "MANAGER" | "RECEPTIONIST" | "TECHNICIAN"; technicianId: null; mustChangePassword: false },
@@ -21,16 +21,22 @@ vi.mock("@/lib/auth", async () => {
   };
 });
 
-import { GET as listGet } from "../../app/api/admin/notifications/route";
-import { POST as retryPost } from "../../app/api/admin/notifications/retry/route";
-import { claimDueNotifications, processNotificationOutbox } from "../../lib/notifications/service";
+import { GET as listGet, PATCH as messagePatch } from "../../app/api/admin/notifications/route";
+import { cancelAppointmentByStaff, confirmManualPayment } from "../../lib/booking/appointment-service";
+import { createBooking } from "../../lib/booking/booking-service";
+import { claimDueNotifications, enqueueLoginCode, processNotificationOutbox } from "../../lib/notifications/service";
 import { MAX_NOTIFICATION_ATTEMPTS } from "../../lib/notifications/failures";
 import { utcTimestamp } from "../../lib/sql-time";
 
-/** BR-04: messages leave on time in any database session zone; failures are safe and visible to staff. */
+/**
+ * Messages leave on time in any database session zone; failures are safe; and while the
+ * studio sends from its own WhatsApp (NOTIFICATION_PROVIDER=app) each message waits for staff.
+ */
 
 const describeDb = hasIntegrationDatabase() ? describe : describe.skip;
 const KEY = "it-notif";
+const prefix = "it-notif";
+let catalog: TestCatalog;
 // The configured app origin, so the suite also passes against a server on another port.
 const ORIGIN = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 let seq = 0;
@@ -86,6 +92,8 @@ describeDb("BR-04 notification timing and failures", () => {
     parked = await db.notificationOutbox.findMany({ where: { status: { in: ["PENDING", "FAILED", "PROCESSING"] } }, select: { id: true, status: true } });
     if (parked.length) await db.notificationOutbox.updateMany({ where: { id: { in: parked.map((item) => item.id) } }, data: { status: "SENT" } });
     process.env.NOTIFICATION_PROVIDER = "console";
+    process.env.NEXT_PUBLIC_APP_URL = ORIGIN;
+    catalog = await createTestCatalog(prefix);
   });
   afterEach(async () => {
     await clear();
@@ -93,11 +101,12 @@ describeDb("BR-04 notification timing and failures", () => {
     delete process.env.WHATSAPP_ACCESS_TOKEN;
     delete process.env.WHATSAPP_PHONE_NUMBER_ID;
     delete process.env.WHATSAPP_GRAPH_VERSION;
-    delete process.env.RESEND_API_KEY;
-    delete process.env.EMAIL_FROM;
+    process.env.NOTIFICATION_PROVIDER = "console";
     staff.user = null;
   });
   afterAll(async () => {
+    await resetTestScope(prefix);
+    await db.customer.deleteMany({ where: { phoneE164: { startsWith: "+5233145" } } });
     for (const status of ["PENDING", "FAILED", "PROCESSING"] as const) {
       const ids = parked.filter((item) => item.status === status).map((item) => item.id);
       if (ids.length) await db.notificationOutbox.updateMany({ where: { id: { in: ids } }, data: { status } });
@@ -131,8 +140,7 @@ describeDb("BR-04 notification timing and failures", () => {
 
     it("enqueued rows carry the app's UTC time, not a database default", async () => {
       const before = Date.now();
-      const { enqueueCustomNotification } = await import("../../lib/notifications/service");
-      const created = await enqueueCustomNotification({ type: "COUPON_AVAILABLE", recipient: "+523312345678", message: "x", dedupeKey: `${KEY}:enqueue` });
+      const created = await enqueueLoginCode({ recipient: "+523312345678", message: "x", code: "123456", dedupeKey: `${KEY}:enqueue` });
       expect(created!.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(before - 5);
       expect(created!.nextAttemptAt.getTime()).toBeLessThanOrEqual(Date.now() + 5);
     });
@@ -149,12 +157,12 @@ describeDb("BR-04 notification timing and failures", () => {
     });
 
     it("a stale claim is retried for idempotent channels and marked uncertain for WhatsApp", async () => {
-      const email = await row({ channel: "CONSOLE", status: "PROCESSING", attempts: 1 });
+      const logged = await row({ channel: "CONSOLE", status: "PROCESSING", attempts: 1 });
       const whatsapp = await row({ channel: "WHATSAPP", status: "PROCESSING", attempts: 1 });
-      await db.$executeRaw`UPDATE "NotificationOutbox" SET "updatedAt" = ${utcTimestamp(new Date(Date.now() - 20 * 60_000))} WHERE id IN (${email.id}, ${whatsapp.id})`;
+      await db.$executeRaw`UPDATE "NotificationOutbox" SET "updatedAt" = ${utcTimestamp(new Date(Date.now() - 20 * 60_000))} WHERE id IN (${logged.id}, ${whatsapp.id})`;
       vi.spyOn(console, "info").mockImplementation(() => undefined);
       await processNotificationOutbox(10);
-      expect((await db.notificationOutbox.findUniqueOrThrow({ where: { id: email.id } })).status).toBe("SENT");
+      expect((await db.notificationOutbox.findUniqueOrThrow({ where: { id: logged.id } })).status).toBe("SENT");
       const uncertain = await db.notificationOutbox.findUniqueOrThrow({ where: { id: whatsapp.id } });
       expect(uncertain).toMatchObject({ status: "FAILED", failureKind: "UNCERTAIN" });
       // Never picked up again automatically.
@@ -217,20 +225,8 @@ describeDb("BR-04 notification timing and failures", () => {
       expect(await claimIds(new Date(Date.now() + 7 * 86_400_000), "UTC")).not.toContain(message.id);
     });
 
-    it("an email timeout is retried with the same idempotency key", async () => {
-      Object.assign(process.env, { RESEND_API_KEY: "re_test", EMAIL_FROM: "citas@example.test" });
-      const fetchMock = vi.fn(async () => { throw Object.assign(new Error("timeout"), { name: "TimeoutError" }); });
-      vi.stubGlobal("fetch", fetchMock);
-      vi.spyOn(console, "error").mockImplementation(() => undefined);
-      const message = await row({ channel: "EMAIL", recipient: "ana@example.test" });
-      await processNotificationOutbox(5);
-      expect(await db.notificationOutbox.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({ failureKind: "TIMEOUT" });
-      const headers = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<string, string>;
-      expect(headers["Idempotency-Key"]).toBe(message.dedupeKey);
-      expect(await claimIds(new Date(Date.now() + 7 * 86_400_000), "UTC")).toContain(message.id);
-    });
-
     it("an unconfigured provider is reported and retried later, with a bound", async () => {
+      process.env.NOTIFICATION_PROVIDER = "whatsapp";
       vi.spyOn(console, "error").mockImplementation(() => undefined);
       const message = await row({ channel: "WHATSAPP" });
       await processNotificationOutbox(5);
@@ -239,55 +235,94 @@ describeDb("BR-04 notification timing and failures", () => {
     });
   });
 
-  describe("staff message log", () => {
-    it("is limited to owner, manager and front desk, and hides bodies, codes and contact data", async () => {
-      await row({ type: "CUSTOMER_LOGIN_CODE", message: "Tu código es 482913", recipient: "+523312349999", status: "FAILED", failureKind: "EXPIRED" });
-      await row({ status: "FAILED", attempts: 2, failureKind: "TEMPORARY", recipient: "ana@example.test" });
+  describe("messages sent by staff from the studio's WhatsApp (app mode)", () => {
+    let phoneSeq = 0;
+    async function book(serviceId = catalog.depositServiceId) {
+      phoneSeq += 1;
+      const created = await createBooking({
+        name: "Ana López",
+        phone: `+5233145${String(phoneSeq).padStart(5, "0")}`,
+        idempotencyKey: crypto.randomUUID(),
+        managementToken: `${crypto.randomUUID()}${crypto.randomUUID()}`,
+        items: [{ position: 0, serviceId, technicianId: catalog.technicianAId, startAt: atLocal(catalog.date, 540 + phoneSeq * 120) }],
+        createdByStaffId: catalog.staffId,
+      });
+      return db.appointment.findUniqueOrThrow({ where: { reference: created.appointment.reference } });
+    }
+    const as = (role: "OWNER" | "MANAGER" | "RECEPTIONIST" | "TECHNICIAN") => {
+      staff.user = { id: catalog.staffId, name: role, email: "s@example.test", role, technicianId: null, mustChangePassword: false };
+    };
+    const list = async () => ((await (await listGet(request("/api/admin/notifications"))).json()) as { mode: string; items: Array<{ id: string; type: string; clientName: string; phoneDigits: string; message: string; failed: boolean }> });
+    const patch = (body: unknown, headers: Record<string, string> = {}) => messagePatch(request("/api/admin/notifications", { method: "PATCH", body: JSON.stringify(body), headers }));
+
+    it("a new booking queues a personal message with her private link, and the automatic worker never sends it", async () => {
+      process.env.NOTIFICATION_PROVIDER = "app";
+      const appointment = await book();
+      const queued = await db.notificationOutbox.findFirstOrThrow({ where: { appointmentId: appointment.id } });
+      expect(queued).toMatchObject({ type: "BOOKING_RECEIVED", channel: "MANUAL", status: "PENDING" });
+      expect(queued.message).toMatch(/^Hola Ana, recibimos tu reserva/);
+      expect(queued.message).not.toContain(".."); // "12:00 p.m." already ends the sentence
+      expect(queued.message).toContain(`${ORIGIN}/appointment/manage#m%3A`);
+      expect(await claimIds(new Date(Date.now() + 86_400_000), "UTC")).not.toContain(queued.id);
+      await processNotificationOutbox(50);
+      expect((await db.notificationOutbox.findUniqueOrThrow({ where: { id: queued.id } })).status).toBe("PENDING");
+      // Login codes cannot wait for a person, so none is queued in this mode.
+      expect(await enqueueLoginCode({ recipient: "+523312345678", message: "x", code: "123456", dedupeKey: `${KEY}:app-code` })).toBeNull();
+    });
+
+    it("only owner, manager and front desk see the panel; it lists the client, her number and the text", async () => {
+      process.env.NOTIFICATION_PROVIDER = "app";
+      const appointment = await book();
       expect((await listGet(request("/api/admin/notifications"))).status).toBe(401);
-      staff.user = { id: "it-notif-tech", name: "Tec", email: "t@example.test", role: "TECHNICIAN", technicianId: null, mustChangePassword: false };
+      as("TECHNICIAN");
       expect((await listGet(request("/api/admin/notifications"))).status).toBe(403);
       for (const role of ["OWNER", "MANAGER", "RECEPTIONIST"] as const) {
-        staff.user = { id: `it-notif-${role}`, name: role, email: "s@example.test", role, technicianId: null, mustChangePassword: false };
-        const response = await listGet(request("/api/admin/notifications?limit=100"));
-        expect(response.status).toBe(200);
-        const text = await response.text();
-        expect(text).not.toMatch(/482913|3312349999|ana@example|Tu código/);
-        const body = JSON.parse(text) as { items: Array<{ destination: string; type: string; canRetry: boolean; guidance: string | null }>; counts: Record<string, number> };
-        const code = body.items.find((item) => item.type === "CUSTOMER_LOGIN_CODE")!;
-        expect(code.destination).toBe("+52 ••• ••• 9999");
-        expect(code.canRetry).toBe(false);
-        expect(code.guidance).toMatch(/código nuevo|uno nuevo/);
-        expect(body.counts.exhausted).toBeGreaterThanOrEqual(1);
-        expect(body.counts.failed).toBeGreaterThanOrEqual(1);
+        as(role);
+        const body = await list();
+        expect(body.mode).toBe("app");
+        const item = body.items.find((entry) => entry.message.includes(appointment.reference))!;
+        expect(item).toMatchObject({ type: "BOOKING_RECEIVED", clientName: "Ana López", failed: false });
+        expect(item.phoneDigits).toMatch(/^5233145\d{5}$/);
       }
     });
 
-    it("retry: operational only, no duplicate active attempt, confirmation for uncertain, and an audit record", async () => {
-      const owner = await db.staffUser.upsert({
-        where: { id: "it-notif-owner" },
-        create: { id: "it-notif-owner", name: "Owner", email: "it-notif-owner@example.test", passwordHash: "x", role: "OWNER", active: true, mustChangePassword: false },
-        update: {},
-      });
-      staff.user = { id: owner.id, name: owner.name, email: owner.email, role: "OWNER", technicianId: null, mustChangePassword: false };
-      const post = (body: unknown) => retryPost(request("/api/admin/notifications/retry", { method: "POST", body: JSON.stringify(body) }));
+    it("a message stops showing once it no longer applies: after the deposit is confirmed the 'received' note is replaced", async () => {
+      process.env.NOTIFICATION_PROVIDER = "app";
+      const appointment = await book();
+      as("RECEPTIONIST");
+      await confirmManualPayment({ appointmentId: appointment.id, method: "TRANSFER", actor: { id: catalog.staffId, role: "RECEPTIONIST", technicianId: null } });
+      const types = (await list()).items.filter((item) => item.message.includes(appointment.reference)).map((item) => item.type);
+      expect(types).toEqual(["PAYMENT_RECEIVED"]);
+      await cancelAppointmentByStaff({ appointmentId: appointment.id, reason: "La clienta canceló", actor: { id: catalog.staffId, role: "RECEPTIONIST", technicianId: null } });
+      const after = (await list()).items.filter((item) => item.message.includes(appointment.reference)).map((item) => item.type);
+      expect(after).toEqual(["BOOKING_CANCELLED"]);
+    });
 
+    it("'Ya lo envié' and 'Descartar' close a message once; codes and other websites are refused", async () => {
+      process.env.NOTIFICATION_PROVIDER = "app";
+      const appointment = await book(catalog.serviceBId);
+      as("RECEPTIONIST");
+      const [item] = (await list()).items.filter((entry) => entry.message.includes(appointment.reference));
+      expect(item.type).toBe("BOOKING_CONFIRMED");
+      expect((await patch({ id: item.id, action: "sent" }, { origin: "https://evil.example" })).status).toBe(403);
+      expect((await patch({ id: item.id, action: "sent" })).status).toBe(200);
+      expect((await patch({ id: item.id, action: "dismiss" })).status).toBe(409);
+      expect(await db.notificationOutbox.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ status: "SENT", lastError: "Enviado por el personal desde WhatsApp." });
+      expect((await list()).items.some((entry) => entry.id === item.id)).toBe(false);
       const code = await row({ type: "CUSTOMER_LOGIN_CODE", status: "FAILED", failureKind: "EXPIRED" });
-      expect((await post({ id: code.id })).status).toBe(409);
+      expect((await patch({ id: code.id, action: "dismiss" })).status).toBe(409);
+      expect((await patch({ id: item.id, action: "resend" })).status).toBe(400);
+    });
 
-      const failed = await row({ status: "FAILED", attempts: MAX_NOTIFICATION_ATTEMPTS, failureKind: "PERMANENT" });
-      expect((await post({ id: failed.id })).status).toBe(200);
-      expect(await db.notificationOutbox.findUniqueOrThrow({ where: { id: failed.id } })).toMatchObject({ status: "PENDING", attempts: MAX_NOTIFICATION_ATTEMPTS - 1, failureKind: null });
-      expect((await post({ id: failed.id })).status).toBe(409);
-      const [first, second] = await Promise.all([post({ id: failed.id }), post({ id: failed.id })]);
-      expect([first.status, second.status]).toEqual([409, 409]);
-      expect(await db.auditLog.count({ where: { action: "notification.retry", entityId: failed.id } })).toBe(1);
-
-      const uncertain = await row({ channel: "WHATSAPP", status: "FAILED", attempts: 1, failureKind: "UNCERTAIN" });
-      expect((await post({ id: uncertain.id })).status).toBe(409);
-      expect((await post({ id: uncertain.id, confirmUncertain: true })).status).toBe(200);
-
-      await db.auditLog.deleteMany({ where: { action: "notification.retry", staffUserId: owner.id } });
-      await db.staffUser.delete({ where: { id: owner.id } });
+    it("an automatic WhatsApp message that needs a person shows up too, without the login codes", async () => {
+      process.env.NOTIFICATION_PROVIDER = "whatsapp";
+      const appointment = await book(catalog.serviceBId);
+      await db.notificationOutbox.updateMany({ where: { appointmentId: appointment.id }, data: { status: "FAILED", failureKind: "PERMANENT", attempts: 1 } });
+      await row({ type: "CUSTOMER_LOGIN_CODE", channel: "WHATSAPP", status: "FAILED", failureKind: "EXPIRED", message: "Tu código es 482913" });
+      as("OWNER");
+      const body = await list();
+      expect(body.items.find((item) => item.message.includes(appointment.reference))).toMatchObject({ failed: true });
+      expect(JSON.stringify(body)).not.toContain("482913");
     });
   });
 });

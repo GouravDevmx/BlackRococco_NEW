@@ -37,7 +37,6 @@ enum PaymentMethod {
   CASH
   CARD
   TRANSFER
-  ONLINE
 }
 
 enum CancellationSource {
@@ -60,63 +59,19 @@ enum NotificationType {
   BOOKING_RESCHEDULED
   PAYMENT_RECEIVED
   REMINDER
-  WAITLIST_SLOT_AVAILABLE
   CUSTOMER_LOGIN_CODE
-  LOYALTY_REWARD
-  COUPON_AVAILABLE
 }
 
 enum NotificationChannel {
   CONSOLE
   WHATSAPP
-  EMAIL
-}
-
-enum VisitLayout {
-  SEQUENTIAL
-  PARALLEL
-}
-
-enum WaitlistStatus {
-  ACTIVE
-  CONTACTED
-  BOOKED
-  EXPIRED
-  CANCELLED
+  /// Sent by staff from the admin with their own WhatsApp.
+  MANUAL
 }
 
 enum CustomerAuthChannel {
   CONSOLE
   WHATSAPP
-  EMAIL
-}
-
-enum OfferPlanType {
-  PACKAGE
-  MEMBERSHIP
-}
-
-enum CustomerPlanStatus {
-  ACTIVE
-  PAUSED
-  EXPIRED
-  CANCELLED
-}
-
-enum LoyaltyTransactionType {
-  EARN
-  REDEEM
-  RESTORE
-  ADJUST
-  EXPIRE
-}
-
-enum InventoryMovementType {
-  PURCHASE
-  CONSUMPTION
-  ADJUSTMENT
-  WASTE
-  RETURN
 }
 
 model SalonSettings {
@@ -133,12 +88,7 @@ model SalonSettings {
   minLeadMinutes             Int      @default(60)
   cancellationCutoffHours    Int      @default(4)
   paymentHoldMinutes         Int      @default(30)
-  waitlistOfferMinutes       Int      @default(30)
   customerLoginCodeMinutes   Int      @default(10)
-  loyaltyEarnEveryCents      Int      @default(1000)
-  loyaltyRedemptionCents     Int      @default(100)
-  loyaltyMinimumRedeemPoints Int      @default(20)
-  allowNegativeInventory     Boolean  @default(false)
   manualPaymentInstructions  String?
   createdAt                  DateTime @default(now())
   updatedAt                  DateTime @default(now()) @updatedAt
@@ -162,44 +112,68 @@ model StaffUser {
   createdAppointments   Appointment[]              @relation("AppointmentCreatedBy")
   cancelledAppointments Appointment[]              @relation("AppointmentCancelledBy")
   statusChanges         AppointmentStatusHistory[]
-  auditLogs             AuditLog[]
-  inventoryMovements    InventoryMovement[]
   createdAt             DateTime                   @default(now())
   updatedAt             DateTime                   @default(now()) @updatedAt
 }
 
-model Service {
-  id                  String                  @id @default(cuid())
-  name                String
-  category            String
-  description         String?
-  imageUrl            String?
-  priceCents          Int
-  durationMinutes     Int
-  depositCents        Int                     @default(0)
-  sortOrder           Int                     @default(0)
-  active              Boolean                 @default(true)
-  technicians         TechnicianService[]
-  appointments        Appointment[]
-  appointmentItems    AppointmentItem[]
-  bookingHolds        BookingHold[]
-  bookingHoldItems    BookingHoldItem[]
-  waitlistServices    WaitlistService[]
-  galleryItems        GalleryItem[]
-  offerPlanServices   OfferPlanService[]
-  customerPlanCredits CustomerPlanCredit[]
-  inventoryUsages     ServiceInventoryUsage[]
-  createdAt           DateTime                @default(now())
-  updatedAt           DateTime                @updatedAt
+/// Two levels: a top-level category (Manos) holds subcategories (Gelish);
+/// services always belong to a subcategory.
+model ServiceCategory {
+  id        String            @id @default(cuid())
+  name      String
+  parentId  String?
+  sortOrder Int               @default(0)
+  active    Boolean           @default(true)
+  parent    ServiceCategory?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children  ServiceCategory[] @relation("CategoryTree")
+  services  Service[]
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @default(now()) @updatedAt
 
-  @@index([active, category, sortOrder])
+  @@index([parentId, sortOrder])
+}
+
+model Service {
+  id               String              @id @default(cuid())
+  name             String
+  categoryId       String
+  description      String?
+  priceCents       Int
+  durationMinutes  Int
+  depositCents     Int                 @default(0)
+  sortOrder        Int                 @default(0)
+  active           Boolean             @default(true)
+  category         ServiceCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  photos           ServicePhoto[]
+  technicians      TechnicianService[]
+  appointments     Appointment[]
+  appointmentItems AppointmentItem[]
+  bookingHolds     BookingHold[]
+  bookingHoldItems BookingHoldItem[]
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@index([active, categoryId, sortOrder])
+}
+
+/// Up to six photos per service, stored in the Supabase Storage bucket.
+model ServicePhoto {
+  id        String   @id @default(cuid())
+  serviceId String
+  path      String   @unique
+  width     Int
+  height    Int
+  sortOrder Int      @default(0)
+  service   Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([serviceId, sortOrder])
 }
 
 model Technician {
   id               String              @id @default(cuid())
   name             String
   active           Boolean             @default(true)
-  bio              String?
   services         TechnicianService[]
   schedules        WorkSchedule[]
   timeOff          TimeOff[]
@@ -207,8 +181,6 @@ model Technician {
   appointmentItems AppointmentItem[]
   bookingHolds     BookingHold[]
   bookingHoldItems BookingHoldItem[]
-  waitlistServices WaitlistService[]
-  galleryItems     GalleryItem[]
   staffUser        StaffUser?
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
@@ -260,18 +232,11 @@ model Customer {
   birthMonth          Int?
   birthDay            Int?
   allergies           String?
-  drinkOptionId       String?
   registeredAt        DateTime?
   sessionsRevokedAt   DateTime?
   phoneVerifiedAt     DateTime?
-  drinkOption         DrinkOption?            @relation(fields: [drinkOptionId], references: [id], onDelete: SetNull)
-  coupons             CustomerCoupon[]
   appointments        Appointment[]
-  waitlistEntries     WaitlistEntry[]
   authChallenges      CustomerAuthChallenge[]
-  loyaltyAccount      LoyaltyAccount?
-  loyaltyTransactions LoyaltyTransaction[]
-  plans               CustomerPlan[]
   createdAt           DateTime                @default(now())
   updatedAt           DateTime                @default(now()) @updatedAt
 
@@ -293,42 +258,27 @@ model Appointment {
   bookedPriceCents      Int
   bookedDurationMinutes Int
   bookedDepositCents    Int
-  discountCents         Int                        @default(0)
-  planDiscountCents     Int                        @default(0)
-  loyaltyDiscountCents  Int                        @default(0)
-  couponDiscountCents   Int                        @default(0)
-  loyaltyPointsRedeemed Int                        @default(0)
-  loyaltyPointsEarned   Int                        @default(0)
   technicianId          String
-  customerPlanId        String?
   createdByStaffId      String?
   cancelledByStaffId    String?
-  layout                VisitLayout                @default(SEQUENTIAL)
   startAt               DateTime
   endAt                 DateTime
   status                AppointmentStatus          @default(PENDING)
   paymentStatus         PaymentStatus              @default(PENDING)
   paymentExpiresAt      DateTime?
   notes                 String?
-  referenceImageUrl     String?
   cancellationReason    String?
   cancellationSource    CancellationSource?
   cancelledAt           DateTime?
-  calendarEventId       String?
   customer              Customer                   @relation(fields: [customerId], references: [id])
   service               Service                    @relation(fields: [serviceId], references: [id])
   technician            Technician                 @relation(fields: [technicianId], references: [id])
-  customerPlan          CustomerPlan?              @relation(fields: [customerPlanId], references: [id], onDelete: SetNull)
   createdByStaff        StaffUser?                 @relation("AppointmentCreatedBy", fields: [createdByStaffId], references: [id], onDelete: SetNull)
   cancelledByStaff      StaffUser?                 @relation("AppointmentCancelledBy", fields: [cancelledByStaffId], references: [id], onDelete: SetNull)
   items                 AppointmentItem[]
-  photos                AppointmentPhoto[]
-  customerCoupon        CustomerCoupon?
   payments              Payment[]
   statusHistory         AppointmentStatusHistory[]
   notifications         NotificationOutbox[]
-  loyaltyTransactions   LoyaltyTransaction[]
-  inventoryMovements    InventoryMovement[]
   createdAt             DateTime                   @default(now())
   updatedAt             DateTime                   @updatedAt
 
@@ -336,7 +286,6 @@ model Appointment {
   @@index([startAt])
   @@index([customerId, startAt])
   @@index([status, paymentExpiresAt])
-  @@index([customerPlanId])
 }
 
 model AppointmentItem {
@@ -352,14 +301,10 @@ model AppointmentItem {
   bookedPriceCents      Int
   bookedDurationMinutes Int
   bookedDepositCents    Int
-  planCreditUsed        Boolean             @default(false)
-  planDiscountCents     Int                 @default(0)
   blocksSchedule        Boolean             @default(true)
-  inventoryConsumedAt   DateTime?
   appointment           Appointment         @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
   service               Service             @relation(fields: [serviceId], references: [id])
   technician            Technician          @relation(fields: [technicianId], references: [id])
-  inventoryMovements    InventoryMovement[]
   createdAt             DateTime            @default(now())
   updatedAt             DateTime            @default(now()) @updatedAt
 
@@ -387,14 +332,9 @@ model AppointmentStatusHistory {
 model Payment {
   id                String        @id @default(cuid())
   appointmentId     String
-  provider          String
-  externalId        String?       @unique
-  providerPaymentId String?       @unique
-  checkoutUrl       String?
-  providerStatus    String?
-  refundExternalId  String?
   amountCents       Int
-  method            PaymentMethod
+  /// Set by staff when the deposit is received.
+  method            PaymentMethod?
   status            PaymentStatus
   refundedAt        DateTime?
   appointment       Appointment   @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
@@ -409,7 +349,6 @@ model BookingHold {
   tokenHash            String            @unique
   serviceId            String
   technicianId         String
-  layout               VisitLayout       @default(SEQUENTIAL)
   startAt              DateTime
   endAt                DateTime
   visitDurationMinutes Int
@@ -442,41 +381,6 @@ model BookingHoldItem {
   @@index([technicianId, startAt, endAt])
 }
 
-model WaitlistEntry {
-  id                    String            @id @default(cuid())
-  customerId            String
-  managementTokenHash   String            @unique
-  status                WaitlistStatus    @default(ACTIVE)
-  layout                VisitLayout       @default(SEQUENTIAL)
-  dateFrom              String
-  dateTo                String
-  preferredStartMinutes Int?
-  preferredEndMinutes   Int?
-  notes                 String?
-  lastContactedAt       DateTime?
-  expiresAt             DateTime?
-  customer              Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  services              WaitlistService[]
-  createdAt             DateTime          @default(now())
-  updatedAt             DateTime          @default(now()) @updatedAt
-
-  @@index([status, dateFrom, dateTo])
-  @@index([customerId, createdAt])
-}
-
-model WaitlistService {
-  waitlistEntryId String
-  serviceId       String
-  technicianId    String?
-  position        Int
-  waitlistEntry   WaitlistEntry @relation(fields: [waitlistEntryId], references: [id], onDelete: Cascade)
-  service         Service       @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-  technician      Technician?   @relation(fields: [technicianId], references: [id], onDelete: SetNull)
-
-  @@id([waitlistEntryId, position])
-  @@index([serviceId, technicianId])
-}
-
 model CustomerAuthChallenge {
   id          String              @id @default(cuid())
   customerId  String?
@@ -496,161 +400,6 @@ model CustomerAuthChallenge {
   @@index([codeHash, expiresAt])
 }
 
-model GalleryItem {
-  id           String      @id @default(cuid())
-  title        String
-  description  String?
-  imageUrl     String
-  thumbnailUrl String?
-  serviceId    String?
-  technicianId String?
-  sortOrder    Int         @default(0)
-  featured     Boolean     @default(false)
-  active       Boolean     @default(true)
-  service      Service?    @relation(fields: [serviceId], references: [id], onDelete: SetNull)
-  technician   Technician? @relation(fields: [technicianId], references: [id], onDelete: SetNull)
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @default(now()) @updatedAt
-
-  @@index([active, featured, sortOrder])
-  @@index([serviceId])
-  @@index([technicianId])
-}
-
-model OfferPlan {
-  id                    String             @id @default(cuid())
-  type                  OfferPlanType
-  name                  String
-  description           String?
-  priceCents            Int
-  validDays             Int                @default(90)
-  billingIntervalMonths Int?
-  discountPercent       Int                @default(0)
-  loyaltyBonusPoints    Int                @default(0)
-  active                Boolean            @default(true)
-  services              OfferPlanService[]
-  customerPlans         CustomerPlan[]
-  createdAt             DateTime           @default(now())
-  updatedAt             DateTime           @default(now()) @updatedAt
-
-  @@index([active, type, name])
-}
-
-model OfferPlanService {
-  offerPlanId String
-  serviceId   String
-  quantity    Int
-  offerPlan   OfferPlan @relation(fields: [offerPlanId], references: [id], onDelete: Cascade)
-  service     Service   @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-
-  @@id([offerPlanId, serviceId])
-}
-
-model CustomerPlan {
-  id           String               @id @default(cuid())
-  customerId   String
-  offerPlanId  String
-  status       CustomerPlanStatus   @default(ACTIVE)
-  startsAt     DateTime             @default(now())
-  expiresAt    DateTime?
-  autoRenew    Boolean              @default(false)
-  customer     Customer             @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  offerPlan    OfferPlan            @relation(fields: [offerPlanId], references: [id])
-  credits      CustomerPlanCredit[]
-  appointments Appointment[]
-  createdAt    DateTime             @default(now())
-  updatedAt    DateTime             @default(now()) @updatedAt
-
-  @@index([customerId, status, expiresAt])
-  @@index([offerPlanId])
-}
-
-model CustomerPlanCredit {
-  customerPlanId String
-  serviceId      String
-  totalUses      Int
-  remainingUses  Int
-  customerPlan   CustomerPlan @relation(fields: [customerPlanId], references: [id], onDelete: Cascade)
-  service        Service      @relation(fields: [serviceId], references: [id])
-
-  @@id([customerPlanId, serviceId])
-}
-
-model LoyaltyAccount {
-  customerId       String   @id
-  points           Int      @default(0)
-  lifetimeEarned   Int      @default(0)
-  lifetimeRedeemed Int      @default(0)
-  customer         Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @default(now()) @updatedAt
-}
-
-model LoyaltyTransaction {
-  id            String                 @id @default(cuid())
-  customerId    String
-  appointmentId String?
-  type          LoyaltyTransactionType
-  points        Int
-  balanceAfter  Int
-  dedupeKey     String?                @unique
-  note          String?
-  customer      Customer               @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  appointment   Appointment?           @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-  createdAt     DateTime               @default(now())
-
-  @@index([customerId, createdAt])
-  @@index([appointmentId])
-}
-
-model InventoryItem {
-  id                     String                  @id @default(cuid())
-  name                   String
-  sku                    String?                 @unique
-  unit                   String                  @default("unidad")
-  quantityMilliunits     Int                     @default(0)
-  reorderLevelMilliunits Int                     @default(0)
-  costCents              Int                     @default(0)
-  active                 Boolean                 @default(true)
-  serviceUsages          ServiceInventoryUsage[]
-  movements              InventoryMovement[]
-  createdAt              DateTime                @default(now())
-  updatedAt              DateTime                @default(now()) @updatedAt
-
-  @@index([active, name])
-}
-
-model ServiceInventoryUsage {
-  serviceId          String
-  inventoryItemId    String
-  quantityMilliunits Int
-  service            Service       @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-  inventoryItem      InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
-
-  @@id([serviceId, inventoryItemId])
-}
-
-model InventoryMovement {
-  id                      String                @id @default(cuid())
-  inventoryItemId         String
-  appointmentId           String?
-  appointmentItemId       String?
-  staffUserId             String?
-  type                    InventoryMovementType
-  quantityDeltaMilliunits Int
-  balanceAfterMilliunits  Int
-  dedupeKey               String?               @unique
-  reason                  String?
-  inventoryItem           InventoryItem         @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
-  appointment             Appointment?          @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-  appointmentItem         AppointmentItem?      @relation(fields: [appointmentItemId], references: [id], onDelete: SetNull)
-  staffUser               StaffUser?            @relation(fields: [staffUserId], references: [id], onDelete: SetNull)
-  createdAt               DateTime              @default(now())
-
-  @@index([inventoryItemId, createdAt])
-  @@index([appointmentId])
-}
-
 model NotificationOutbox {
   id            String              @id @default(cuid())
   appointmentId String?
@@ -658,7 +407,6 @@ model NotificationOutbox {
   type          NotificationType
   channel       NotificationChannel
   recipient     String
-  subject       String?
   message       String
   payload       Json?
   status        NotificationStatus  @default(PENDING)
@@ -682,119 +430,4 @@ model RateLimitBucket {
   count       Int      @default(0)
   windowStart DateTime
   updatedAt   DateTime @default(now()) @updatedAt
-}
-
-model WebhookEvent {
-  id          String    @id @default(cuid())
-  provider    String
-  dedupeKey   String    @unique
-  payloadHash String
-  status      String    @default("RECEIVED")
-  lastError   String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @default(now()) @updatedAt
-  processedAt DateTime?
-
-  @@index([provider, createdAt])
-}
-
-model AuditLog {
-  id          String     @id @default(cuid())
-  staffUserId String?
-  action      String
-  entityType  String
-  entityId    String?
-  details     Json?
-  staffUser   StaffUser? @relation(fields: [staffUserId], references: [id], onDelete: SetNull)
-  createdAt   DateTime   @default(now())
-
-  @@index([entityType, entityId, createdAt])
-  @@index([staffUserId, createdAt])
-}
-
-enum CouponKind {
-  PERCENT
-  FIXED
-}
-
-enum CouponTrigger {
-  WELCOME
-  BIRTHDAY
-}
-
-enum CustomerCouponSource {
-  WELCOME
-  BIRTHDAY
-  STAFF
-  PROMO
-}
-
-model DrinkOption {
-  id          String     @id @default(cuid())
-  name        String
-  description String?
-  active      Boolean    @default(true)
-  sortOrder   Int        @default(0)
-  customers   Customer[]
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
-
-  @@index([active, sortOrder])
-}
-
-model Coupon {
-  id               String           @id @default(cuid())
-  name             String
-  description      String?
-  code             String?          @unique
-  kind             CouponKind
-  value            Int
-  minSubtotalCents Int              @default(0)
-  maxDiscountCents Int?
-  validDays        Int?
-  startsAt         DateTime?
-  endsAt           DateTime?
-  maxRedemptions   Int?
-  trigger          CouponTrigger?
-  active           Boolean          @default(true)
-  customerCoupons  CustomerCoupon[]
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
-
-  @@index([trigger, active])
-  @@index([active, createdAt])
-}
-
-model CustomerCoupon {
-  id              String               @id @default(cuid())
-  customerId      String
-  couponId        String
-  source          CustomerCouponSource
-  issueKey        String
-  issuedAt        DateTime             @default(now())
-  expiresAt       DateTime?
-  usedAt          DateTime?
-  revokedAt       DateTime?
-  appointmentId   String?              @unique
-  discountCents   Int                  @default(0)
-  issuedByStaffId String?
-  customer        Customer             @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  coupon          Coupon               @relation(fields: [couponId], references: [id], onDelete: Restrict)
-  appointment     Appointment?         @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-
-  @@unique([customerId, couponId, issueKey])
-  @@index([customerId, usedAt])
-  @@index([couponId, usedAt])
-}
-
-model AppointmentPhoto {
-  id                String      @id @default(cuid())
-  appointmentId     String
-  imageUrl          String
-  caption           String?
-  uploadedByStaffId String?
-  appointment       Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
-  createdAt         DateTime    @default(now())
-
-  @@index([appointmentId, createdAt])
 }

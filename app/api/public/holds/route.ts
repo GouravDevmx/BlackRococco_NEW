@@ -12,7 +12,6 @@ const itemSchema = z.object({
 });
 const createSchema = z.object({
   token: z.string().min(32).max(200),
-  layout: z.enum(["SEQUENTIAL", "PARALLEL"]),
   items: z.array(itemSchema).min(1).max(6),
   // The client's earlier hold tokens in this booking (see createOrMoveHold).
   replaces: z.array(z.string().min(32).max(200)).max(10).optional(),
@@ -29,7 +28,7 @@ export async function POST(request: Request) {
         fields: parsed.error.flatten().fieldErrors,
       });
     }
-    return jsonResponse(await createOrMoveHold(parsed.data), { status: 201 });
+    return jsonResponse({ quote: await createOrMoveHold(parsed.data) }, { status: 201 });
   });
 }
 

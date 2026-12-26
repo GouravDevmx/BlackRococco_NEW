@@ -9,7 +9,7 @@ const servicesData = [
   {
     id: "seed-manicure-gel",
     name: "Manicure gel",
-    category: "Manos",
+    categoryId: "seed-cat-gel",
     description: "Preparación, forma y gel semipermanente con acabado de larga duración.",
     priceCents: 45000,
     durationMinutes: 60,
@@ -19,7 +19,7 @@ const servicesData = [
   {
     id: "seed-pedicure-spa",
     name: "Pedicure spa",
-    category: "Pies",
+    categoryId: "seed-cat-pedicure",
     description: "Pedicure completo con exfoliación, hidratación y esmaltado.",
     priceCents: 55000,
     durationMinutes: 75,
@@ -29,7 +29,7 @@ const servicesData = [
   {
     id: "seed-acrilicas",
     name: "Uñas acrílicas",
-    category: "Extensiones",
+    categoryId: "seed-cat-extensiones",
     description: "Set completo de acrílico, limado y color liso.",
     priceCents: 75000,
     durationMinutes: 120,
@@ -39,7 +39,7 @@ const servicesData = [
   {
     id: "seed-retiro-gel",
     name: "Retiro de gel",
-    category: "Retiros",
+    categoryId: "seed-cat-retiros",
     description: "Retiro seguro de gel con cuidado de la uña natural.",
     priceCents: 18000,
     durationMinutes: 30,
@@ -48,10 +48,19 @@ const servicesData = [
   },
 ];
 
+const categoriesData = [
+  { id: "seed-cat-manos", name: "Manos", parentId: null, sortOrder: 10 },
+  { id: "seed-cat-pies", name: "Pies", parentId: null, sortOrder: 20 },
+  { id: "seed-cat-gel", name: "Gel", parentId: "seed-cat-manos", sortOrder: 10 },
+  { id: "seed-cat-extensiones", name: "Extensiones", parentId: "seed-cat-manos", sortOrder: 20 },
+  { id: "seed-cat-retiros", name: "Retiros", parentId: "seed-cat-manos", sortOrder: 30 },
+  { id: "seed-cat-pedicure", name: "Pedicure", parentId: "seed-cat-pies", sortOrder: 10 },
+];
+
 const techniciansData = [
-  { id: "seed-sofia", name: "Sofía", bio: "Especialista en gel y diseños minimalistas." },
-  { id: "seed-mariana", name: "Mariana", bio: "Especialista en acrílico y extensiones." },
-  { id: "seed-camila", name: "Camila", bio: "Especialista en manicure y pedicure spa." },
+  { id: "seed-sofia", name: "Sofía" },
+  { id: "seed-mariana", name: "Mariana" },
+  { id: "seed-camila", name: "Camila" },
 ];
 
 async function seedCatalog() {
@@ -69,6 +78,10 @@ async function seedCatalog() {
     },
     update: {},
   });
+
+  for (const category of categoriesData) {
+    await prisma.serviceCategory.upsert({ where: { id: category.id }, create: category, update: {} });
+  }
 
   const services: Awaited<ReturnType<typeof prisma.service.upsert>>[] = [];
   for (const service of servicesData) {

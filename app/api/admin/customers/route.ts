@@ -28,13 +28,17 @@ export async function GET(request: Request) {
       const customer = await db.customer.findUnique({
         where: { id: parsed.data.id },
         include: {
-          drinkOption: { select: { name: true } },
           appointments: {
             orderBy: { startAt: "desc" },
             take: 50,
-            include: {
-              service: { select: { id: true, name: true, category: true } },
-              technician: { select: { id: true, name: true } },
+            select: {
+              id: true,
+              reference: true,
+              startAt: true,
+              status: true,
+              bookedServiceName: true,
+              bookedPriceCents: true,
+              technician: { select: { name: true } },
             },
           },
         },
@@ -67,7 +71,7 @@ export async function GET(request: Request) {
           appointments: {
             orderBy: { startAt: "desc" },
             take: 1,
-            select: { startAt: true, status: true, service: { select: { name: true } } },
+            select: { startAt: true, status: true, bookedServiceName: true },
           },
         },
       }),

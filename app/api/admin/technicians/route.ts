@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { writeAudit } from "@/lib/audit";
 import { requirePermission, requireStaff } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
@@ -23,7 +22,6 @@ const scheduleSchema = z.object({
 });
 const technicianFields = z.object({
   name: z.string().trim().min(2).max(100),
-  bio: z.union([z.string().trim().max(500), z.literal(""), z.null()]).optional(),
   active: z.boolean().default(true),
   serviceIds: z.array(z.string().min(1)).max(100).default([]),
   schedules: z.array(scheduleSchema).max(50).default([]),
@@ -31,7 +29,6 @@ const technicianFields = z.object({
 const updateSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(2).max(100).optional(),
-  bio: z.union([z.string().trim().max(500), z.literal(""), z.null()]).optional(),
   active: z.boolean().optional(),
   serviceIds: z.array(z.string().min(1)).max(100).optional(),
   schedules: z.array(scheduleSchema).max(50).optional(),
@@ -123,7 +120,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return apiHandler(request, async () => {
     assertSameOrigin(request);
-    const user = await requirePermission("team:write");
+    await requirePermission("team:write");
     const parsed = technicianFields.safeParse(await readJson(request));
     if (!parsed.success) {
       throw new AppError("Revisa los datos de la especialista.", 400, "INVALID_TECHNICIAN_INPUT", {
@@ -140,19 +137,11 @@ export async function POST(request: Request) {
       const created = await tx.technician.create({
         data: {
           name: parsed.data.name,
-          bio: parsed.data.bio || null,
           active: parsed.data.active,
           services: { create: uniqueServiceIds.map((serviceId) => ({ serviceId })) },
           schedules: { create: schedules },
         },
         include: technicianInclude,
-      });
-      await writeAudit(tx, {
-        staffUserId: user.id,
-        action: "technician.create",
-        entityType: "Technician",
-        entityId: created.id,
-        details: { name: created.name },
       });
       return created;
     });
@@ -163,7 +152,7 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   return apiHandler(request, async () => {
     assertSameOrigin(request);
-    const user = await requirePermission("team:write");
+    await requirePermission("team:write");
     const parsed = updateSchema.safeParse(await readJson(request));
     if (!parsed.success) {
       throw new AppError("Revisa los datos de la especialista.", 400, "INVALID_TECHNICIAN_INPUT", {
@@ -242,16 +231,8 @@ export async function PATCH(request: Request) {
         where: { id },
         data: {
           ...patch,
-          ...(patch.bio !== undefined ? { bio: patch.bio || null } : {}),
         },
         include: technicianInclude,
-      });
-      await writeAudit(tx, {
-        staffUserId: user.id,
-        action: "technician.update",
-        entityType: "Technician",
-        entityId: id,
-        details: { ...patch, serviceIds: uniqueServiceIds, schedules },
       });
       return updated;
     });

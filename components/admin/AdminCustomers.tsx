@@ -3,7 +3,6 @@
 import { useCallback, useState } from "react";
 import { useLoad } from "@/lib/use-load";
 import { adminApi, statusLabels } from "./api";
-import AdminCustomerCoupons from "./AdminCustomerCoupons";
 import { userMessage } from "@/lib/user-message";
 
 type CustomerListItem = {
@@ -13,7 +12,7 @@ type CustomerListItem = {
   phoneE164: string | null;
   email: string | null;
   appointmentCount: number;
-  lastAppointment: { startAt: string; status: string; service: { name: string } } | null;
+  lastAppointment: { startAt: string; status: string; bookedServiceName: string } | null;
 };
 type CustomerDetail = {
   id: string;
@@ -26,19 +25,17 @@ type CustomerDetail = {
   birthMonth: number | null;
   birthDay: number | null;
   registeredAt: string | null;
-  drinkOption: { name: string } | null;
   appointments: {
     id: string;
     reference: string;
     startAt: string;
     status: string;
-    paymentStatus: string;
-    service: { name: string; category: string };
+    bookedServiceName: string;
     technician: { name: string };
   }[];
 };
 
-export default function AdminCustomers({ locale, timezone, currency = "MXN" }: { locale: string; timezone: string; currency?: string }) {
+export default function AdminCustomers({ locale, timezone }: { locale: string; timezone: string }) {
   const [customers, setCustomers] = useState<CustomerListItem[]>([]);
   const [selected, setSelected] = useState<CustomerDetail | null>(null);
   const [search, setSearch] = useState("");
@@ -75,7 +72,7 @@ export default function AdminCustomers({ locale, timezone, currency = "MXN" }: {
 
   return (
     <div className="admin-section">
-      <div className="section-toolbar"><div><h2>Clientes</h2><p>Historial consolidado por teléfono normalizado.</p></div></div>
+      <div className="section-toolbar"><div><h2>Clientes</h2><p>Cada clienta con su historial de citas.</p></div></div>
       <form className="filter-bar" onSubmit={(event) => { event.preventDefault(); setPage(1); load(); }}><label className="filter-search">Buscar<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nombre, teléfono o correo" /></label><button className="button secondary">Buscar</button></form>
       {error ? <div className="alert error">{error}</div> : null}
       <div className="customer-layout">
@@ -91,7 +88,7 @@ export default function AdminCustomers({ locale, timezone, currency = "MXN" }: {
           {pages > 1 ? <div className="pagination"><button className="button secondary" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Anterior</button><span>{page} / {pages}</span><button className="button secondary" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Siguiente</button></div> : null}
         </div>
         <aside className="detail-panel">
-          {selected ? <><div className="detail-panel-head"><div><h3>{selected.name}</h3><p>{selected.phoneDisplay || selected.phone}</p></div><button className="icon-button" type="button" onClick={() => setSelected(null)}>×</button></div><dl className="admin-details"><div><dt>Teléfono normalizado</dt><dd>{selected.phoneE164 || "No disponible"}</dd></div><div><dt>Correo</dt><dd>{selected.email || "No registrado"}</dd></div><div><dt>Cuenta</dt><dd>{selected.registeredAt ? "Registrada" : "Invitada"}</dd></div><div><dt>Cumpleaños</dt><dd>{selected.birthMonth && selected.birthDay ? `${selected.birthDay}/${selected.birthMonth}` : "Sin registrar"}</dd></div><div><dt>Bebida</dt><dd>{selected.drinkOption?.name || "Sin preferencia"}</dd></div></dl>{selected.allergies ? <div className="client-care-alert"><strong>Alergias o sensibilidades</strong><p>{selected.allergies}</p></div> : null}<AdminCustomerCoupons customerId={selected.id} locale={locale} currency={currency} /><h4>Historial de citas</h4><div className="history">{selected.appointments.map((appointment) => <div className="history-item" key={appointment.id}><span>{appointment.service.name} · {appointment.technician.name}</span><small>{new Intl.DateTimeFormat(locale, { timeZone: timezone, dateStyle: "medium", timeStyle: "short" }).format(new Date(appointment.startAt))} · {statusLabels[appointment.status] || appointment.status}</small><p>{appointment.reference}</p></div>)}</div></> : <div className="empty-state compact"><strong>Selecciona un cliente</strong><span>Consulta hasta 50 citas recientes.</span></div>}
+          {selected ? <><div className="detail-panel-head"><div><h3>{selected.name}</h3><p>{selected.phoneDisplay || selected.phone}</p></div><button className="icon-button" type="button" onClick={() => setSelected(null)}>×</button></div><dl className="admin-details"><div><dt>Correo</dt><dd>{selected.email || "No registrado"}</dd></div><div><dt>Cuenta</dt><dd>{selected.registeredAt ? "Registrada" : "Invitada"}</dd></div><div><dt>Cumpleaños</dt><dd>{selected.birthMonth && selected.birthDay ? `${selected.birthDay}/${selected.birthMonth}` : "Sin registrar"}</dd></div></dl>{selected.allergies ? <div className="client-care-alert"><strong>Alergias o cuidados</strong><p>{selected.allergies}</p></div> : null}<h4>Historial de citas</h4><div className="history">{selected.appointments.map((appointment) => <div className="history-item" key={appointment.id}><span>{appointment.bookedServiceName}, con {appointment.technician.name}</span><small>{new Intl.DateTimeFormat(locale, { timeZone: timezone, dateStyle: "medium", timeStyle: "short" }).format(new Date(appointment.startAt))} · {statusLabels[appointment.status] || appointment.status}</small><p>{appointment.reference}</p></div>)}</div></> : <div className="empty-state compact"><strong>Selecciona un cliente</strong><span>Consulta hasta 50 citas recientes.</span></div>}
         </aside>
       </div>
     </div>

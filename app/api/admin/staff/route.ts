@@ -2,7 +2,6 @@ import bcrypt from "bcryptjs";
 import type { Prisma, Role } from "@prisma/client";
 import { z } from "zod";
 import { requirePermission } from "@/lib/auth";
-import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
@@ -66,7 +65,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return apiHandler(request, async () => {
     assertSameOrigin(request);
-    const actor = await requirePermission("staff:write");
+    await requirePermission("staff:write");
     const parsed = createSchema.safeParse(await readJson(request));
     if (!parsed.success) throw new AppError("Revisa los datos de la cuenta.", 400, "INVALID_STAFF_INPUT");
     assertStrongPassword(parsed.data.temporaryPassword);
@@ -87,13 +86,6 @@ export async function POST(request: Request) {
           passwordChangedAt: null,
         },
         select: { id: true, name: true, email: true, role: true, active: true, technicianId: true, mustChangePassword: true },
-      });
-      await writeAudit(tx, {
-        staffUserId: actor.id,
-        action: "staff.create",
-        entityType: "StaffUser",
-        entityId: created.id,
-        details: { email: created.email, role: created.role },
       });
       return created;
     });
@@ -158,13 +150,6 @@ export async function PATCH(request: Request) {
           ...(parsed.data.active === false || (parsed.data.role && parsed.data.role !== current.role) ? { sessionsRevokedAt: new Date() } : {}),
         },
         select: { id: true, name: true, email: true, role: true, active: true, technicianId: true, mustChangePassword: true },
-      });
-      await writeAudit(tx, {
-        staffUserId: actor.id,
-        action: "staff.update",
-        entityType: "StaffUser",
-        entityId: current.id,
-        details: { role: updated.role, active: updated.active, passwordReset: Boolean(passwordHash) },
       });
       return updated;
     });

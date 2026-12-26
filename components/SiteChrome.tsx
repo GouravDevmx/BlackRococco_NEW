@@ -7,10 +7,9 @@ import { whatsappLink } from "@/lib/contact";
 
 const NAV = [
   { href: "/#servicios", label: "Servicios", match: "/#servicios" },
-  { href: "/gallery", label: "Galería", match: "/gallery" },
   { href: "/appointment", label: "Mi cita", match: "/appointment" },
-  { href: "/customer", label: "Mi cuenta", match: "/customer" },
 ];
+const ACCOUNT = { href: "/customer", label: "Mi cuenta", match: "/customer" };
 
 function Wordmark({ name, light = false }: { name: string; light?: boolean }) {
   return (
@@ -36,6 +35,7 @@ export default function SiteChrome({
   phone,
   address,
   instagram,
+  accountsReady,
 }: {
   children: React.ReactNode;
   salonName: string;
@@ -43,8 +43,11 @@ export default function SiteChrome({
   phone?: string | null;
   address?: string | null;
   instagram?: string;
+  /** "Mi cuenta" appears only once client sign-in codes can be delivered. */
+  accountsReady: boolean;
 }) {
   const pathname = usePathname();
+  const nav = accountsReady ? [...NAV, ACCOUNT] : NAV;
   // The menu remembers which page it was opened on, so navigating closes it.
   const [openedOn, setOpenedOn] = useState<string | null>(null);
   const menuOpen = openedOn === pathname;
@@ -149,7 +152,7 @@ export default function SiteChrome({
         <div className="container nav-inner">
           <div className="nav-brand" inert={menuOpen}><Wordmark name={salonName} /></div>
           <nav className="site-nav" aria-label="Navegación principal" inert={menuOpen}>
-            {NAV.map((item) => <Link key={item.href} href={item.href} aria-current={current(item.match)}>{item.label}</Link>)}
+            {nav.map((item) => <Link key={item.href} href={item.href} aria-current={current(item.match)}>{item.label}</Link>)}
             <Link className="button small" href="/booking">Reservar</Link>
           </nav>
           <button
@@ -168,7 +171,7 @@ export default function SiteChrome({
 
       <div id="mobile-menu" ref={menuRef} className={`mobile-menu ${menuOpen ? "open" : ""}`} hidden={!menuOpen}>
         <nav aria-label="Menú móvil">
-          {NAV.map((item) => <Link key={item.href} href={item.href} onClick={() => chooseFromMenu(item.href)}>{item.label}</Link>)}
+          {nav.map((item) => <Link key={item.href} href={item.href} onClick={() => chooseFromMenu(item.href)}>{item.label}</Link>)}
         </nav>
         <div className="action-row">
           <Link className="button large" href="/booking" onClick={() => chooseFromMenu("/booking")}>Reserva tu experiencia</Link>
@@ -189,14 +192,13 @@ export default function SiteChrome({
             <div>
               <h3>Estudio</h3>
               <Link href="/#servicios">Servicios</Link>
-              <Link href="/gallery">Galería</Link>
               <Link href="/booking">Reservar</Link>
               <Link href="/#preguntas">Preguntas frecuentes</Link>
             </div>
             <div>
               <h3>Tu cita</h3>
               <Link href="/appointment">Consultar o cancelar</Link>
-              <Link href="/customer">Mi cuenta</Link>
+              {accountsReady ? <Link href="/customer">Mi cuenta</Link> : null}
             </div>
             <div>
               <h3>Contacto</h3>

@@ -5,12 +5,11 @@ import { SignJWT, jwtVerify } from "jose";
 import { sessionRevoked, tokenIssuedAtMs } from "./auth";
 import { db } from "./db";
 import { AppError } from "./errors";
-import { enqueueCustomNotification, processNotificationOutbox } from "./notifications/service";
+import { enqueueLoginCode, notificationMode, processNotificationOutbox, whatsappApiConfigured } from "./notifications/service";
 import { maskedPhone, normalizePhone } from "./phone";
 import { hashToken, randomToken, safeEqualHex } from "./security";
 import { getSalonSettings } from "./settings";
 import { withSerializableRetry } from "./transaction";
-import { issueWelcomeCoupon } from "./coupons/service";
 
 const COOKIE = "salon_customer_session";
 const SESSION_DAYS = 30;
@@ -25,7 +24,7 @@ function codeHash(challengeId: string, code: string) {
   return hashToken(`${challengeId}:${code}:${process.env.SESSION_SECRET || ""}`);
 }
 
-export async function createCustomerSession(customerId: string) {
+async function createCustomerSession(customerId: string) {
   const token = await new SignJWT({ scope: "customer:portal", iat_ms: Date.now() })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(customerId)
@@ -47,7 +46,7 @@ export async function clearCustomerSession() {
   (await cookies()).delete(COOKIE);
 }
 
-export async function getCustomerSessionId(): Promise<string | null> {
+async function getCustomerSessionId(): Promise<string | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   try {
@@ -72,36 +71,26 @@ export async function requireCustomerSession() {
 type SignupData = { name: string; phoneDisplay: string; birthMonth: number | null; birthDay: number | null };
 
 /**
- * Client codes go by WhatsApp (CUSTOMER_AUTH_CHANNEL=whatsapp). The console
- * channel only prints the code in server logs and is limited to development.
+ * "Mi cuenta" works only when login codes can be delivered on their own: WhatsApp
+ * sending is connected with an approved login-code template. In development the
+ * console channel prints the code in the server log instead.
  */
+export function customerAccountsReady() {
+  const mode = notificationMode();
+  if (mode === "whatsapp") return whatsappApiConfigured() && Boolean(process.env.WHATSAPP_TEMPLATE_CUSTOMER_LOGIN_CODE?.trim());
+  if (mode === "console") return process.env.NODE_ENV !== "production" || process.env.ALLOW_CONSOLE_CUSTOMER_AUTH === "true";
+  return false;
+}
+
 function authChannel(): CustomerAuthChannel {
-  const configured = (process.env.CUSTOMER_AUTH_CHANNEL || process.env.NOTIFICATION_PROVIDER || "console").toLowerCase();
-  if (configured === "whatsapp") {
-    // Say so before promising a code that cannot be sent (no token, number or login template yet).
-    if (!whatsappLoginReady()) throw unavailable();
-    return "WHATSAPP";
+  if (!customerAccountsReady()) {
+    throw new AppError(
+      "Las cuentas de clientas todavía no están disponibles. Puedes reservar sin cuenta y consultar tu cita en “Mi cita”.",
+      503,
+      "CUSTOMER_AUTH_CHANNEL_UNAVAILABLE",
+    );
   }
-  if (process.env.NODE_ENV !== "production" || process.env.ALLOW_CONSOLE_CUSTOMER_AUTH === "true") return "CONSOLE";
-  throw unavailable();
-}
-
-function unavailable() {
-  return new AppError(
-    "El acceso de clientes por WhatsApp aún no está configurado. Puedes reservar sin cuenta o escribirnos y te ayudamos.",
-    503,
-    "CUSTOMER_AUTH_CHANNEL_UNAVAILABLE",
-  );
-}
-
-/** WhatsApp Cloud API credentials and the approved login-code template are all set. */
-export function whatsappLoginReady() {
-  return Boolean(
-    process.env.WHATSAPP_ACCESS_TOKEN?.trim()
-      && process.env.WHATSAPP_PHONE_NUMBER_ID?.trim()
-      && process.env.WHATSAPP_GRAPH_VERSION?.trim()
-      && process.env.WHATSAPP_TEMPLATE_CUSTOMER_LOGIN_CODE?.trim(),
-  );
+  return notificationMode() === "whatsapp" ? "WHATSAPP" : "CONSOLE";
 }
 
 async function sendCode(input: {
@@ -126,14 +115,11 @@ async function sendCode(input: {
       expiresAt,
     },
   });
-  await enqueueCustomNotification({
-    type: "CUSTOMER_LOGIN_CODE",
-    channel: channel === "WHATSAPP" ? "WHATSAPP" : "CONSOLE",
+  await enqueueLoginCode({
     recipient: input.phoneE164,
-    subject: `${settings.name}: código de acceso`,
     message: `${code} es tu código de ${settings.name}. Vence en ${settings.customerLoginCodeMinutes} minutos.`,
+    code,
     dedupeKey: `customer-login:${challengeId}`,
-    payload: { parameters: [code], buttonParameter: code },
   });
   await processNotificationOutbox(1).catch(() => undefined);
   return {
@@ -147,24 +133,19 @@ async function sendCode(input: {
 }
 
 /**
- * Login by WhatsApp number (or the email on file). Unknown numbers get the same
- * response as known ones so the form cannot be used to discover clients.
+ * Login by WhatsApp number. Unknown numbers get the same response as known ones
+ * so the form cannot be used to discover clients.
  */
-export async function requestCustomerLogin(identifierInput: string) {
-  const identifier = identifierInput.trim().toLowerCase();
+export async function requestCustomerLogin(phoneInput: string) {
+  authChannel();
   let customer = null;
-  if (identifier.includes("@")) {
-    customer = await db.customer.findFirst({ where: { email: { equals: identifier, mode: "insensitive" } } });
-  } else {
-    try {
-      customer = await db.customer.findUnique({ where: { phoneE164: normalizePhone(identifierInput).e164 } });
-    } catch {
-      customer = null;
-    }
+  try {
+    customer = await db.customer.findUnique({ where: { phoneE164: normalizePhone(phoneInput).e164 } });
+  } catch {
+    customer = null;
   }
-  const phoneE164 = customer?.phoneE164 || null;
-  if (!customer || !phoneE164) return { requestId: randomToken(18), accepted: true, destination: null };
-  return sendCode({ customerId: customer.id, phoneE164 });
+  if (!customer?.phoneE164) return { requestId: randomToken(18), accepted: true, destination: null };
+  return sendCode({ customerId: customer.id, phoneE164: customer.phoneE164 });
 }
 
 /**
@@ -266,8 +247,7 @@ export async function verifyCustomerLogin(requestId: string, code: string) {
       });
     }
 
-    const welcome = firstRegistration ? await issueWelcomeCoupon(tx, customer.id, now) : null;
-    return { customerId: customer.id, newAccount: firstRegistration, welcomeCouponId: welcome?.id ?? null };
+    return { customerId: customer.id, newAccount: firstRegistration };
   });
   if (!result) throw new AppError("El código no es válido o venció.", 401, "INVALID_CUSTOMER_LOGIN_CODE");
   await createCustomerSession(result.customerId);

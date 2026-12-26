@@ -5,11 +5,11 @@ import CustomerAuth from "./customer/CustomerAuth";
 import CustomerProfile, { type PortalData } from "./customer/CustomerProfile";
 import { userMessage } from "@/lib/user-message";
 
-export default function CustomerPortal({ salonName, salonWhatsapp = null, salonPhone = null }: { salonName: string; salonWhatsapp?: string | null; salonPhone?: string | null }) {
+export default function CustomerPortal() {
   const [data, setData] = useState<PortalData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [welcome, setWelcome] = useState<{ newAccount: boolean; welcomeCoupon: boolean } | null>(null);
+  const [welcome, setWelcome] = useState<{ newAccount: boolean } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -62,5 +62,5 @@ export default function CustomerPortal({ salonName, salonWhatsapp = null, salonP
       />
     );
   }
-  return <CustomerProfile data={data} salonName={salonName} salonWhatsapp={salonWhatsapp} salonPhone={salonPhone} welcome={welcome} onReload={load} onLogout={() => void logout()} />;
+  return <CustomerProfile data={data} welcome={welcome} onReload={load} onLogout={() => void logout()} />;
 }

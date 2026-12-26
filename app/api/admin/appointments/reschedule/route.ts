@@ -14,9 +14,7 @@ const itemSchema = z.object({
 
 const schema = z.object({
   id: z.string().min(1).max(100),
-  layout: z.enum(["SEQUENTIAL", "PARALLEL"]),
   items: z.array(itemSchema).min(1).max(6),
-  reason: z.string().trim().max(300).optional(),
 });
 
 export async function PATCH(request: Request) {
@@ -31,14 +29,7 @@ export async function PATCH(request: Request) {
       });
     }
 
-    const { id, layout, items, reason } = parsed.data;
-    const appointment = await rescheduleAppointment({
-      appointmentId: id,
-      layout,
-      items,
-      reason,
-      actor: user,
-    });
+    const appointment = await rescheduleAppointment({ appointmentId: parsed.data.id, items: parsed.data.items, actor: user });
 
     return jsonResponse({ appointment: adminAppointmentDto(appointment, user) });
   });

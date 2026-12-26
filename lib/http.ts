@@ -18,11 +18,11 @@ export function jsonResponse(data: unknown, init: ResponseInit = {}): Response {
   return Response.json(data, { ...init, headers });
 }
 
-export function requestId(request?: Request): string {
+function requestId(request?: Request): string {
   return request?.headers.get("x-request-id") || randomUUID();
 }
 
-export function errorResponse(error: unknown, id: string = randomUUID()): Response {
+function errorResponse(error: unknown, id: string = randomUUID()): Response {
   const appError = asAppError(error);
   if (appError.status >= 500) {
     console.error("API_ERROR", { requestId: id, code: appError.code, error });

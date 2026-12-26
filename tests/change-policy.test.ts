@@ -18,8 +18,8 @@ describe("cancellation window copy", () => {
   });
 
   it("is the sentence the homepage promise and the FAQ use", () => {
-    expect(CHANGE_POLICY).toBe("Cancela en línea. Para cambiar tu horario, comunícate con el estudio.");
-    expect(brand.trust.some((item) => item.text === CHANGE_POLICY)).toBe(true);
+    expect(CHANGE_POLICY).toBe("Para cambiar tu horario, comunícate con el estudio.");
+    expect(brand.trust.some((item) => item.text === `Cancela en línea. ${CHANGE_POLICY}`)).toBe(true);
     const answer = faqItems(4).find((item) => /cancelar o cambiar/i.test(item.q))!.a;
     expect(answer).toContain(CHANGE_POLICY);
     expect(answer).toContain("hasta 4 horas antes de tu cita");

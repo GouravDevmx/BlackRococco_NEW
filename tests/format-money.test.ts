@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { formatMoney } from "../lib/format-money";
-import { couponLabel } from "../lib/coupons/math";
 
 describe("formatMoney", () => {
   it("never rounds a price with cents", () => {
@@ -11,9 +10,6 @@ describe("formatMoney", () => {
   it("drops decimals only for whole amounts", () => {
     expect(formatMoney(45000)).toBe("$450");
     expect(formatMoney(0)).toBe("$0");
-  });
-  it("is used for fixed coupon labels", () => {
-    expect(couponLabel({ kind: "FIXED", value: 12550, minSubtotalCents: 0, maxDiscountCents: null })).toBe("$125.50 de descuento");
   });
 });
 

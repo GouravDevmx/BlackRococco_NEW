@@ -1,60 +1,65 @@
 import { describe, expect, it, vi } from "vitest";
 import { db } from "../../lib/db";
-
-vi.mock("@/lib/auth", async () => {
-  const actual = await vi.importActual<typeof import("../../lib/auth")>("../../lib/auth");
-  return { ...actual, requirePermission: vi.fn(async () => ({ id: "upgrade-owner", name: "Owner", email: "o@example.test", role: "OWNER" })) };
-});
-
-import { GET as notificationsGet } from "../../app/api/admin/notifications/route";
 import { appointmentInclude, publicAppointmentDto } from "../../lib/dto";
 import { processNotificationOutbox } from "../../lib/notifications/service";
+import { publicCatalog } from "../../lib/public-catalog";
 import { getSalonSettings } from "../../lib/settings";
 
 /**
- * BR-06: a database with 1.3.x data, upgraded to this release, still works.
+ * A database with 1.4.x data, upgraded to 1.5, still works.
  * Run by scripts/upgrade-check.sh (UPGRADE_CHECK=true) against a disposable database.
  */
-describe("upgrade from 1.3.x data", () => {
-  it("adds the new notification columns without touching existing rows", async () => {
-    const rows = await db.notificationOutbox.findMany({ where: { id: { startsWith: "legacy-" } }, orderBy: { id: "asc" } });
-    expect(rows.map((row) => [row.id, row.status, row.attempts, row.failureKind, row.lastAttemptAt])).toEqual([
-      ["legacy-n1", "PENDING", 0, null, null],
-      ["legacy-n2", "FAILED", 3, null, null],
-      ["legacy-n3", "SENT", 1, null, null],
+describe("upgrade from 1.4.x data", () => {
+  it("existing services sit under 'Servicios' with one subcategory per old category, and clients still see them", async () => {
+    const top = await db.serviceCategory.findMany({ where: { parentId: null } });
+    expect(top.map((category) => category.name)).toEqual(["Servicios"]);
+    const subs = await db.serviceCategory.findMany({ where: { parentId: top[0].id }, orderBy: { sortOrder: "asc" }, include: { services: { orderBy: { id: "asc" } } } });
+    expect(subs.map((sub) => [sub.name, sub.services.map((service) => service.id)])).toEqual([
+      ["Manicura Rusa", ["legacy-s1", "legacy-s2"]],
+      ["Pedicura", ["legacy-s3"]],
+    ]);
+    const catalog = await publicCatalog();
+    expect(catalog.categories[0].subcategories.flatMap((sub) => sub.services.map((service) => service.id))).toEqual(["legacy-s1", "legacy-s2", "legacy-s3"]);
+    expect(catalog.technicians.map((technician) => technician.name)).toEqual(["Mariana"]);
+  });
+
+  it("payments keep their money facts: pending has no method yet, online becomes card, cash stays cash", async () => {
+    const payments = await db.payment.findMany({ where: { id: { startsWith: "legacy-p" } }, orderBy: { id: "asc" } });
+    expect(payments.map((payment) => [payment.id, payment.method, payment.status, payment.amountCents])).toEqual([
+      ["legacy-p1", null, "PENDING", 15000],
+      ["legacy-p2", "CARD", "PAID", 15000],
+      ["legacy-p3", "CASH", "PAID", 15000],
     ]);
   });
 
-  it("existing appointments and payments render with correct payment guidance", async () => {
+  it("existing appointments render with the right deposit guidance", async () => {
     const settings = await getSalonSettings();
     const load = (id: string) => db.appointment.findUniqueOrThrow({ where: { id }, include: appointmentInclude });
     const pending = publicAppointmentDto(await load("legacy-a1"), settings);
+    expect(pending).toMatchObject({ status: "PENDING", depositDue: true });
     expect(pending.paymentDueAt).not.toBeNull();
-    expect(pending.paymentActions.manual).toBe(true);
-    expect(pending.items).toHaveLength(1); // legacy single-service record without items
     const paid = publicAppointmentDto(await load("legacy-a2"), settings);
-    expect(paid.status).toBe("CONFIRMED");
-    expect(paid.paymentDueAt).toBeNull();
-    expect(paid.paymentActions).toEqual({ canPay: false, canRetry: false, preparing: false, manual: false });
-    const noDeadline = publicAppointmentDto(await load("legacy-a3"), settings);
-    expect(noDeadline.paymentDueAt).toBeNull();
-    expect(noDeadline.paymentActions.manual).toBe(true);
+    expect(paid).toMatchObject({ status: "CONFIRMED", depositDue: false, paymentDueAt: null });
+    expect(paid.items).toHaveLength(1);
   });
 
-  it("the staff log masks legacy rows and does not show their raw provider text", async () => {
-    const response = await notificationsGet(new Request("http://localhost:3000/api/admin/notifications?limit=100"));
-    const text = await response.text();
-    expect(response.status).toBe(200);
-    expect(text).not.toMatch(/ECONNREFUSED|3310000001|Recordatorio\\./);
-    expect(text).toContain("Error registrado antes de esta versión");
+  it("the client, her allergy note and the settings survive; messages of removed features are gone", async () => {
+    expect(await db.customer.findUniqueOrThrow({ where: { id: "legacy-c1" } })).toMatchObject({ name: "Clienta Antigua", allergies: "Látex" });
+    expect(await getSalonSettings()).toMatchObject({ name: "Black Rococó", manualPaymentInstructions: "Transferencia a la cuenta del estudio." });
+    const rows = await db.notificationOutbox.findMany({ where: { id: { startsWith: "legacy-" } }, orderBy: { id: "asc" } });
+    expect(rows.map((row) => [row.id, row.status])).toEqual([["legacy-n1", "PENDING"], ["legacy-n2", "FAILED"], ["legacy-n3", "SENT"]]);
   });
 
-  it("pending and failed messages queued before the upgrade are delivered by the new worker", async () => {
+  it("new tables are closed to the public Supabase API", async () => {
+    const tables = await db.$queryRaw<{ relname: string; relrowsecurity: boolean }[]>`
+      SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('ServiceCategory', 'ServicePhoto') ORDER BY relname`;
+    expect(tables).toEqual([{ relname: "ServiceCategory", relrowsecurity: true }, { relname: "ServicePhoto", relrowsecurity: true }]);
+  });
+
+  it("a pending message queued before the upgrade is delivered by the new worker", async () => {
     process.env.NOTIFICATION_PROVIDER = "console";
     vi.spyOn(console, "info").mockImplementation(() => undefined);
     await processNotificationOutbox(20);
-    const after = await db.notificationOutbox.findMany({ where: { id: { in: ["legacy-n1", "legacy-n2"] } }, orderBy: { id: "asc" } });
-    expect(after.map((row) => row.status)).toEqual(["SENT", "SENT"]);
-    expect(after.every((row) => row.lastAttemptAt)).toBe(true);
+    expect((await db.notificationOutbox.findUniqueOrThrow({ where: { id: "legacy-n1" } })).status).toBe("SENT");
   });
 });

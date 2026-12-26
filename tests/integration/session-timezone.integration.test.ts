@@ -23,8 +23,8 @@ describeDb("raw SQL with a non-UTC database session", () => {
     await db.notificationOutbox.create({
       data: {
         type: "CUSTOMER_LOGIN_CODE",
-        channel: "EMAIL",
-        recipient: "tz@example.test",
+        channel: "CONSOLE",
+        recipient: "+523312340000",
         message: "due one minute ago",
         dedupeKey,
         nextAttemptAt: new Date(now.getTime() - 60_000),
@@ -51,8 +51,8 @@ describeDb("raw SQL with a non-UTC database session", () => {
     await db.notificationOutbox.create({
       data: {
         type: "CUSTOMER_LOGIN_CODE",
-        channel: "EMAIL",
-        recipient: "tz@example.test",
+        channel: "CONSOLE",
+        recipient: "+523312340000",
         message: "due in an hour",
         dedupeKey,
         nextAttemptAt: new Date(now.getTime() + 60 * 60_000),

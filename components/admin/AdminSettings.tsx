@@ -42,38 +42,26 @@ export default function AdminSettingsPanel() {
 
   return (
     <div className="admin-section">
-      <div className="section-toolbar"><div><h2>Configuración</h2><p>Reglas de reserva, identidad y contacto del salón.</p></div></div>
+      <div className="section-toolbar"><div><h2>Configuración</h2><p>Datos de contacto del estudio y reglas para reservar.</p></div></div>
       {error ? <div className="alert error">{error}</div> : null}
       {notice ? <div className="alert success">{notice}<button type="button" onClick={() => setNotice("")}>×</button></div> : null}
       <form className="panel form-stack" onSubmit={save}>
-        <h3>Datos públicos</h3>
+        <h3>Contacto</h3>
         <div className="field-grid two-columns">
-          <label>Nombre<input value={settings.name} onChange={(event) => update("name", event.target.value)} required /></label>
-          <label>Zona horaria<input value={settings.timezone} onChange={(event) => update("timezone", event.target.value)} required /></label>
+          <label>Nombre del estudio<input value={settings.name} onChange={(event) => update("name", event.target.value)} required /></label>
+          <label>WhatsApp con código de país<input value={settings.whatsapp || ""} onChange={(event) => update("whatsapp", event.target.value || null)} placeholder="+52 33 1234 5678" /></label>
           <label className="span-two">Dirección<input value={settings.address} onChange={(event) => update("address", event.target.value)} /></label>
           <label>Teléfono<input value={settings.phone || ""} onChange={(event) => update("phone", event.target.value || null)} /></label>
-          <label>WhatsApp con código de país<input value={settings.whatsapp || ""} onChange={(event) => update("whatsapp", event.target.value || null)} /></label>
-          <label>Moneda<input maxLength={3} value={settings.currency} onChange={(event) => update("currency", event.target.value.toUpperCase())} /></label>
-          <label>Configuración regional<input value={settings.locale} onChange={(event) => update("locale", event.target.value)} /></label>
         </div>
-        <h3>Reglas de agenda</h3>
+        <label>Datos para el anticipo<textarea rows={3} maxLength={1000} value={settings.manualPaymentInstructions || ""} onChange={(event) => update("manualPaymentInstructions", event.target.value || null)} placeholder="Banco, CLABE y a nombre de quién" /></label>
+        <h3>Reservas</h3>
         <div className="field-grid three-columns">
-          <label>Intervalo de horarios (min)<input type="number" min={5} max={120} value={settings.slotMinutes} onChange={(event) => update("slotMinutes", Number(event.target.value))} /></label>
-          <label>Horizonte de reserva (días)<input type="number" min={1} max={365} value={settings.bookingHorizonDays} onChange={(event) => update("bookingHorizonDays", Number(event.target.value))} /></label>
-          <label>Anticipación mínima (min)<input type="number" min={0} max={10080} value={settings.minLeadMinutes} onChange={(event) => update("minLeadMinutes", Number(event.target.value))} /></label>
-          <label>Cierre de cancelación (h)<input type="number" min={0} max={720} value={settings.cancellationCutoffHours} onChange={(event) => update("cancellationCutoffHours", Number(event.target.value))} /></label>
-          <label>Vencimiento de depósito (min)<input type="number" min={5} max={10080} value={settings.paymentHoldMinutes} onChange={(event) => update("paymentHoldMinutes", Number(event.target.value))} /></label>
-          <label>Oferta de lista de espera (min)<input type="number" min={5} max={1440} value={settings.waitlistOfferMinutes} onChange={(event) => update("waitlistOfferMinutes", Number(event.target.value))} /></label>
-          <label>Código de acceso cliente (min)<input type="number" min={5} max={60} value={settings.customerLoginCodeMinutes} onChange={(event) => update("customerLoginCodeMinutes", Number(event.target.value))} /></label>
+          <label>Horarios cada (min)<input type="number" min={5} max={120} value={settings.slotMinutes} onChange={(event) => update("slotMinutes", Number(event.target.value))} /></label>
+          <label>Se puede reservar con (días) de anticipación<input type="number" min={1} max={365} value={settings.bookingHorizonDays} onChange={(event) => update("bookingHorizonDays", Number(event.target.value))} /></label>
+          <label>Aviso mínimo para reservar (min)<input type="number" min={0} max={10080} value={settings.minLeadMinutes} onChange={(event) => update("minLeadMinutes", Number(event.target.value))} /></label>
+          <label>Cancelar en línea hasta (horas antes)<input type="number" min={0} max={720} value={settings.cancellationCutoffHours} onChange={(event) => update("cancellationCutoffHours", Number(event.target.value))} /></label>
+          <label>Tiempo para pagar el anticipo (min)<input type="number" min={5} max={10080} value={settings.paymentHoldMinutes} onChange={(event) => update("paymentHoldMinutes", Number(event.target.value))} /></label>
         </div>
-        <h3>Lealtad e inventario</h3>
-        <div className="field-grid three-columns">
-          <label>Importe para ganar 1 punto (centavos)<input type="number" min={1} value={settings.loyaltyEarnEveryCents} onChange={(event) => update("loyaltyEarnEveryCents", Number(event.target.value))} /></label>
-          <label>Valor de 1 punto (centavos)<input type="number" min={1} value={settings.loyaltyRedemptionCents} onChange={(event) => update("loyaltyRedemptionCents", Number(event.target.value))} /></label>
-          <label>Mínimo para canjear<input type="number" min={1} value={settings.loyaltyMinimumRedeemPoints} onChange={(event) => update("loyaltyMinimumRedeemPoints", Number(event.target.value))} /></label>
-        </div>
-        <label className="checkbox-line"><input type="checkbox" checked={settings.allowNegativeInventory} onChange={(event) => update("allowNegativeInventory", event.target.checked)} /> Permitir inventario negativo al completar servicios</label>
-        <label>Instrucciones para depósito manual<textarea rows={4} maxLength={1000} value={settings.manualPaymentInstructions || ""} onChange={(event) => update("manualPaymentInstructions", event.target.value || null)} /></label>
         <button className="button" disabled={saving}>{saving ? "Guardando…" : "Guardar configuración"}</button>
       </form>
     </div>

@@ -3,7 +3,6 @@ import { sameVisit, type VisitRef } from "../lib/booking/visit-match";
 
 const at = (iso: string) => iso;
 const visit: VisitRef = {
-  layout: "SEQUENTIAL",
   items: [
     { position: 0, serviceId: "gel", technicianId: "mariana", startAt: at("2026-12-23T16:00:00.000Z") },
     { position: 1, serviceId: "pedi", technicianId: "mariana", startAt: at("2026-12-23T17:00:00.000Z") },
@@ -20,7 +19,7 @@ describe("sameVisit: the held visit is the one on screen", () => {
     expect(sameVisit(visit, withOffset)).toBe(true); // same instants written in salon time
   });
 
-  it("any difference in time, specialist, service, count or layout is a different visit", () => {
+  it("any difference in time, specialist, service or count is a different visit", () => {
     const change = (patch: Partial<VisitRef["items"][number]>, index = 0) => ({ ...visit, items: visit.items.map((item, i) => (i === index ? { ...item, ...patch } : item)) });
     expect(sameVisit(visit, change({ startAt: "2026-12-23T16:30:00.000Z" }))).toBe(false);
     expect(sameVisit(visit, change({ startAt: "2026-12-23T16:00:00.001Z" }))).toBe(false);
@@ -28,19 +27,13 @@ describe("sameVisit: the held visit is the one on screen", () => {
     expect(sameVisit(visit, change({ serviceId: "acri" }))).toBe(false);
     expect(sameVisit(visit, change({ position: 2 }, 1))).toBe(false);
     expect(sameVisit(visit, { ...visit, items: visit.items.slice(0, 1) })).toBe(false);
-    expect(sameVisit(visit, { ...visit, layout: "PARALLEL" })).toBe(false);
   });
 
   it("missing, empty or unreadable visits never match", () => {
     expect(sameVisit(null, visit)).toBe(false);
     expect(sameVisit(visit, undefined)).toBe(false);
-    expect(sameVisit({ layout: "SEQUENTIAL", items: [] }, { layout: "SEQUENTIAL", items: [] })).toBe(false);
+    expect(sameVisit({ items: [] }, { items: [] })).toBe(false);
     const bad = { ...visit, items: visit.items.map((item) => ({ ...item, startAt: "not a date" })) };
     expect(sameVisit(bad, bad)).toBe(false);
-  });
-
-  it("a single-service visit does not depend on the layout flag", () => {
-    const one: VisitRef = { layout: "SEQUENTIAL", items: [visit.items[0]] };
-    expect(sameVisit(one, { ...one, layout: "PARALLEL" })).toBe(true);
   });
 });
