@@ -1132,7 +1132,7 @@ input[type="file"] { padding: 9px 12px; }
   .bk-bar-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
   .bk-bar-list li { display: flex; justify-content: space-between; gap: 12px; font-size: 0.92rem; }
   .bk-bar-hint { display: block; margin: 0; color: var(--muted); font-size: 0.9rem; }
-  .bk-bar-note { display: block; }
+  .bk-bar .bk-bar-note { display: block; }
   .bk-bar-text { justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--line); }
   .bk-bar-text strong { display: none; }
   .bk-bar-text .bk-bar-total { font-family: var(--font-display); font-size: 1.5rem; font-weight: 500; }

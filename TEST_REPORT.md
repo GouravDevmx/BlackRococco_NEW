@@ -1,4 +1,8 @@
-# Test report — Black Rococó 1.7.0
+# Test report — Black Rococó 1.7.1
+
+1.7.1 fixes one display detail found on the live site: on computers the two notes under "Tu visita" (parts done at the same time, and the expected deposit) now show. Everything below still applies.
+
+## 1.7.0
 
 ## What changed
 
