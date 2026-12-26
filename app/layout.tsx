@@ -2,7 +2,7 @@ import { cache } from "react";
 import type { Metadata, Viewport } from "next";
 import SiteChrome from "@/components/SiteChrome";
 import { customerAccountsReady } from "@/lib/customer-auth";
-import { brand } from "@/lib/brand";
+import { siteUrl } from "@/lib/seo";
 import { fallbackSettings, getSalonSettings } from "@/lib/settings";
 // Fonts are bundled with the app: no request to Google, faster first paint.
 import "@fontsource-variable/bodoni-moda/opsz.css";
@@ -23,13 +23,17 @@ const loadSettings = cache(() =>
 
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await loadSettings();
-  const description = `${settings.name}: manicura rusa en seco, cutícula impecable y esmaltado que dura. Estudio privado en Guadalajara. Precios claros y reserva en línea en 2 minutos.`;
+  const description = `${settings.name}: manicura rusa en seco, gelish y pedicura spa en Guadalajara. Cutícula impecable, esmaltado que dura, precios claros y reserva en línea en 2 minutos.`;
+  const base = siteUrl();
   return {
+    ...(base ? { metadataBase: new URL(base) } : {}),
     applicationName: settings.name,
-    title: { default: `${settings.name} · ${brand.tagline}`, template: `%s · ${settings.name}` },
+    title: { default: `${settings.name} · Manicura rusa y uñas en Guadalajara`, template: `%s · ${settings.name}` },
     description,
     robots: { index: true, follow: true },
-    openGraph: { title: settings.name, description, locale: settings.locale.replace("-", "_"), type: "website" },
+    openGraph: { title: `${settings.name} · Manicura rusa y uñas en Guadalajara`, description, siteName: settings.name, locale: settings.locale.replace("-", "_"), type: "website" },
+    twitter: { card: "summary_large_image", title: settings.name, description },
+    formatDetection: { telephone: false },
   };
 }
 

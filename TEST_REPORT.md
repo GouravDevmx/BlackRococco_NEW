@@ -1,4 +1,8 @@
-# Test report — Black Rococó 1.7.1
+# Test report — Black Rococó 1.7.2
+
+1.7.2 adds search engine foundations for Guadalajara: a "Servicios y precios" page and one page per service (title, description, price, time, photos, who does it, bundles, one-tap booking), a sitemap, the sitemap in robots.txt, a canonical address per page, a share image for WhatsApp and social networks, and structured data built from real settings (NailSalon with opening hours from the team's schedules, price range, services with prices, breadcrumbs, Service per page). Checks: 36 files, 199 tests in both time zones; journeys 36/36; sweep 0 problems (now also /servicios, a service page, sitemap and robots); acceptance 35/35.
+
+## 1.7.1
 
 1.7.1 fixes one display detail found on the live site: on computers the two notes under "Tu visita" (parts done at the same time, and the expected deposit) now show. Everything below still applies.
 

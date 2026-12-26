@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import BookingForm from "@/components/BookingForm";
 import { contactChannel } from "@/lib/contact";
 import { publicCatalog } from "@/lib/public-catalog";
@@ -5,6 +6,11 @@ import { getSalonSettings } from "@/lib/settings";
 import { addLocalDays, isValidLocalDate, localToday } from "@/lib/timezone";
 
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = {
+  title: "Reserva tu cita de uñas en línea",
+  description: "Elige manicura, gelish, pedicura o un paquete, ve los horarios libres y el precio exacto, y reserva en 2 minutos. Estudio de uñas en Guadalajara.",
+  alternates: { canonical: "/booking" },
+};
 
 export default async function BookingPage({ searchParams }: { searchParams: Promise<{ service?: string; paquete?: string; date?: string }> }) {
   const [{ categories, technicians, bundles }, settings, query] = await Promise.all([publicCatalog(), getSalonSettings(), searchParams]);

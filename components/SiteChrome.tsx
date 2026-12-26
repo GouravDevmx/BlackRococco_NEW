@@ -185,7 +185,7 @@ export default function SiteChrome({
             </div>
             <div>
               <h3>Estudio</h3>
-              <Link href="/#servicios">Servicios</Link>
+              <Link href="/servicios">Servicios y precios</Link>
               <Link href="/galeria">Galería</Link>
               <Link href="/booking">Reservar</Link>
               <Link href="/#preguntas">Preguntas frecuentes</Link>

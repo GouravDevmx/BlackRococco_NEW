@@ -52,7 +52,7 @@ Database suites run only with `RUN_DATABASE_TESTS=true` and a database whose nam
 
 `e2e/journeys.py` (owner builds the menu, a client books from her phone, staff confirm, Mi cuenta, time-selection races, small screens), `e2e/sweep.py` (every page and staff section at 320, 390 and 1366 px) and `e2e/security_probe.py` (roles, sessions, rate limits, malformed requests) run in CI against a production build. `e2e/acceptance.py` replays the first day on an empty production-like database with the live settings.
 
-ESLint reports 11 warnings, all `@next/next/no-img-element`: service, bundle and gallery photos are served straight from Supabase Storage after being resized on the phone, so `next/image` would only add a second optimizer.
+ESLint reports 13 warnings, all `@next/next/no-img-element`: service, bundle and gallery photos are served straight from Supabase Storage after being resized on the phone, so `next/image` would only add a second optimizer.
 
 ## Background jobs
 
@@ -81,6 +81,8 @@ Set `NOTIFICATION_PROVIDER=app` before or with the deploy (`none` is no longer a
 /                      Home and menu
 /booking               Booking (?service=<id>&date=YYYY-MM-DD preselect)
 /galeria               Gallery of the studio's work
+/servicios             Menu with prices, and /servicios/<name> per service (for search engines)
+/sitemap.xml           Public pages for search engines
 /appointment           Find a booking by reference and phone
 /appointment/manage    Private booking page
 /customer              Mi cuenta

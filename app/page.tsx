@@ -1,13 +1,17 @@
-import { configuredAppUrl } from "@/lib/app-url";
+import type { Metadata } from "next";
+import Link from "next/link";
+import StructuredData from "@/components/StructuredData";
 import { formatMoney } from "@/lib/format-money";
 import { brand, faqItems, googleReviewsUrl } from "@/lib/brand";
 import { whatsappLink } from "@/lib/contact";
 import { categoryServices, publicCatalog, publicGallery } from "@/lib/public-catalog";
+import { openingHours, salonJsonLd, serviceSlugs, siteUrl } from "@/lib/seo";
 import { getSalonSettings } from "@/lib/settings";
 import { Icon, type IconName } from "@/components/Icons";
 import { HeroNailArt, ServiceSwatch } from "@/components/NailArt";
 
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 function money(cents: number, locale: string, currency: string) {
   return formatMoney(cents, locale, currency);
@@ -31,16 +35,12 @@ async function safe<T>(query: Promise<T>, fallback: T): Promise<T> {
   }
 }
 
-/** Search engines read this to show the salon, its services and FAQ in results. */
-function StructuredData({ data }: { data: object }) {
-  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, "\\u003c") }} />;
-}
-
 export default async function HomePage() {
-  const [catalog, settings, gallery] = await Promise.all([
+  const [catalog, settings, gallery, hours] = await Promise.all([
     safe(publicCatalog(), { categories: [], technicians: [], bundles: [] }),
     getSalonSettings().catch(() => null),
     safe(publicGallery(), []),
+    safe(openingHours(), []),
   ]);
   const services = catalog.categories.flatMap(categoryServices);
 
@@ -57,32 +57,18 @@ export default async function HomePage() {
   const portfolio = gallery.slice(0, 6);
   const fromPrice = services.length ? Math.min(...services.map((service) => service.priceCents)) : null;
   const address = settings?.address && !/pendiente/i.test(settings.address) ? settings.address : null;
-  const appUrl = configuredAppUrl() ?? "";
 
-  const salonSchema = {
-    "@context": "https://schema.org",
-    "@type": "NailSalon",
-    name: salonName,
+  const slugs = serviceSlugs(catalog.categories);
+  const base = siteUrl() ?? "";
+  const salonSchema = salonJsonLd({
+    settings,
     description: brand.hero.lede,
-    ...(appUrl ? { url: appUrl } : {}),
-    ...(settings?.phone ? { telephone: settings.phone } : {}),
-    ...(address ? { address: { "@type": "PostalAddress", streetAddress: address, addressLocality: "Guadalajara", addressRegion: "Jalisco", addressCountry: "MX" } } : { areaServed: "Guadalajara, Jalisco" }),
-    ...(instagram ? { sameAs: [`https://instagram.com/${instagram}`] } : {}),
-    ...(services.length
-      ? {
-          hasOfferCatalog: {
-            "@type": "OfferCatalog",
-            name: "Servicios",
-            itemListElement: services.map((service) => ({
-              "@type": "Offer",
-              price: (service.priceCents / 100).toFixed(2),
-              priceCurrency: currency,
-              itemOffered: { "@type": "Service", name: service.name },
-            })),
-          },
-        }
-      : {}),
-  };
+    services,
+    bundles: catalog.bundles,
+    photos: gallery.length ? gallery : services.flatMap((service) => service.photos),
+    hours,
+    serviceUrl: (service) => (slugs.has(service.id) ? `${base}/servicios/${slugs.get(service.id)}` : null),
+  });
   const faqSchema = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
@@ -183,7 +169,7 @@ export default async function HomePage() {
               </div>
             );
           })}
-          <div className="lux-center"><a className="button large" href="/booking">{brand.services.cta}</a></div>
+          <div className="lux-center hx-menu-actions"><a className="button large" href="/booking">{brand.services.cta}</a><Link className="button secondary large" href="/servicios">Ver precios y detalles</Link></div>
         </div>
       </section>
 

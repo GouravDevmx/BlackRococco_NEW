@@ -4,7 +4,11 @@ import { publicGallery } from "@/lib/public-catalog";
 import { getSalonSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Galería" };
+export const metadata: Metadata = {
+  title: "Galería de uñas: trabajos reales en Guadalajara",
+  description: "Fotos de manicura rusa, gelish, uñas acrílicas y pedicura hechas en nuestro estudio de Guadalajara. Mira el trabajo real y reserva en línea.",
+  alternates: { canonical: "/galeria" },
+};
 
 export default async function GalleryPage() {
   const [photos, settings] = await Promise.all([publicGallery(), getSalonSettings()]);
