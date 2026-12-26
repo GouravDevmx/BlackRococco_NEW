@@ -1127,7 +1127,7 @@ input[type="file"] { padding: 9px 12px; }
   .bk-details { grid-template-columns: minmax(0, 620px) minmax(300px, 360px); justify-content: space-between; column-gap: 48px; align-items: start; }
   .bk-details > * { grid-column: 1; }
   .bk-details > .bk-review { position: sticky; top: 96px; grid-column: 2; grid-row: 1 / span 7; }
-  .bk-bar, .bk-bar.is-empty { position: sticky; top: 96px; bottom: auto; display: grid; gap: 14px; margin: 0; padding: 22px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
+  .bk-bar, .bk-bar.is-empty { position: sticky; top: 96px; bottom: auto; display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; align-items: stretch; gap: 14px; margin: 0; padding: 22px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
   .bk-bar-title { display: block; margin: 0; font-size: 1.5rem; }
   .bk-bar-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
   .bk-bar-list li { display: flex; justify-content: space-between; gap: 12px; font-size: 0.92rem; }
