@@ -4,11 +4,35 @@ import SiteChrome from "@/components/SiteChrome";
 import { customerAccountsReady } from "@/lib/customer-auth";
 import { siteUrl } from "@/lib/seo";
 import { fallbackSettings, getSalonSettings } from "@/lib/settings";
-// Fonts are bundled with the app: no request to Google, faster first paint.
-import "@fontsource-variable/bodoni-moda/opsz.css";
-import "@fontsource-variable/bodoni-moda/opsz-italic.css";
-import "@fontsource-variable/inter/index.css";
+import localFont from "next/font/local";
 import "./globals.css";
+
+// Fonts are bundled with the app (no request to Google) and preloaded, so the
+// first screen paints in its real typeface sooner, with a size-matched fallback.
+const displayFace = localFont({
+  src: "../node_modules/@fontsource-variable/bodoni-moda/files/bodoni-moda-latin-opsz-normal.woff2",
+  weight: "400 900",
+  variable: "--font-display-face",
+  display: "swap",
+  fallback: ["Didot", "Bodoni 72", "Georgia", "serif"],
+});
+// The italic is only for a few accent words: it loads when used, not ahead of the first screen.
+const displayItalicFace = localFont({
+  src: "../node_modules/@fontsource-variable/bodoni-moda/files/bodoni-moda-latin-opsz-italic.woff2",
+  weight: "400 900",
+  style: "italic",
+  variable: "--font-display-italic-face",
+  display: "swap",
+  preload: false,
+  fallback: ["Didot", "Bodoni 72", "Georgia", "serif"],
+});
+const bodyFace = localFont({
+  src: "../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
+  weight: "100 900",
+  variable: "--font-body-face",
+  display: "swap",
+  fallback: ["ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
+});
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +67,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const settings = await loadSettings();
   const language = settings.locale.split("-")[0] || "es";
   return (
-    <html lang={language}>
+    <html lang={language} className={`${displayFace.variable} ${displayItalicFace.variable} ${bodyFace.variable}`}>
       <body>
         <SiteChrome
           salonName={settings.name}

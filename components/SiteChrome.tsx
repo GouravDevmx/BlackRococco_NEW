@@ -15,7 +15,7 @@ const ACCOUNT = { href: "/customer", label: "Mi cuenta", match: "/customer" };
 
 function Wordmark({ name, light = false }: { name: string; light?: boolean }) {
   return (
-    <Link className={`wordmark ${light ? "light" : ""}`} href="/" aria-label={`${name}, inicio`}>
+    <Link className={`wordmark ${light ? "light" : ""}`} href="/" aria-label={`${name} Nail Atelier, inicio`}>
       <strong>{name}</strong>
       <small>Nail Atelier</small>
     </Link>

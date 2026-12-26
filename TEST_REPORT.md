@@ -1,4 +1,19 @@
-# Test report — Black Rococó 1.7.2
+# Test report — Black Rococó 1.7.3
+
+1.7.3 is about speed and accessibility on phones. Fonts are preloaded with size-matched fallbacks, and the accent italic loads only when used. Footer text now has enough contrast, and the logo link's spoken name matches its visible text.
+
+Lighthouse on phone settings (production build, before → after):
+
+| Page | Performance | Accessibility | First paint |
+| --- | --- | --- | --- |
+| Home | 88 → 91 | 96 → 100 | 2.0 s → 1.0 s |
+| Booking | 89 → 98 | 96 → 100 | 1.7 s → 0.9 s |
+| Servicios | 97 → 98 | 95 → 100 | 1.7 s → 1.0 s |
+| Galería | (new) 94 | 100 | 0.9 s |
+
+Best practices and SEO: 100 on every page. Checks: journeys 36/36, sweep 0 problems, acceptance 35/35.
+
+## 1.7.2
 
 1.7.2 adds search engine foundations for Guadalajara: a "Servicios y precios" page and one page per service (title, description, price, time, photos, who does it, bundles, one-tap booking), a sitemap, the sitemap in robots.txt, a canonical address per page, a share image for WhatsApp and social networks, and structured data built from real settings (NailSalon with opening hours from the team's schedules, price range, services with prices, breadcrumbs, Service per page). Checks: 36 files, 199 tests in both time zones; journeys 36/36; sweep 0 problems (now also /servicios, a service page, sitemap and robots); acceptance 35/35.
 
