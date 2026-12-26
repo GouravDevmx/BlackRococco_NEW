@@ -489,6 +489,10 @@ export default function BookingForm({
   const effectiveWalletId = walletCoupons.some((coupon) => coupon.id === walletCouponId) ? walletCouponId : "";
   const activeCoupon = effectiveWalletId ? walletCoupons.find((coupon) => coupon.id === effectiveWalletId) : promo;
   const phoneDigits = phone.replace(/\D/g, "");
+  // The total and the booking need the full number (10 digits in Mexico). Say so
+  // instead of leaving the button switched off without a reason.
+  const phoneIncomplete = phoneDigits.length > 0 && phoneDigits.length < 10;
+  const phoneHint = "Escribe tu teléfono completo, a 10 dígitos (ej. 33 1234 5678).";
   // The exact total comes from the server for the held time, who is booking
   // and the chosen benefits. Any change to these asks for a fresh quote.
   const quoteBody = selectedPlan && holdExpiresAt && heldToken && phoneDigits.length >= 10
@@ -609,7 +613,7 @@ export default function BookingForm({
     <section className="form-section">
       <div className="step-heading"><span>3</span><div><h2>Tus datos</h2><p>Solo los usamos para confirmar y recordarte tu cita.</p></div></div>
       {benefits ? <div className="benefits-banner"><div><strong>Hola, {benefits.customer.name.split(" ")[0]}</strong><span>{benefits.loyalty.points} puntos disponibles</span></div><Link href="/customer" className="text-link">Ver mi cuenta</Link></div> : <div className="benefits-banner"><div><strong>¿Ya eres clienta?</strong><span>Entra para usar tus puntos o tu paquete.</span></div><Link href="/customer" className="button ghost small">Entrar</Link></div>}
-      <div className="field-grid two-columns"><label>Nombre completo<input name="name" value={name} onChange={(event) => setName(event.target.value)} required minLength={2} maxLength={100} autoComplete="name" /></label><label>Teléfono<input name="phone" value={phone} onChange={(event) => setPhone(event.target.value)} required minLength={7} maxLength={30} inputMode="tel" autoComplete="tel" /></label><label>Correo (opcional)<input name="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" /></label><label>Imagen de referencia (opcional)<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" onChange={(event) => { setReferenceFile(event.target.files?.[0] || null); setReferenceImageUrl(""); }} /></label></div>
+      <div className="field-grid two-columns"><label>Nombre completo<input name="name" value={name} onChange={(event) => setName(event.target.value)} required minLength={2} maxLength={100} autoComplete="name" /></label><label>Teléfono<input name="phone" value={phone} onChange={(event) => setPhone(event.target.value)} required minLength={7} maxLength={30} inputMode="tel" autoComplete="tel" aria-label="Teléfono" aria-invalid={phoneIncomplete || undefined} aria-describedby={phoneIncomplete ? "phone-hint" : undefined} />{phoneIncomplete ? <small className="field-error" id="phone-hint" data-testid="phone-hint">{phoneHint}</small> : null}</label><label>Correo (opcional)<input name="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" /></label><label>Imagen de referencia (opcional)<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" onChange={(event) => { setReferenceFile(event.target.files?.[0] || null); setReferenceImageUrl(""); }} /></label></div>
       {referenceFile ? <p className="fine-print">Referencia seleccionada: <strong>{referenceFile.name}</strong> ({Math.ceil(referenceFile.size / 1024)} KB)</p> : null}
       <label>Notas para el salón<textarea name="notes" rows={4} maxLength={500} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Diseño, color, retiro previo, accesibilidad u otra preferencia" /></label>
       {activePlans.length ? <label>Paquete o membresía<select value={customerPlanId} onChange={(event) => setCustomerPlanId(event.target.value)}><option value="">No usar un plan</option>{activePlans.map((plan) => <option value={plan.id} key={plan.id}>{plan.offer.name}{plan.offer.discountPercent ? ` · ${plan.offer.discountPercent}%` : ""}{plan.credits.length ? ` · ${plan.credits.filter((credit) => credit.remainingUses > 0).map((credit) => `${credit.serviceName}: ${credit.remainingUses}`).join(", ")}` : ""}</option>)}</select></label> : null}
@@ -660,7 +664,7 @@ export default function BookingForm({
                   : <><strong>No hay nada que pagar.</strong><span>Tu cita queda confirmada al reservar.</span></>}
             </p>
           </> : null}
-          {!quoteBody ? <p className="fine-print">Escribe tu teléfono en “Tus datos” para ver el total exacto.</p> : null}
+          {!quoteBody ? <p className="fine-print">{phoneIncomplete ? phoneHint : "Escribe tu teléfono en “Tus datos” para ver el total exacto."}</p> : null}
           {quotePending ? <p className="fine-print">Calculando tu total…</p> : null}
           {quoteForBody?.kind === "benefit" ? <p className="field-error quote-error" role="alert">{quoteForBody.error} Quita o corrige el beneficio para continuar.</p> : null}
           {quoteForBody?.kind === "unavailable" ? <p className="field-error quote-error" role="alert">{quoteForBody.error} <button className="text-button" type="button" onClick={() => { setQuoteState(null); setQuoteRetry((value) => value + 1); }}>Reintentar</button></p> : null}
@@ -673,6 +677,6 @@ export default function BookingForm({
     {loyaltyPoints > 0 && loyaltyPoints < settings.loyaltyMinimumRedeemPoints ? <div className="alert error">El canje mínimo es de {settings.loyaltyMinimumRedeemPoints} puntos.</div> : null}
     {error && availabilityState !== "error" ? <div className="alert error" role="alert">{error}</div> : null}
     <button className="button large full" disabled={submitting || !quoteReady || !selectedPlan || !holdExpiresAt || !policyAccepted || (loyaltyPoints > 0 && loyaltyPoints < settings.loyaltyMinimumRedeemPoints)}>{submitting ? "Enviando tu reserva…" : !selectedPlan ? "Elige un horario para continuar" : depositDue ? "Reservar y pagar anticipo" : "Confirmar reserva"}</button>
-    <p className="fine-print centered">{!selectedPlan ? "" : depositDue ? "Recibirás tu referencia al instante. Tu cita queda confirmada cuando validamos el anticipo." : quoteReady ? "Tu cita queda confirmada al instante y recibirás el enlace para gestionarla." : "Revisa el total para continuar."}</p>
+    <p className="fine-print centered">{!selectedPlan ? "" : depositDue ? "Recibirás tu referencia al instante. Tu cita queda confirmada cuando validamos el anticipo." : quoteReady ? "Tu cita queda confirmada al instante y recibirás el enlace para gestionarla." : phoneDigits.length < 10 ? phoneHint : "Revisa el total para continuar."}</p>
   </form>;
 }

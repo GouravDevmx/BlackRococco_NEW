@@ -937,6 +937,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--ink); box-shadow
 .promo-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: end; }
 .coupon-field .promo-row input { text-transform: uppercase; letter-spacing: 0.08em; }
 .field-error { margin: 0; color: var(--red); font-size: 0.85rem; }
+label > .field-error { display: block; margin-top: 5px; font-weight: 600; }
 .coupon-applied { margin: 0; padding: 12px 14px; border-left: 2px solid var(--gold); background: #fff; font-size: 0.9rem; }
 @media (max-width: 620px) { .promo-row { grid-template-columns: 1fr; } }
 

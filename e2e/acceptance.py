@@ -1,0 +1,571 @@
+"""Acceptance run on a brand-new production database, as the real people would use the studio.
+
+Owner sets up the studio -> clients book from their phones -> front desk, a nail technician and
+a manager work the day -> the owner keeps control of every account.
+
+Runs against the production-layout server (scripts/start.sh + scheduler) on :3200 with the same
+settings as the live Railway service: manual deposits, no message provider, WhatsApp client login.
+Everything created is marked PRUEBA."""
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+import uuid
+
+import requests
+from playwright.sync_api import expect, sync_playwright
+
+BASE = os.environ.get("BASE_URL", "http://localhost:3200")
+TOKEN = os.environ.get("ADMIN_BOOTSTRAP_TOKEN", "prod-sim-bootstrap-token-0123456789abcd")
+DB = os.environ.get("ACCEPTANCE_DB", "blackrococcov1_prod")
+SHOTS = os.environ.get("SHOTS", "/home/claude/work/acceptance-shots")
+LOG = os.environ.get("SERVER_LOG", "/home/claude/work/prod-run.log")
+os.makedirs(SHOTS, exist_ok=True)
+
+OWNER = {"name": "Rebeca", "email": "rebeca@blackrococo.test", "password": "Rococo-Dueña-2026!x"}
+DESK = {"name": "PRUEBA Recepción", "email": "recepcion@blackrococo.test", "temp": "Temporal-Recep-2026!", "password": "Recepcion-Nueva-2026!"}
+TECH = {"name": "PRUEBA Ana (cuenta)", "email": "ana@blackrococo.test", "temp": "Temporal-Ana-2026!x", "password": "Ana-Nueva-Clave-2026!"}
+BOSS = {"name": "PRUEBA Gerencia", "email": "gerencia@blackrococo.test", "temp": "Temporal-Gerencia-2026!", "password": "Gerencia-Nueva-2026!"}
+
+problems: list[str] = []
+passed: list[str] = []
+state: dict = {}
+
+
+def sql(query: str) -> str:
+    return subprocess.run(["psql", "-h", "127.0.0.1", "-p", "5433", "-U", "supa_owner", "-d", DB, "-Atc", query],
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
+def step(name):
+    def wrap(fn):
+        try:
+            fn()
+            passed.append(name)
+            print("PASS ", name, flush=True)
+        except Exception as error:  # noqa: BLE001
+            detail = (str(error).splitlines() or [repr(error)])[0][:300]
+            problems.append(f"{name}: {detail}")
+            print("FAIL ", name, "\n      ", detail, flush=True)
+        return fn
+    return wrap
+
+
+def api(method, path, body=None, cookie=None):
+    headers = {"origin": BASE, "x-forwarded-for": f"10.7.{uuid.uuid4().int % 250}.{uuid.uuid4().int % 250}"}
+    if body is not None:
+        headers["content-type"] = "application/json"
+    if cookie:
+        headers["cookie"] = cookie
+    return requests.request(method, BASE + path, data=json.dumps(body) if body is not None else None,
+                            headers=headers, allow_redirects=False, timeout=30)
+
+
+def login(email, password):
+    response = api("POST", "/api/auth/login", {"email": email, "password": password})
+    match = re.search(r"([a-z_]+session[a-z_]*)=([^;]+)", response.headers.get("set-cookie", ""), re.I)
+    return f"{match.group(1)}={match.group(2)}" if match else None
+
+
+def watch(page, label):
+    page.on("console", lambda m: m.type == "error" and not m.text.startswith("Failed to load resource") and problems.append(f"{label} console: {m.text[:160]}"))
+    page.on("pageerror", lambda e: problems.append(f"{label} uncaught: {str(e)[:160]}"))
+    page.on("response", lambda r: r.url.startswith(BASE) and r.status >= 500 and problems.append(f"{label} {r.status} {r.url[len(BASE):]}"))
+
+
+def shot(page, name):
+    page.screenshot(path=f"{SHOTS}/{name}.png", full_page=True)
+
+
+def tabs(page):
+    page.locator(".admin-tabs button").first.wait_for(timeout=15000)
+    return [t.strip() for t in page.locator(".admin-tabs button").all_inner_texts()]
+
+
+def ui_login(page, email, password):
+    page.goto(f"{BASE}/admin/login")
+    page.get_by_label("Correo electrónico").fill(email)
+    page.get_by_label("Contraseña").fill(password)
+    page.get_by_role("button", name="Entrar").click()
+
+
+def ui_first_login(page, person):
+    ui_login(page, person["email"], person["temp"])
+    page.wait_for_url(re.compile(r"/admin/change-password"), timeout=15000)
+    page.get_by_label("Contraseña actual").fill(person["temp"])
+    page.get_by_label("Nueva contraseña", exact=True).fill(person["password"])
+    page.get_by_label("Confirmar nueva contraseña").fill(person["password"])
+    page.locator("form button").last.click()
+    page.wait_for_url(re.compile(r"/admin(/login)?$"), timeout=15000)
+    if page.url.endswith("/login"):
+        ui_login(page, person["email"], person["password"])
+    page.wait_for_url(re.compile(r"/admin$"), timeout=15000)
+
+
+def open_tab(page, name):
+    page.locator(".admin-tabs").get_by_role("button", name=name, exact=True).click()
+
+
+def no_side_scroll(page):
+    return page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
+
+
+def utc_iso(day: dt.date, hour: int, minute: int = 0) -> str:
+    # Mexico City is UTC-6 all year (no daylight saving since 2022).
+    return (dt.datetime(day.year, day.month, day.day, hour, minute) + dt.timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+today = dt.date.today()
+wednesday = today + dt.timedelta(days=((2 - today.weekday()) % 7) or 7)
+if (wednesday - today).days < 2:
+    wednesday += dt.timedelta(days=7)
+thursday = wednesday + dt.timedelta(days=1)
+ALL_TABS = ["Agenda", "Lista de espera", "Reportes", "Servicios", "Equipo", "Clientes", "Mensajes", "Galería",
+            "Beneficios", "Cupones y bebidas", "Inventario", "Configuración", "Personal", "Auditoría"]
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+
+    def desk_page(label):
+        context = browser.new_context(viewport={"width": 1280, "height": 900}, locale="es-MX", timezone_id="America/Mexico_City")
+        page = context.new_page()
+        page.on("dialog", lambda d: d.accept(state.get("dialog_text", "")))
+        watch(page, label)
+        return page
+
+    def phone_page(label):
+        context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="es-MX", timezone_id="America/Mexico_City")
+        page = context.new_page()
+        page.on("dialog", lambda d: d.accept(state.get("dialog_text", "")))
+        watch(page, label)
+        return page
+
+    owner = desk_page("owner")
+
+    # ---------------------------------------------------------------- owner: first day
+    @step("Owner creates her account on the setup page and lands in the admin panel")
+    def _():
+        owner.goto(f"{BASE}/admin/setup")
+        owner.locator('input[name="name"]').fill(OWNER["name"])
+        owner.locator('input[name="email"]').fill(OWNER["email"])
+        owner.locator('input[name="password"]').fill(OWNER["password"])
+        owner.locator('input[name="confirmPassword"]').fill(OWNER["password"])
+        owner.locator('input[name="bootstrapToken"]').fill(TOKEN)
+        owner.locator("form button").last.click()
+        owner.wait_for_url(re.compile(r"/admin$"), timeout=20000)
+        assert "Personal" in tabs(owner), tabs(owner)
+        assert sql("select role from \"StaffUser\"") == "OWNER"
+
+    @step("Nobody can use the setup page again: the page says so and the server refuses a second owner")
+    def _():
+        stranger = desk_page("stranger")
+        stranger.goto(f"{BASE}/admin/setup")
+        expect(stranger.locator("body")).not_to_contain_text("Crear cuenta y entrar", timeout=10000)
+        replay = api("POST", "/api/setup", {"name": "Intruso", "email": "x@blackrococo.test", "password": "Intruso-Clave-2026!", "bootstrapToken": TOKEN})
+        assert replay.status_code in (403, 409), replay.status_code
+        assert sql("select count(*) from \"StaffUser\"") == "1"
+        stranger.context.close()
+
+    @step("A wrong password gets a clear Spanish message; the right one still works (one mistake does not lock the account)")
+    def _():
+        visitor = desk_page("login")
+        ui_login(visitor, OWNER["email"], "Equivocada-2026!x")
+        expect(visitor.locator(".alert.error").first).to_be_visible(timeout=10000)
+        message = visitor.locator(".alert.error").first.inner_text()
+        assert len(message.strip()) > 10 and re.search(r"contraseña|correo|datos|incorrect", message.lower()), repr(message)
+        ui_login(visitor, OWNER["email"], OWNER["password"])
+        visitor.wait_for_url(re.compile(r"/admin$"), timeout=15000)
+        visitor.context.close()
+
+    @step("Owner saves the studio WhatsApp in Configuración and clients see a WhatsApp contact")
+    def _():
+        open_tab(owner, "Configuración")
+        owner.get_by_label("WhatsApp con código de país").fill("+52 33 1111 2222")
+        owner.get_by_role("button", name=re.compile("Guardar")).first.click()
+        expect(owner.locator("body")).to_contain_text(re.compile("guardad|actualizad", re.I), timeout=15000)
+        assert sql("select whatsapp from \"SalonSettings\"").replace(" ", "").endswith("3311112222")
+        home = requests.get(BASE + "/", timeout=30).text
+        assert "wa.me/523311112222" in home, "no WhatsApp link on the home page"
+
+    @step("Owner adds two services from the Servicios tab")
+    def _():
+        open_tab(owner, "Servicios")
+        for name, minutes, price, deposit in [("PRUEBA Gel", "45", "350", "0"), ("PRUEBA Rubber", "60", "450", "150")]:
+            owner.get_by_role("button", name="+ Nuevo servicio").click()
+            owner.get_by_label("Nombre").fill(name)
+            owner.get_by_label("Categoría").fill("Manos")
+            owner.get_by_label("Duración (min)").fill(minutes)
+            owner.get_by_label("Precio").fill(price)
+            owner.get_by_label("Depósito").fill(deposit)
+            owner.get_by_role("button", name="Guardar servicio").click()
+            expect(owner.locator("body")).to_contain_text(name, timeout=15000)
+        assert sql("select count(*) from \"Service\" where name like 'PRUEBA%'") == "2"
+
+    @step("Owner adds two specialists with Monday-Saturday 10:00-19:00 shifts from the Equipo tab")
+    def _():
+        open_tab(owner, "Equipo")
+        for name, services in [("PRUEBA Ana", ["PRUEBA Gel", "PRUEBA Rubber"]), ("PRUEBA Bea", ["PRUEBA Gel", "PRUEBA Rubber"])]:
+            owner.get_by_role("button", name="+ Nueva especialista").click()
+            owner.get_by_label("Nombre", exact=True).fill(name)
+            for service in services:
+                owner.locator(".checkbox-row", has_text=service).locator("input").check()
+            for index, day in enumerate(range(1, 7)):
+                owner.get_by_role("button", name="+ Agregar turno").click()
+                owner.get_by_label(f"Día del turno {index + 1}").select_option(str(day))
+                owner.get_by_label(f"Inicio del turno {index + 1}").fill("10:00")
+                owner.get_by_label(f"Fin del turno {index + 1}").fill("19:00")
+            owner.get_by_role("button", name="Guardar especialista").click()
+            expect(owner.locator("body")).to_contain_text(name, timeout=15000)
+        state["ana"] = sql("select id from \"Technician\" where name='PRUEBA Ana'")
+        state["bea"] = sql("select id from \"Technician\" where name='PRUEBA Bea'")
+        state["gel"] = sql("select id from \"Service\" where name='PRUEBA Gel'")
+        state["rubber"] = sql("select id from \"Service\" where name='PRUEBA Rubber'")
+        assert state["ana"] and state["bea"] and sql('select count(*) from "WorkSchedule"') == "12"
+
+    @step("Owner gives the front desk, a technician (linked to Ana) and a manager their own accounts in Personal")
+    def _():
+        open_tab(owner, "Personal")
+        for person, role, linked in [(DESK, "Recepción", None), (TECH, "Especialista", "PRUEBA Ana"), (BOSS, "Gerencia", None)]:
+            owner.get_by_role("button", name="+ Nueva cuenta").click()
+            form = owner.locator("form.panel")
+            form.get_by_label("Nombre").fill(person["name"])
+            form.get_by_label("Correo").fill(person["email"])
+            form.get_by_label("Rol").select_option(label=role)
+            if linked:
+                form.get_by_label("Especialista vinculada").select_option(label=linked)
+            form.get_by_label("Contraseña temporal").fill(person["temp"])
+            form.get_by_role("button", name="Guardar cuenta").click()
+            expect(owner.locator("table")).to_contain_text(person["email"], timeout=15000)
+        roles = sql("select string_agg(role::text || ':' || coalesce(\"technicianId\", '-'), ',' order by role) from \"StaffUser\"")
+        assert roles.count(":") == 4 and f"TECHNICIAN:{state['ana']}" in roles, roles
+        shot(owner, "01-personal")
+
+    # ---------------------------------------------------------------- clients book from their phones
+    lucia = phone_page("client-lucia")
+
+    def open_booking(page, service, technician_name, day):
+        page.goto(f"{BASE}/booking")
+        page.locator("button.service-option", has_text=service).click()
+        if technician_name:
+            page.locator(".technician-preferences select").first.select_option(label=technician_name)
+        page.locator('input[type="date"]').first.fill(day.isoformat())
+        page.locator(".visit-plan-option").first.wait_for(timeout=20000)
+
+    @step("The booking button stays off until a time is held and the policy is accepted; a too-short phone number is explained right under the field and nothing is booked")
+    def _():
+        open_booking(lucia, "PRUEBA Gel", "PRUEBA Ana", wednesday)
+        submit = lucia.locator("form button.button.large.full")
+        expect(submit).to_be_disabled()
+        lucia.locator(f'.visit-plan-option[data-start="{utc_iso(wednesday, 11)}"]').click()
+        expect(lucia.locator(".hold-banner")).to_be_visible(timeout=15000)
+        lucia.get_by_label("Nombre completo").fill("PRUEBA Lucía")
+        lucia.get_by_label("Teléfono", exact=True).fill("33 4444 00")
+        lucia.locator(".policy-check input").check()
+        hint = lucia.get_by_test_id("phone-hint")
+        expect(hint).to_contain_text("10 dígitos", timeout=10000)
+        expect(lucia.get_by_label("Teléfono", exact=True)).to_have_attribute("aria-invalid", "true")
+        expect(lucia.locator(".price-summary")).to_contain_text("10 dígitos")
+        expect(submit).to_be_disabled()
+        shot(lucia, "02a-short-phone-hint")
+        assert sql('select count(*) from "Appointment"') == "0"
+
+    @step("Lucía books Gel with Ana on Wednesday 11:00 and gets her appointment page")
+    def _():
+        lucia.get_by_label("Teléfono", exact=True).fill("33 4444 0001")
+        expect(lucia.get_by_test_id("phone-hint")).to_have_count(0)
+        expect(lucia.get_by_test_id("summary-when")).to_have_attribute("data-start", utc_iso(wednesday, 11), timeout=15000)
+        lucia.get_by_role("button", name=re.compile("Confirmar reserva|Reservar y pagar anticipo")).click()
+        lucia.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
+        expect(lucia.locator('[data-testid="status-banner"]')).to_be_visible(timeout=15000)
+        state["lucia_url"] = lucia.url
+        state["lucia"] = sql("select a.id from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='+523344440001'")
+        assert state["lucia"], "appointment not saved"
+        shot(lucia, "02-lucia-appointment")
+
+    @step("Another client no longer sees Ana at Wednesday 11:00, but still sees Bea then")
+    def _():
+        other = phone_page("client-other")
+        open_booking(other, "PRUEBA Gel", "PRUEBA Ana", wednesday)
+        expect(other.locator(f'.visit-plan-option[data-start="{utc_iso(wednesday, 11)}"]')).to_have_count(0)
+        open_booking(other, "PRUEBA Gel", "PRUEBA Bea", wednesday)
+        expect(other.locator(f'.visit-plan-option[data-start="{utc_iso(wednesday, 11)}"]').first).to_be_visible()
+        other.context.close()
+
+    marta = phone_page("client-marta")
+
+    @step("Marta books Rubber with Bea and sees the $150 deposit, the transfer instructions and a way to change her time")
+    def _():
+        open_booking(marta, "PRUEBA Rubber", "PRUEBA Bea", wednesday)
+        marta.locator(f'.visit-plan-option[data-start="{utc_iso(wednesday, 12)}"]').click()
+        expect(marta.locator(".hold-banner")).to_be_visible(timeout=15000)
+        marta.get_by_label("Nombre completo").fill("PRUEBA Marta")
+        marta.get_by_label("Teléfono", exact=True).fill("33 4444 0002")
+        marta.locator(".policy-check input").check()
+        expect(marta.get_by_test_id("deposit-due")).to_have_text("$150", timeout=15000)
+        marta.get_by_role("button", name="Reservar y pagar anticipo").click()
+        marta.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
+        body = marta.locator("body")
+        expect(body).to_contain_text("$150", timeout=15000)
+        expect(body).to_contain_text("datos para depositar")
+        expect(marta.get_by_role("link", name="Cambiar horario")).to_be_visible()
+        state["marta"] = sql("select a.id from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='+523344440002'")
+        shot(marta, "03-marta-deposit")
+
+    @step("A client cancels from her own link and the time opens up again")
+    def _():
+        sofia = phone_page("client-sofia")
+        open_booking(sofia, "PRUEBA Gel", "PRUEBA Ana", thursday)
+        start = utc_iso(thursday, 15)
+        sofia.locator(f'.visit-plan-option[data-start="{start}"]').click()
+        expect(sofia.locator(".hold-banner")).to_be_visible(timeout=15000)
+        sofia.get_by_label("Nombre completo").fill("PRUEBA Sofía")
+        sofia.get_by_label("Teléfono", exact=True).fill("33 4444 0003")
+        sofia.locator(".policy-check input").check()
+        sofia.get_by_role("button", name=re.compile("Confirmar reserva|Reservar y pagar anticipo")).click()
+        sofia.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
+        state["dialog_text"] = "Cambio de planes"
+        sofia.get_by_role("button", name="Cancelar visita").click()
+        expect(sofia.locator('[data-testid="status-banner"]')).to_contain_text(re.compile("cancelad", re.I), timeout=15000)
+        assert sql("select a.status from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='+523344440003'") == "CANCELLED"
+        open_booking(sofia, "PRUEBA Gel", "PRUEBA Ana", thursday)
+        expect(sofia.locator(f'.visit-plan-option[data-start="{start}"]').first).to_be_visible()
+        sofia.context.close()
+
+    # ---------------------------------------------------------------- front desk
+    desk = desk_page("desk")
+
+    @step("Front desk must change the temporary password at first sign-in, then sees only Agenda, Lista de espera, Clientes and Mensajes")
+    def _():
+        ui_first_login(desk, DESK)
+        assert tabs(desk) == ["Agenda", "Lista de espera", "Clientes", "Mensajes"], tabs(desk)
+        expect(desk.get_by_role("button", name="+ Nueva visita")).to_be_visible()
+        state["desk_cookie"] = login(DESK["email"], DESK["password"])
+        assert state["desk_cookie"]
+
+    @step("Front desk is refused by the server on services, team, settings, reports, accounts, inventory, gallery, coupons and the activity log")
+    def _():
+        c = state["desk_cookie"]
+        attempts = {
+            "POST services": api("POST", "/api/admin/services", {"name": "X", "category": "Manos", "priceCents": 1, "durationMinutes": 30, "depositCents": 0}, c),
+            "POST team": api("POST", "/api/admin/technicians", {"name": "X"}, c),
+            "PATCH settings": api("PATCH", "/api/admin/settings", {"name": "X"}, c),
+            "GET reports": api("GET", "/api/admin/reports", cookie=c),
+            "GET accounts": api("GET", "/api/admin/staff", cookie=c),
+            "POST accounts": api("POST", "/api/admin/staff", {"name": "X", "email": "x@x.test", "role": "OWNER", "temporaryPassword": "Temporal-Clave-2026!"}, c),
+            "GET inventory": api("GET", "/api/admin/inventory", cookie=c),
+            "POST gallery": api("POST", "/api/admin/gallery", {}, c),
+            "GET coupons": api("GET", "/api/admin/coupons", cookie=c),
+            "GET activity log": api("GET", "/api/admin/audit", cookie=c),
+        }
+        open_doors = [f"{k} -> {r.status_code}" for k, r in attempts.items() if r.status_code not in (403, 405)]
+        assert not open_doors, "; ".join(open_doors)
+        assert sql("select count(*) from \"StaffUser\" where role='OWNER'") == "1"
+
+    def open_in_agenda(page, day, name):
+        open_tab(page, "Agenda")
+        dates = page.locator(".filter-bar input[type=date]")
+        dates.nth(0).fill(day.isoformat())
+        dates.nth(1).fill(day.isoformat())
+        page.get_by_role("button", name="Aplicar").click()
+        page.locator(".agenda-item", has_text=name).first.click(timeout=15000)
+        expect(page.locator(".detail-panel")).to_contain_text(name)
+
+    @step("Front desk records Marta's $150 transfer and confirms Lucía; both show as Confirmada")
+    def _():
+        open_in_agenda(desk, wednesday, "PRUEBA Marta")
+        panel = desk.locator(".detail-panel")
+        panel.locator("summary", has_text="Confirmar depósito").click()
+        panel.get_by_role("button", name="Transferencia").click()
+        desk.wait_for_timeout(800)
+        if panel.get_by_role("button", name="Confirmada").count():
+            panel.get_by_role("button", name="Confirmada").click()
+        expect(panel).to_contain_text("Confirmada", timeout=15000)
+        assert sql(f"select status || '/' || \"paymentStatus\" from \"Appointment\" where id='{state['marta']}'") == "CONFIRMED/PAID"
+        open_in_agenda(desk, wednesday, "PRUEBA Lucía")
+        panel = desk.locator(".detail-panel")
+        if panel.get_by_role("button", name="Confirmada").count():
+            panel.get_by_role("button", name="Confirmada").click()
+        expect(panel).to_contain_text("Confirmada", timeout=15000)
+        assert sql(f"select status from \"Appointment\" where id='{state['lucia']}'") == "CONFIRMED"
+        shot(desk, "04-desk-agenda")
+
+    @step("Front desk books a walk-in with Bea and it appears in the agenda")
+    def _():
+        created = api("POST", "/api/admin/appointments", {
+            "layout": "SEQUENTIAL",
+            "items": [{"position": 0, "serviceId": state["gel"], "technicianId": state["bea"], "startAt": utc_iso(wednesday, 16)}],
+            "name": "PRUEBA Paseante", "phone": "33 4444 0004",
+        }, state["desk_cookie"])
+        assert created.status_code == 201, f"{created.status_code} {created.text[:200]}"
+        state["walkin"] = created.json()["appointment"]["id"]
+        open_in_agenda(desk, wednesday, "PRUEBA Paseante")
+
+    # ---------------------------------------------------------------- nail technician
+    tech = desk_page("tech")
+
+    @step("The technician changes her temporary password and sees only the Agenda tab, with no way to add visits")
+    def _():
+        ui_first_login(tech, TECH)
+        assert tabs(tech) == ["Agenda"], tabs(tech)
+        expect(tech.get_by_role("button", name="+ Nueva visita")).to_have_count(0)
+        state["tech_cookie"] = login(TECH["email"], TECH["password"])
+
+    @step("The technician's agenda shows only Ana's clients (Lucía), never Bea's (Marta, the walk-in)")
+    def _():
+        listing = api("GET", "/api/admin/appointments?pageSize=100", cookie=state["tech_cookie"])
+        assert listing.status_code == 200, listing.status_code
+        ids = {a["id"] for a in listing.json()["appointments"]}
+        assert state["lucia"] in ids and state["marta"] not in ids and state["walkin"] not in ids, ids
+
+    @step("The technician marks Lucía Llegó, En servicio and Completada from the agenda")
+    def _():
+        open_in_agenda(tech, wednesday, "PRUEBA Lucía")
+        panel = tech.locator(".detail-panel")
+        for label in ["Llegó", "En servicio", "Completada"]:
+            panel.get_by_role("button", name=label).click()
+            expect(tech.locator("body")).to_contain_text("Estado actualizado", timeout=15000)
+            tech.wait_for_timeout(400)
+        assert sql(f"select status from \"Appointment\" where id='{state['lucia']}'") == "COMPLETED"
+        shot(tech, "05-tech-completed")
+
+    @step("The technician cannot touch Bea's clients, cancel visits or book for others")
+    def _():
+        c = state["tech_cookie"]
+        change = api("PATCH", "/api/admin/appointments/status", {"id": state["walkin"], "status": "CHECKED_IN"}, c)
+        cancel = api("PATCH", "/api/admin/appointments/status", {"id": state["marta"], "status": "CANCELLED", "reason": "x"}, c)
+        book = api("POST", "/api/admin/appointments", {"layout": "SEQUENTIAL", "items": [{"position": 0, "serviceId": state["gel"], "technicianId": state["bea"], "startAt": utc_iso(thursday, 12)}], "name": "PRUEBA X", "phone": "33 4444 0099"}, c)
+        payment = api("POST", "/api/admin/appointments/payment", {"action": "CONFIRM", "id": state["marta"], "method": "CASH"}, c)
+        results = {"status": change.status_code, "cancel": cancel.status_code, "book": book.status_code, "payment": payment.status_code}
+        assert all(code in (403, 409) for code in results.values()), results
+        assert sql(f"select status from \"Appointment\" where id='{state['walkin']}'") != "CHECKED_IN"
+
+    @step("Front desk marks the walk-in as No asistió with a note")
+    def _():
+        open_in_agenda(desk, wednesday, "PRUEBA Paseante")
+        panel = desk.locator(".detail-panel")
+        if panel.get_by_role("button", name="Confirmada").count():
+            panel.get_by_role("button", name="Confirmada").click()
+            expect(desk.locator("body")).to_contain_text("Estado actualizado", timeout=15000)
+        state["dialog_text"] = "No llegó ni avisó"
+        panel.get_by_role("button", name="No asistió").click()
+        expect(panel).to_contain_text("No asistió", timeout=15000)
+        assert sql(f"select status from \"Appointment\" where id='{state['walkin']}'") == "NO_SHOW"
+
+    # ---------------------------------------------------------------- manager
+    boss = desk_page("manager")
+
+    @step("The manager sees every section except Personal, and the server refuses her account changes")
+    def _():
+        ui_first_login(boss, BOSS)
+        expected = [t for t in ALL_TABS if t != "Personal"]
+        assert tabs(boss) == expected, tabs(boss)
+        state["boss_cookie"] = login(BOSS["email"], BOSS["password"])
+        c = state["boss_cookie"]
+        listing = api("GET", "/api/admin/staff", cookie=c)
+        promote = api("POST", "/api/admin/staff", {"name": "X", "email": "y@x.test", "role": "OWNER", "temporaryPassword": "Temporal-Clave-2026!"}, c)
+        assert listing.status_code == 403 and promote.status_code == 403, (listing.status_code, promote.status_code)
+
+    @step("The manager changes the Gel price to $380 and clients see it on the home page")
+    def _():
+        changed = api("PATCH", "/api/admin/services", {"id": state["gel"], "priceCents": 38000}, state["boss_cookie"])
+        assert changed.status_code == 200, f"{changed.status_code} {changed.text[:160]}"
+        assert "$380" in requests.get(BASE + "/", timeout=30).text
+
+    @step("Reports count Lucía's completed $350 visit, and the activity log shows who did what")
+    def _():
+        report = api("GET", f"/api/admin/reports?from={wednesday.isoformat()}&to={wednesday.isoformat()}", cookie=state["boss_cookie"])
+        assert report.status_code == 200, report.status_code
+        text = json.dumps(report.json())
+        assert "35000" in text, text[:400]
+        open_tab(boss, "Reportes")
+        expect(boss.locator("main, body").first).to_contain_text("$", timeout=15000)
+        audit = api("GET", "/api/admin/audit", cookie=state["boss_cookie"]).text
+        assert DESK["name"] in audit or DESK["email"] in audit, "front desk actions missing from the activity log"
+        open_tab(boss, "Auditoría")
+        shot(boss, "06-manager-reports-audit")
+
+    # ---------------------------------------------------------------- owner keeps control
+    @step("When the owner switches off the front-desk account, that person is signed out at once")
+    def _():
+        open_tab(owner, "Personal")
+        owner.locator("tr", has_text=DESK["email"]).get_by_role("button", name="Editar").click()
+        owner.locator("form.panel").get_by_label("Cuenta activa").uncheck()
+        owner.locator("form.panel").get_by_role("button", name="Guardar cuenta").click()
+        expect(owner.locator("tr", has_text=DESK["email"])).to_contain_text("Inactiva", timeout=15000)
+        assert api("GET", "/api/admin/appointments", cookie=state["desk_cookie"]).status_code == 401
+        desk.reload()
+        desk.wait_for_url(re.compile(r"/admin/login"), timeout=15000)
+        assert login(DESK["email"], DESK["password"]) is None
+
+    @step("When the owner changes the manager to front desk, the manager is signed out and comes back with front-desk access only")
+    def _():
+        owner.locator("tr", has_text=BOSS["email"]).get_by_role("button", name="Editar").click()
+        owner.locator("form.panel").get_by_label("Rol").select_option(label="Recepción")
+        owner.locator("form.panel").get_by_role("button", name="Guardar cuenta").click()
+        expect(owner.locator("tr", has_text=BOSS["email"])).to_contain_text("Recepción", timeout=15000)
+        assert api("GET", "/api/admin/appointments", cookie=state["boss_cookie"]).status_code == 401
+        ui_login(boss, BOSS["email"], BOSS["password"])
+        boss.wait_for_url(re.compile(r"/admin$"), timeout=15000)
+        assert tabs(boss) == ["Agenda", "Lista de espera", "Clientes", "Mensajes"], tabs(boss)
+
+    @step("The owner cannot switch off or demote herself while she is the only owner")
+    def _():
+        owner_cookie = login(OWNER["email"], OWNER["password"])
+        me = sql(f"select id from \"StaffUser\" where email='{OWNER['email']}'")
+        off = api("PATCH", "/api/admin/staff", {"id": me, "active": False}, owner_cookie)
+        demote = api("PATCH", "/api/admin/staff", {"id": me, "role": "MANAGER"}, owner_cookie)
+        assert off.status_code in (400, 409) and demote.status_code in (400, 409), (off.status_code, demote.status_code)
+        assert sql(f"select role || '/' || active from \"StaffUser\" where id='{me}'") == "OWNER/true"
+
+    @step("Owner adds a stock item and a purchase in Inventario")
+    def _():
+        owner_cookie = login(OWNER["email"], OWNER["password"])
+        item = api("POST", "/api/admin/inventory", {"name": "PRUEBA Top coat", "sku": "", "unit": "pza", "quantityMilliunits": 1000, "reorderLevelMilliunits": 2000, "costCents": 25000, "active": True}, owner_cookie)
+        assert item.status_code in (200, 201), f"{item.status_code} {item.text[:160]}"
+        item_id = sql("select id from \"InventoryItem\" where name='PRUEBA Top coat'")
+        move = api("POST", "/api/admin/inventory/movements", {"inventoryItemId": item_id, "type": "PURCHASE", "quantityMilliunits": 3000, "direction": "IN", "reason": "Compra de prueba"}, owner_cookie)
+        assert move.status_code in (200, 201), f"{move.status_code} {move.text[:160]}"
+        assert sql(f"select \"quantityMilliunits\" from \"InventoryItem\" where id='{item_id}'") == "4000"
+        open_tab(owner, "Inventario")
+        expect(owner.locator("body")).to_contain_text("PRUEBA Top coat", timeout=15000)
+
+    @step("Messages are recorded but not sent (no WhatsApp provider yet), and the Mensajes tab explains it without errors")
+    def _():
+        open_tab(owner, "Mensajes")
+        owner.wait_for_timeout(1500)
+        statuses = sql("select coalesce(string_agg(distinct status::text, ','), '') from \"NotificationOutbox\"")
+        assert "SENT" not in statuses.split(","), statuses
+        shot(owner, "07-messages")
+
+    @step("The reminder scheduler runs in the background on its own")
+    def _():
+        log = open(LOG, encoding="utf-8", errors="replace").read()
+        assert "scheduler: /api/cron/notifications ok" in log and "scheduler: /api/cron/maintenance ok" in log, "scheduler not confirmed in the log"
+
+    @step("At phone width (390 px) no public or admin page scrolls sideways")
+    def _():
+        phone = phone_page("phone-layout")
+        wide = []
+        for path in ["/", "/booking", "/gallery", "/customer", "/appointment", "/admin/login", state.get("lucia_url", "/")]:
+            phone.goto(path if path.startswith("http") else BASE + path)
+            phone.wait_for_timeout(500)
+            if not no_side_scroll(phone):
+                wide.append(path)
+        ui_login(phone, OWNER["email"], OWNER["password"])
+        phone.wait_for_url(re.compile(r"/admin$"), timeout=15000)
+        for section in ["Agenda", "Servicios", "Equipo", "Personal", "Configuración", "Inventario", "Reportes"]:
+            phone.locator(".admin-mobile-header select").select_option(label=section)
+            phone.wait_for_timeout(700)
+            if not no_side_scroll(phone):
+                wide.append(f"admin {section}")
+                shot(phone, f"wide-{section}")
+        assert not wide, wide
+
+    browser.close()
+
+print(f"\n{len(passed)} passed, {len(problems)} problems")
+for problem in problems:
+    print(" -", problem)
+sys.exit(1 if problems else 0)
