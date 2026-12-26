@@ -402,6 +402,29 @@ def main():
             expect(guest.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
         _()
 
+        @step("When today has no times left, the booking opens on the first day with times and says so")
+        def _():
+            from zoneinfo import ZoneInfo
+            weekday = (dt.datetime.now(ZoneInfo("America/Mexico_City")).isoweekday()) % 7  # 0 = Sunday, as stored
+            saved = sql(f"select string_agg(id || ',' || \"technicianId\" || ',' || \"startMinutes\" || ',' || \"endMinutes\", ';') from \"WorkSchedule\" where \"dayOfWeek\"={weekday}")
+            sql(f"delete from \"WorkSchedule\" where \"dayOfWeek\"={weekday}")
+            try:
+                page = guest_ctx.new_page()
+                page.goto(f"{BASE}/booking?service=seed-retiro-gel")
+                page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
+                expect(page.locator(".notice")).to_contain_text("Hoy ya no quedan horarios: te mostramos el", timeout=20000)
+                expect(page.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
+                expect(page.locator(".bk-none")).to_have_count(0)
+                # A day she taps herself is respected, even when it has nothing.
+                page.locator(".bk-other-date input").fill(sunday)
+                expect(page.locator(".bk-none")).to_contain_text("No quedan horarios este día", timeout=20000)
+                page.close()
+            finally:
+                for row in filter(None, (saved or "").split(";")):
+                    rid, tech, start, end = row.split(",")
+                    sql(f"insert into \"WorkSchedule\" (id, \"technicianId\", \"dayOfWeek\", \"startMinutes\", \"endMinutes\") values ('{rid}', '{tech}', {weekday}, {start}, {end})")
+        _()
+
         @step("If times cannot load she reads Spanish guidance with “Reintentar”, and retrying works")
         def _():
             guest.route("**/api/public/availability", lambda route: route.fulfill(status=503, content_type="application/json", body='{"error":"x"}'))

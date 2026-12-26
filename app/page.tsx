@@ -5,7 +5,9 @@ import { formatMoney } from "@/lib/format-money";
 import { brand, faqItems, googleReviewsUrl } from "@/lib/brand";
 import { whatsappLink } from "@/lib/contact";
 import { categoryServices, publicCatalog, publicGallery } from "@/lib/public-catalog";
-import { openingHours, salonJsonLd, serviceSlugs, siteUrl } from "@/lib/seo";
+import { nextOpenTime, popularServiceId } from "@/lib/booking/availability-service";
+import { hoursSummary, mapsUrl, openingHours, realAddress, salonJsonLd, serviceSlugs, siteUrl } from "@/lib/seo";
+import { addLocalDays, localToday } from "@/lib/timezone";
 import { getSalonSettings } from "@/lib/settings";
 import { Icon, type IconName } from "@/components/Icons";
 import { HeroNailArt, ServiceSwatch } from "@/components/NailArt";
@@ -43,6 +45,10 @@ export default async function HomePage() {
     safe(openingHours(), []),
   ]);
   const services = catalog.categories.flatMap(categoryServices);
+  // A real, bookable next time for the service clients book most: reassurance at first glance.
+  const popular = await safe(popularServiceId(services[0]?.id ?? null), services[0]?.id ?? null);
+  const featured = services.find((service) => service.id === popular) ?? services[0] ?? null;
+  const nextOpen = featured ? await safe(nextOpenTime(featured.id), null) : null;
 
   const locale = settings?.locale || "es-MX";
   const currency = settings?.currency || "MXN";
@@ -53,10 +59,17 @@ export default async function HomePage() {
   const instagram = settings?.instagram;
   const reviewsUrl = googleReviewsUrl();
   const faq = faqItems(settings?.cancellationCutoffHours ?? null);
+  const timezone = settings?.timezone || "America/Mexico_City";
+  const today = localToday(timezone);
+  const nextDate = nextOpen ? new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(nextOpen.startAt)) : "";
+  const nextTime = nextOpen ? new Intl.DateTimeFormat(locale, { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(new Date(nextOpen.startAt)) : "";
+  const nextDay = nextDate === today ? "hoy" : nextDate === addLocalDays(today, 1) ? "mañana" : nextOpen ? new Intl.DateTimeFormat(locale, { timeZone: timezone, weekday: "long", day: "numeric" }).format(new Date(nextOpen.startAt)) : "";
+  const nextLabel = `${nextDay}, ${nextTime}`;
+  const schedule = hoursSummary(hours);
+  const realStreet = realAddress(settings);
   const [heroImage, whyImage] = photos;
   const portfolio = gallery.slice(0, 6);
   const fromPrice = services.length ? Math.min(...services.map((service) => service.priceCents)) : null;
-  const address = settings?.address && !/pendiente/i.test(settings.address) ? settings.address : null;
 
   const slugs = serviceSlugs(catalog.categories);
   const base = siteUrl() ?? "";
@@ -100,6 +113,12 @@ export default async function HomePage() {
             {fromPrice !== null ? (
               <p className="hx-price-note">
                 Servicios desde <strong>{money(fromPrice, locale, currency)}</strong> · precio final antes de confirmar
+              </p>
+            ) : null}
+            {featured && nextOpen ? (
+              <p className="hx-next">
+                <Icon name="clock" />
+                <span>Próximo horario para {featured.name.toLowerCase()}: <a href={`/booking?service=${encodeURIComponent(featured.id)}&date=${nextDate}`}>{nextLabel}</a></span>
               </p>
             ) : null}
           </div>
@@ -169,6 +188,23 @@ export default async function HomePage() {
               </div>
             );
           })}
+          {catalog.bundles.length ? (
+            <div className="hx-menu-group hx-bundles">
+              <h3 className="hx-menu-title">Paquetes</h3>
+              <p className="hx-bundles-lede">Manos y pies al mismo tiempo, con dos especialistas: tu visita dura lo que el servicio más largo.</p>
+              <ul className="hx-bundle-list">
+                {catalog.bundles.map((bundle) => (
+                  <li key={bundle.id}>
+                    <a href={`/booking?paquete=${encodeURIComponent(bundle.id)}`}>
+                      <span className="hx-bundle-name">{bundle.name}</span>
+                      <span className="hx-bundle-meta">{duration(bundle.durationMinutes)}{bundle.regularPriceCents > bundle.priceCents ? <> · <s>{money(bundle.regularPriceCents, locale, currency)}</s></> : null}</span>
+                      <strong>{money(bundle.priceCents, locale, currency)}</strong>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <div className="lux-center hx-menu-actions"><a className="button large" href="/booking">{brand.services.cta}</a><Link className="button secondary large" href="/servicios">Ver precios y detalles</Link></div>
         </div>
       </section>
@@ -329,8 +365,8 @@ export default async function HomePage() {
             {waLink ? <a className="button on-dark large" href={waLink} target="_blank" rel="noreferrer">{brand.finalCta.whatsapp}</a> : null}
           </div>
           <ul className="hx-final-facts">
-            <li><Icon name="pin" />{address || "Guadalajara, Jalisco"}</li>
-            <li><Icon name="clock" />Atención solo con cita</li>
+            <li><Icon name="pin" />{realStreet ? <a href={mapsUrl(realStreet, salonName)} target="_blank" rel="noreferrer">{realStreet}, Guadalajara · Cómo llegar</a> : "Guadalajara, Jalisco"}</li>
+            <li><Icon name="clock" />{schedule.length ? `${schedule.join(" · ")} · solo con cita` : "Atención solo con cita"}</li>
             {instagram ? <li><Icon name="heart" /><a href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">@{instagram}</a></li> : null}
           </ul>
         </div>

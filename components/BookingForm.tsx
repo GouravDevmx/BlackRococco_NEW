@@ -76,7 +76,12 @@ export default function BookingForm({
   const [serviceIds, setServiceIds] = useState<string[]>(preselected);
   const [bundleIds, setBundleIds] = useState<string[]>(preselectedBundles);
   const [technicianId, setTechnicianId] = useState("");
-  const [date, setDate] = useState(initialDate || today);
+  const [date, setDateValue] = useState(initialDate || today);
+  // A day the client picked herself (or came with in the link) is kept even when it is full;
+  // only the automatic "today" moves on to the first day with times.
+  const dateChosen = useRef(Boolean(initialDate));
+  const jumped = useRef(false);
+  const setDate = useCallback((day: string) => { dateChosen.current = true; setDateValue(day); }, []);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [nextDates, setNextDates] = useState<string[]>([]);
   const [availability, setAvailability] = useState<"idle" | "loading" | "ready" | "error">("idle");
@@ -182,6 +187,8 @@ export default function BookingForm({
       const version = ++requestVersion.current;
       selectionSeq.current += 1; // a hold reply still on its way is for the previous choices
       releaseHold(); clearSelection(); setPlans([]); setNextDates([]); setError("");
+      // The "today is full" note stays for the day it moved to, and goes with the next change.
+      if (jumped.current) jumped.current = false; else setNotice("");
       if (!requestKey) { setAvailability("idle"); return; }
       const [encoded, technician, day, firstGroup] = requestKey.split("|");
       setAvailability("loading");
@@ -202,6 +209,15 @@ export default function BookingForm({
         const data = await responseJson<{ plans?: Plan[]; nextDates?: string[] } & ApiError>(response);
         if (!response.ok) throw new ServerMessage(data.error || "No pudimos consultar los horarios en este momento.");
         if (version !== requestVersion.current) return;
+        if (!data.plans?.length && data.nextDates?.length && !dateChosen.current) {
+          // Today is full or closed: open the first day with times instead of an empty list.
+          dateChosen.current = true;
+          jumped.current = true;
+          const next = new Intl.DateTimeFormat(settings.locale, { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${data.nextDates[0]}T12:00:00Z`));
+          setNotice(`${day === today ? "Hoy ya no quedan horarios" : "Ese día no hay horarios"}: te mostramos el ${next}.`);
+          setDateValue(data.nextDates[0]);
+          return;
+        }
         setPlans(data.plans || []); setNextDates(data.nextDates || []); setAvailability("ready");
       }).catch((reason: unknown) => {
         if (controller.signal.aborted || version !== requestVersion.current) return;
@@ -210,7 +226,7 @@ export default function BookingForm({
       });
     });
     return () => controller.abort();
-  }, [requestKey, releaseHold, clearSelection, availabilityRetry, services]);
+  }, [requestKey, releaseHold, clearSelection, availabilityRetry, services, settings.locale, today]);
 
   useEffect(() => {
     const tokens = ownTokens.current;

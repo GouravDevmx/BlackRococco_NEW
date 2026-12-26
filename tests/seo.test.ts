@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogCategory } from "../lib/catalog-shape";
 import { depositLine } from "../lib/deposit-copy";
-import { findServiceBySlug, mapsUrl, realAddress, serviceSlugs, slugify } from "../lib/seo";
+import { findServiceBySlug, hoursSummary, mapsUrl, realAddress, serviceSlugs, slugify } from "../lib/seo";
 
 const service = (id: string, name: string) => ({ id, name, description: null, priceCents: 1000, durationMinutes: 30, photos: [], technicianIds: ["t"], groupKey: "manos" });
 const categories: CatalogCategory[] = [
@@ -34,5 +34,12 @@ describe("search engine helpers", () => {
     expect(depositLine({ depositMode: "PERCENT", depositPercent: 30, depositFixedCents: 0 })).toContain("30% del total");
     expect(depositLine({ depositMode: "FIXED", depositPercent: 0, depositFixedCents: 15000 })).toContain("$150");
     expect(depositLine({ depositMode: "NONE", depositPercent: 0, depositFixedCents: 0 })).toBeNull();
+  });
+
+  it("summarises opening hours in Spanish, joining days with the same hours", () => {
+    const day = (dayOfWeek: string, opens = "10:00", closes = "19:00") => ({ dayOfWeek, opens, closes });
+    expect(hoursSummary([day("Monday"), day("Tuesday"), day("Wednesday"), day("Thursday"), day("Friday"), day("Saturday", "10:00", "15:00")])).toEqual(["Lun–Vie 10:00–19:00", "Sáb 10:00–15:00"]);
+    expect(hoursSummary([day("Monday", "08:00", "12:00"), day("Monday", "13:00", "18:00"), day("Wednesday")])).toEqual(["Lun 08:00–12:00 y 13:00–18:00", "Mié 10:00–19:00"]);
+    expect(hoursSummary([])).toEqual([]);
   });
 });

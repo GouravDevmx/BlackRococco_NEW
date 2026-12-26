@@ -78,7 +78,7 @@ export const brand = {
     title: "Tu cita en tres pasos",
     items: [
       { title: "Elige servicio y horario", text: "Ves los horarios libres en tiempo real y el precio total." },
-      { title: "Revisa el total y reserva", text: "Nombre y WhatsApp. Ves el total exacto, y el anticipo si tu servicio lo pide, antes de reservar." },
+      { title: "Revisa el total y reserva", text: "Nombre y WhatsApp. Ves el total exacto y, si aplica, el anticipo antes de reservar." },
       { title: "Llega y relájate", text: "Tu cita se confirma al reservar, o al recibir el anticipo si aplica. Te enviamos un recordatorio." },
     ],
   },

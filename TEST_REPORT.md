@@ -1,4 +1,15 @@
-# Test report — Black Rococó 1.7.3
+# Test report — Black Rococó 1.7.4
+
+1.7.4 is about getting more bookings:
+- **Next free time on the home page:** the first screen shows the next real free time for the service clients book most (for example "Próximo horario para gelish con diseño: hoy, 5:00 p.m."). One tap opens booking with that service and day. It is read-only and kept for one minute, so it never slows booking.
+- **Bundles on the home page,** with the regular price crossed out.
+- **Hours from the team's schedules** ("Lun–Sáb 10:00–19:00") and a "Cómo llegar" map link once the address is complete.
+- **Shorter cards on phones:** service cards show as compact rows, so the home page is about 10% shorter to scroll.
+- **Booking skips full days:** when today has no times left, booking opens on the first day with times and says so. A day the client picks herself is kept.
+
+Checks: 36 files, 200 tests in both time zones; journeys 37/37 (new: the full-day step); sweep 0 problems; acceptance 35/35.
+
+## 1.7.3
 
 1.7.3 is about speed and accessibility on phones. Fonts are preloaded with size-matched fallbacks, and the accent italic loads only when used. Footer text now has enough contrast, and the logo link's spoken name matches its visible text.
 

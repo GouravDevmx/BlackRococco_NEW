@@ -166,3 +166,29 @@ export function breadcrumbJsonLd(items: [string, string][]) {
     itemListElement: items.map(([name, path], index) => ({ "@type": "ListItem", position: index + 1, name, item: `${base}${path}` })),
   };
 }
+
+const SHORT_DAYS: Record<string, string> = { Monday: "Lun", Tuesday: "Mar", Wednesday: "Mié", Thursday: "Jue", Friday: "Vie", Saturday: "Sáb", Sunday: "Dom" };
+const WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/** "Lun–Vie 10:00–19:00 · Sáb 10:00–15:00": consecutive days with the same hours share a line. */
+export function hoursSummary(hours: { dayOfWeek: string; opens: string; closes: string }[]) {
+  const byDay = new Map<string, string>();
+  for (const day of WEEK) {
+    const windows = hours.filter((hour) => hour.dayOfWeek === day).map((hour) => `${hour.opens}–${hour.closes}`);
+    if (windows.length) byDay.set(day, windows.join(" y "));
+  }
+  const lines: string[] = [];
+  let start = -1;
+  for (let index = 0; index <= WEEK.length; index += 1) {
+    const value = byDay.get(WEEK[index]);
+    const previous = start >= 0 ? byDay.get(WEEK[start]) : undefined;
+    if (start >= 0 && value !== previous) {
+      const end = index - 1;
+      const days = end === start ? SHORT_DAYS[WEEK[start]] : `${SHORT_DAYS[WEEK[start]]}–${SHORT_DAYS[WEEK[end]]}`;
+      lines.push(`${days} ${previous}`);
+      start = -1;
+    }
+    if (start < 0 && value) start = index;
+  }
+  return lines;
+}

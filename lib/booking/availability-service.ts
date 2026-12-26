@@ -211,3 +211,53 @@ export async function getAvailability(input: {
   }
   return { plans: plans.map(serializePlan), timezone: settings.timezone, date: input.date, nextDates };
 }
+
+
+/** Days looked at for the home page's "next free time". */
+const NEXT_OPEN_SCAN_DAYS = 7;
+const nextOpenCache = new Map<string, { at: number; value: { serviceId: string; startAt: string } | null }>();
+
+/**
+ * The next free start time for one service (for the home page). It reads only
+ * (no clean-up of expired holds) and is kept for one minute, so a busy home
+ * page never adds load to booking. Null when nothing is free in the next week.
+ */
+export async function nextOpenTime(serviceId: string, now = new Date()) {
+  const cached = nextOpenCache.get(serviceId);
+  if (cached && now.getTime() - cached.at < 60_000) return cached.value;
+  const settings = await getSalonSettings();
+  const service = await db.service.findFirst({ where: { id: serviceId, active: true }, include: { category: categoryWithParent } });
+  let value: { serviceId: string; startAt: string } | null = null;
+  if (service) {
+    const planServices = [{
+      id: service.id,
+      name: service.name,
+      category: categoryLabel(service.category),
+      priceCents: service.priceCents,
+      durationMinutes: service.durationMinutes,
+      depositCents: 0,
+      ...mainCategory(service.category),
+    }];
+    const today = localToday(settings.timezone, now);
+    for (let offset = 0; offset < Math.min(NEXT_OPEN_SCAN_DAYS, settings.bookingHorizonDays + 1); offset += 1) {
+      const date = addLocalDays(today, offset);
+      const [plan] = await plansForDate({ date, services: [{ serviceId }], planServices, settings, now, limit: 1 });
+      if (plan) { value = { serviceId, startAt: plan.startAt.toISOString() }; break; }
+    }
+  }
+  nextOpenCache.set(serviceId, { at: now.getTime(), value });
+  return value;
+}
+
+/** The service clients book most (last 60 days), or the first one on the menu. */
+export async function popularServiceId(fallback: string | null) {
+  const since = new Date(Date.now() - 60 * 86_400_000);
+  const [top] = await db.appointmentItem.groupBy({
+    by: ["serviceId"],
+    where: { startAt: { gte: since }, service: { active: true } },
+    _count: { serviceId: true },
+    orderBy: { _count: { serviceId: "desc" } },
+    take: 1,
+  });
+  return top?.serviceId ?? fallback;
+}

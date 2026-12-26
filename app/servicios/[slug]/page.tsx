@@ -96,7 +96,7 @@ export default async function ServicePage({ params }: Params) {
         ) : null}
         {otherParts.length ? (
           <section className="svc-together" aria-labelledby="juntos">
-            <h2 id="juntos">Agrégalo con {names(otherParts.map((item) => item.name.toLowerCase()))}</h2>
+            <h2 id="juntos">Combínalo en la misma visita</h2>
             <p>Si eliges servicios de manos y pies en la misma visita, dos especialistas trabajan al mismo tiempo: tu cita dura lo que el servicio más largo, no la suma.</p>
             <ul className="svc-links">
               {otherParts.flatMap(categoryServices).slice(0, 6).map((item) => (
