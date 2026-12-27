@@ -16,6 +16,7 @@ import type {
   Role,
 } from "./types";
 import { userMessage } from "@/lib/user-message";
+import { bundleTotals } from "@/lib/bundle-lines";
 
 type AppointmentsResponse = {
   appointments: AdminAppointment[];
@@ -625,7 +626,7 @@ export default function AdminAgenda({
               {[...selected.items].sort((left, right) => left.startAt.localeCompare(right.startAt)).map((item) => (
                 <article key={item.id} className="visit-segment" style={{ ["--tech-line" as string]: technicianColors(technicians).get(item.technician.id)?.line }}>
                   <div><strong>{item.service.name}</strong><span><i className="tech-dot" aria-hidden="true" />{item.technician.name}</span></div>
-                  <div><time>{timeOnly(item.startAt, locale, timezone)}–{timeOnly(item.endAt, locale, timezone)}</time><span>{money(item.service.priceCents, locale, currency)}</span></div>
+                  <div><time>{timeOnly(item.startAt, locale, timezone)}–{timeOnly(item.endAt, locale, timezone)}</time><span>{item.service.bundleName ? `Paquete ${item.service.bundleName}` : money(item.service.priceCents, locale, currency)}</span></div>
                   {selected.items.length > 1 && ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_SERVICE"].includes(selected.status) ? (
                     removing === item.id ? (
                       <div className="segment-remove" role="group" aria-label={`Quitar ${item.service.name}`}>
@@ -638,6 +639,9 @@ export default function AdminAgenda({
                     )
                   ) : null}
                 </article>
+              ))}
+              {bundleTotals(selected.items).map((bundle) => (
+                <p className="visit-bundle" key={bundle.name}><span>Paquete {bundle.name}</span><strong>{money(bundle.priceCents, locale, currency)}</strong></p>
               ))}
             </section>
             {["PENDING", "CONFIRMED", "CHECKED_IN"].includes(selected.status) ? (
@@ -1104,7 +1108,7 @@ function LateArrival({ appointment, locale, timezone, currency, known, onMoved, 
         return part?.id === option.itemId ? { ...item, serviceId: option.serviceId } : item;
       });
       const data = await adminApi<{ appointment: AdminAppointment }>("/api/admin/appointments/reschedule", json("PATCH", { id: appointment.id, items, swap: { itemId: option.itemId, serviceId: option.serviceId } }));
-      setPreview(null); setMinutes(0);
+      setPreview(null); setMinutes(0); setBusy(false);
       onMoved(data.appointment);
     } catch (reason) {
       setError(userMessage(reason, "No se pudo cambiar el servicio."));
@@ -1221,8 +1225,9 @@ function MoveDialog({ move, technicians, locale, timezone, onClose, onMoved }: {
   const item = move.appointment.items.find((part) => part.id === move.itemId)!;
   const technician = technicians.find((person) => person.id === move.technicianId);
   const start = new Date(new Date(item.startAt).getTime() + move.minutes * 60_000);
-  // "11:45 a.m." already ends with a period: the sentence doesn't add another.
-  const time = new Intl.DateTimeFormat(locale, { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(start).replace(/\.$/, "");
+  const time = new Intl.DateTimeFormat(locale, { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(start);
+  // "11:45 a.m." already ends with a period: at the end of the sentence it doesn't get another.
+  const moveTech = technician && technician.id !== item.technician.id;
   useEffect(() => {
     dialog.current?.focus();
     const options: ("whole" | "one")[] = several ? ["whole", "one"] : ["whole"];
@@ -1250,7 +1255,7 @@ function MoveDialog({ move, technicians, locale, timezone, onClose, onMoved }: {
       <div className="move-dialog" role="dialog" aria-modal="true" aria-labelledby="move-title" tabIndex={-1} ref={dialog}
         onClick={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
         <h3 id="move-title">Mover la cita de {move.appointment.customer.name}</h3>
-        <p>{item.service.name}: a las <strong>{time}</strong>{technician && technician.id !== item.technician.id ? <> con <strong>{technician.name}</strong></> : null}.</p>
+        <p>{item.service.name}: a las <strong>{moveTech ? time : time.replace(/\.$/, "")}</strong>{moveTech ? <> con <strong>{technician!.name}</strong></> : null}.</p>
         <div className="move-options">
           <button type="button" className="button" disabled={busy || !checks.whole?.ok} onClick={() => void apply(true)}>
             {several ? "Mover toda la cita" : "Mover"}

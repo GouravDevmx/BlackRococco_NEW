@@ -10,6 +10,8 @@ type PublicAppointmentItem = {
     durationMinutes: number;
     priceCents: number;
     depositCents: number;
+    /** Booked as part of this bundle (its price is shared by the bundle's services). */
+    bundleName?: string | null;
   };
   technician: { id: string; name: string };
 };

@@ -36,7 +36,15 @@ const sameHours = (left: ScheduleWindow[], right: ScheduleWindow[]) =>
   left.length === right.length && left.every((item, index) => item.startMinutes === right[index].startMinutes && item.endMinutes === right[index].endMinutes);
 const windowsOf = (schedules: ScheduleWindow[], day: number) => schedules.filter((item) => item.dayOfWeek === day).sort((a, b) => a.startMinutes - b.startMinutes);
 
-/** "Lun–Sáb 10:00–19:00 · Dom 10:00–14:00": consecutive days with the same hours together. */
+/** "8 a.m.", "6:30 p.m.": the Mexican way, as on the rest of the site. */
+function friendlyTime(minutes: number) {
+  const hours = Math.floor(minutes / 60) % 24;
+  const rest = minutes % 60;
+  const twelve = hours % 12 === 0 ? 12 : hours % 12;
+  return `${twelve}${rest ? `:${String(rest).padStart(2, "0")}` : ""} ${hours < 12 ? "a.m." : "p.m."}`;
+}
+
+/** "Lun–Sáb 10 a.m.–7 p.m. · Dom 10 a.m.–2 p.m.": consecutive days with the same hours together. */
 function scheduleSummary(schedules: ScheduleWindow[]) {
   const groups: { days: number[]; windows: ScheduleWindow[] }[] = [];
   for (const day of WEEK) {
@@ -46,7 +54,7 @@ function scheduleSummary(schedules: ScheduleWindow[]) {
     if (last && WEEK.indexOf(last.days.at(-1)!) === WEEK.indexOf(day) - 1 && sameHours(last.windows, windows)) last.days.push(day);
     else groups.push({ days: [day], windows });
   }
-  return groups.map(({ days, windows }) => `${shortDays[days[0]]}${days.length > 1 ? `–${shortDays[days.at(-1)!]}` : ""} ${windows.map((item) => `${timeValue(item.startMinutes)}–${timeValue(item.endMinutes)}`).join(" y ")}`);
+  return groups.map(({ days, windows }) => `${shortDays[days[0]]}${days.length > 1 ? `–${shortDays[days.at(-1)!]}` : ""} ${windows.map((item) => `${friendlyTime(item.startMinutes)}–${friendlyTime(item.endMinutes)}`).join(" y ")}`);
 }
 
 /** One row per day: works or not, from-to, and an optional break. */

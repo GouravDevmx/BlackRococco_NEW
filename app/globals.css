@@ -1799,3 +1799,12 @@ body { background: var(--paper); }
 .late-trims p { margin: 0; font-size: 0.86rem; }
 .late-trims .button { justify-self: start; text-transform: none; letter-spacing: 0; }
 .cal-stations .cal-col-head.over { color: var(--red); }
+
+/* 1.14.1 — a bundle's price once, under its services */
+.visit-bundle { display: flex; justify-content: space-between; gap: 12px; margin: 2px 0 0; padding: 10px 14px; border: 1px dashed var(--line-strong); border-radius: 10px; font-size: 0.92rem; }
+.visit-bundle strong { font-weight: 700; }
+/* 1.14.1 — "10:00 a.m." stays on one line in its card (it wrapped on wide screens). */
+.time-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.time-grid .visit-plan-option strong { white-space: nowrap; font-size: clamp(1.05rem, 1rem + 0.35vw, 1.3rem); }
+@media (max-width: 620px) { .time-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .time-grid .visit-plan-option strong { font-size: 1.12rem; } }
+@media (max-width: 360px) { .time-grid .visit-plan-option strong { font-size: 1rem; } }

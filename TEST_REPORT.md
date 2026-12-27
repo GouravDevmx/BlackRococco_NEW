@@ -1,4 +1,28 @@
-# Test report — Black Rococó 1.14.0
+# Test report — Black Rococó 1.14.1
+
+1.14.1: flaws found while rebuilding the live data through the admin and booking screens (GS, 27 Dec, 17:14: "clean all old data and create new test data through the GUI").
+- Booking: with a chosen specialist, look-alike duplicate time cards (two "11:30 a.m. hasta 1:00 p.m.") — each time now shows once, as with "Sin preferencia".
+- Booking: "10:00 a.m." wrapped onto two lines in its card on wide screens — it stays on one line.
+- Client page and visit panel: a bundle's services showed odd shares ($721.15 + $528.85 for Novia at $1,250) — each says "En el paquete Novia" and the bundle's price shows once.
+- Waitlist: "¿No ves la hora que quieres? Avísame…" on a day that still had times would have sent "se liberó un horario" at the next background run — it now remembers the times she already saw (new column WaitlistEntry.seenStarts) and only a newly opened time sends the message.
+- "Llegó tarde": after applying a shorter service the box stayed on "Revisando…" with its buttons disabled — fixed.
+- Move dialog: "11:00 a.m con Rebeca" lost its period — the period is kept mid-sentence and only dropped at the end.
+- Equipo: hours read "08:00–18:00" — now "8 a.m.–6 p.m.", like the rest of the site.
+- "Llegó tarde" shorter-service suggestions prefer the same kind of service (subcategory) first.
+- Servicios: a new gel service suggests "Invitar a volver: a las 3 semanas" in the form.
+- Tests: 1 unit test (bundle line), 1 integration test (waitlist on a day with times: silent until a new time opens), journey checks for unique time cards with a chosen specialist and the new hours text.
+
+Checks:
+- 47 files, 263 tests in both time zones;
+- journeys 44/44;
+- accessibility sweep 0;
+- page sweep 0;
+- security probe 41/41;
+- acceptance 36/36;
+- upgrade 1.4 → 1.14.1 8/8;
+- lint: 0 errors.
+
+## 1.14.0
 
 1.14.0: the rest of the salon's reservation spec (GS, 27 Dec, 16:35: "run all the pending tasks").
 - **NAIL-501 smart deposit** (Configuración → Anticipo, off by default): the deposit rule applies only to visits longer than 1 h 30 min (60–180 to choose) or with two specialists at the same time. The times on screen, the held quote, the booking and Nueva cita agree; the booking page and the FAQ say "solo en citas largas o con dos especialistas".

@@ -566,6 +566,8 @@ model WaitlistEntry {
   technicianId String?
   status       WaitlistStatus @default(WAITING)
   notifiedAt   DateTime?
+  /// 1.14.1: start times free at the last look; only a new one sends a message.
+  seenStarts   String[]       @default([])
   customer     Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
   technician   Technician?    @relation(fields: [technicianId], references: [id], onDelete: SetNull)
   createdAt    DateTime       @default(now())

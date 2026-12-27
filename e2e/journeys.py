@@ -257,7 +257,7 @@ def main():
             owner.get_by_role("button", name="Guardar especialista").click()
             card = owner.locator(".panel", has=owner.locator("h3", has_text="Lucía"))
             expect(card).to_contain_text("Activa", timeout=15000)
-            expect(card.locator(".schedule-summary span")).to_have_text(["Lun–Vie 10:00–19:00", "Sáb 10:00–12:00 y 13:00–15:00"])
+            expect(card.locator(".schedule-summary span")).to_have_text(["Lun–Vie 10 a.m.–7 p.m.", "Sáb 10 a.m.–12 p.m. y 1 p.m.–3 p.m."])
             assert sql("select count(*) from \"WorkSchedule\" w join \"Technician\" t on t.id=w.\"technicianId\" where t.name='Lucía'") == "7"
         _()
 
@@ -1163,6 +1163,13 @@ def main():
             expect(page.locator(".bk-days .bk-dot.dot-closed, .bk-days .bk-dot.dot-full").first).to_be_visible()  # Sunday is closed
             expect(page.locator(".bk-dots-legend")).to_contain_text("Al mismo tiempo")
             shot(page, "13a-booking-day-dots")
+            # With a chosen specialist each time still shows once (no look-alike duplicates).
+            page.locator(".bk-chips-row button").nth(1).click()
+            expect(page.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
+            starts = page.locator(".visit-plan-option").evaluate_all("els => els.map(e => e.dataset.start)")
+            assert len(starts) == len(set(starts)), f"duplicate time cards: {starts}"
+            page.locator(".bk-chips-row button").nth(0).click()
+            expect(page.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
             page.get_by_role("button", name=re.compile("Avísame si se libera")).click()
             page.locator(".bk-wait").get_by_label("Nombre").fill("Renata Espera")
             page.locator(".bk-wait").get_by_label("WhatsApp").fill("33 5555 6688")

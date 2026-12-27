@@ -641,7 +641,7 @@ export async function previewAppointmentMove(input: { appointmentId: string; ite
       const hit = collisions.some((collision) => next && collision.startAt === next.startAt.toISOString());
       if (!next || !hit) continue;
       const room = Math.floor((next.startAt.getTime() - startAt) / 60_000);
-      const category = await db.service.findUnique({ where: { id: item.serviceId }, select: { categoryId: true } });
+      const category = await db.service.findUnique({ where: { id: item.serviceId }, select: { categoryId: true, subcategoryId: true } });
       const options = await db.service.findMany({
         where: { categoryId: category?.categoryId, active: true, archivedAt: null, id: { not: item.serviceId }, technicians: { some: { technicianId: item.technicianId } } },
         include: { technicians: { where: { technicianId: item.technicianId }, select: { durationMinutes: true } } },
@@ -649,7 +649,8 @@ export async function previewAppointmentMove(input: { appointmentId: string; ite
       const fitting = options
         .map((service) => ({ service, minutes: service.technicians[0]?.durationMinutes ?? service.durationMinutes }))
         .filter(({ service, minutes }) => minutes < own.bookedDurationMinutes && minutes + service.bufferMinutes <= room)
-        .sort((left, right) => right.minutes - left.minutes)
+        // Closest first: the same kind of service (subcategory), then the least trimmed.
+        .sort((left, right) => Number(right.service.subcategoryId === category?.subcategoryId) - Number(left.service.subcategoryId === category?.subcategoryId) || right.minutes - left.minutes)
         .slice(0, 2);
       for (const { service, minutes } of fitting) trims.push({ itemId: own.id, serviceId: service.id, serviceName: service.name, durationMinutes: minutes, priceCents: service.priceCents });
     }

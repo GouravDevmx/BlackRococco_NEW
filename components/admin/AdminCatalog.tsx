@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { visitMinutes } from "@/lib/booking/pricing";
-import { visitGroupKey } from "@/lib/catalog";
+import { isRemovalService, visitGroupKey } from "@/lib/catalog";
 import { useLoad } from "@/lib/use-load";
 import { userMessage } from "@/lib/user-message";
 import { adminApi, money } from "./api";
@@ -258,7 +258,13 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
         <div className="drawer" role="dialog" aria-modal="true" aria-label={draft.id ? "Editar servicio" : "Nuevo servicio"}>
           <form className="panel form-stack drawer-panel" onSubmit={saveService}>
             <div className="panel-title"><h3>{draft.id ? "Editar servicio" : "Nuevo servicio"}</h3><button type="button" className="icon-button" onClick={() => setDraft(null)} aria-label="Cerrar">×</button></div>
-            <label>Nombre<input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} required minLength={2} maxLength={100} placeholder="Por ejemplo, Gelish" /></label>
+            <label>Nombre<input value={draft.name} onChange={(event) => {
+              const name = event.target.value;
+              // A new gel service suggests inviting the client back at 3 weeks (it can be changed below).
+              const gel = !draft.id && /\bgel/i.test(name) && !isRemovalService(name);
+              const wasSuggested = !draft.id && draft.rebookDays === "21" && /\bgel/i.test(draft.name) && !isRemovalService(draft.name);
+              setDraft({ ...draft, name, rebookDays: gel && !draft.rebookDays ? "21" : !gel && wasSuggested ? "" : draft.rebookDays });
+            }} required minLength={2} maxLength={100} placeholder="Por ejemplo, Gelish" /></label>
             <div className="field-grid two-columns">
               <label>Categoría
                 <select value={draft.categoryId} onChange={(event) => setDraft({ ...draft, categoryId: event.target.value })} required>

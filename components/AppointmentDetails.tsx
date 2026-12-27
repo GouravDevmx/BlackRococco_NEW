@@ -1,5 +1,6 @@
 "use client";
 
+import { bundleTotals } from "@/lib/bundle-lines";
 import { useEffect, useState } from "react";
 import { contactChannel } from "@/lib/contact";
 import { formatMoney } from "@/lib/format-money";
@@ -110,8 +111,11 @@ export default function AppointmentDetails({
         {appointment.items.map((item) => (
           <article className="visit-segment" key={item.id}>
             <div><strong>{item.service.name}</strong><span>{item.technician.name}</span></div>
-            <div><time>{timeFormatter.format(new Date(item.startAt))}–{timeFormatter.format(new Date(item.endAt))}</time><span>{money(item.service.priceCents, appointment.salon.currency, appointment.salon.locale)}</span></div>
+            <div><time>{timeFormatter.format(new Date(item.startAt))}–{timeFormatter.format(new Date(item.endAt))}</time><span>{item.service.bundleName ? `En el paquete ${item.service.bundleName}` : money(item.service.priceCents, appointment.salon.currency, appointment.salon.locale)}</span></div>
           </article>
+        ))}
+        {bundleTotals(appointment.items).map((bundle) => (
+          <p className="visit-bundle" key={bundle.name}><span>Paquete {bundle.name}</span><strong>{money(bundle.priceCents, appointment.salon.currency, appointment.salon.locale)}</strong></p>
         ))}
       </section>
 

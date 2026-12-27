@@ -192,14 +192,15 @@ export default function BookingForm({
   const chosenTechnician = specialists.some((technician) => technician.id === technicianId) ? technicianId : "";
   // With no preference she sees each time once: the shortest visit, then the one with the fewest
   // specialists (no hand-offs); the server already put the best fit for the salon's day first.
+  // Also with a chosen specialist: the other part's specialist doesn't show on the card, so two
+  // options at the same start looked like duplicates (found in the 27 Dec walkthrough).
   const shownPlans = useMemo(() => {
-    if (chosenTechnician) return plans;
     const people = (plan: Plan) => new Set(plan.items.map((item) => item.technicianId)).size;
     const better = (plan: Plan, than: Plan) => plan.visitDurationMinutes < than.visitDurationMinutes || (plan.visitDurationMinutes === than.visitDurationMinutes && people(plan) < people(than));
     const best = new Map<string, Plan>();
     for (const plan of plans) if (!best.has(plan.startAt) || better(plan, best.get(plan.startAt)!)) best.set(plan.startAt, plan);
     return [...best.values()];
-  }, [plans, chosenTechnician]);
+  }, [plans]);
   // Gap-free times first (spec NAIL-201): on a day under 75% full, a time that would leave a
   // gap too short for anyone waits under "Más horarios", as long as at least 3 others are left.
   const tightPlans = shownPlans.filter((plan) => !plan.leavesGap);

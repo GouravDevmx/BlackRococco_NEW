@@ -28,6 +28,7 @@ import { POST as availabilityPost } from "../../app/api/public/availability/rout
 import { POST as holdsPost } from "../../app/api/public/holds/route";
 import { POST as waitlistPost } from "../../app/api/public/waitlist/route";
 import { cancelAppointmentByStaff } from "../../lib/booking/appointment-service";
+import { fillWaitlistGaps } from "../../lib/booking/waitlist";
 import { createBooking } from "../../lib/booking/booking-service";
 import type { BookingQuote } from "../../lib/booking/quote";
 import { enqueueRebookReminders, enqueueUpcomingReminders } from "../../lib/notifications/service";
@@ -188,6 +189,24 @@ describeDb("growth (1.14): smart deposit, reminders, waitlist, day dots, trim", 
     expect(listed.items).toEqual(expect.arrayContaining([expect.objectContaining({ type: "WAITLIST_OPENING", clientName: "Clienta Espera", appointmentId: null })]));
     await book([{ position: 0, serviceId: ids.hand, technicianId: A(), startAt: atLocal(short, 540).toISOString() }], "Clienta Espera", waiting);
     expect(await db.waitlistEntry.findFirst({ where: { phoneE164: waiting } })).toMatchObject({ status: "BOOKED" });
+  });
+
+  it("waitlist on a day that still has times: no message until a new time opens (1.14.1)", async () => {
+    // Bea is free all afternoon: these times are already on screen, so they don't count as opened.
+    const number = phone();
+    expect((await waitlistPost(request({ name: "Clienta Ya Ve Horas", phone: number, date: day, serviceIds: [ids.express] }))).status).toBe(201);
+    const entry = await db.waitlistEntry.findFirstOrThrow({ where: { phoneE164: number } });
+    expect(entry.seenStarts.length).toBeGreaterThan(0);
+    await fillWaitlistGaps([day]);
+    expect(await db.notificationOutbox.count({ where: { type: "WAITLIST_OPENING", recipient: number } })).toBe(0);
+    // A time that wasn't free opens (a visit at 18:00 is cancelled): now she hears about it.
+    const late = await book([{ position: 0, serviceId: ids.express, technicianId: A(), startAt: atLocal(day, 1080).toISOString() }, ], "Clienta Tarde Cancela");
+    await book([{ position: 0, serviceId: ids.express, technicianId: B(), startAt: atLocal(day, 1080).toISOString() }], "Clienta Tarde Cancela B");
+    await fillWaitlistGaps([day]); // 18:00 is gone for both: the seen list follows
+    expect(await db.notificationOutbox.count({ where: { type: "WAITLIST_OPENING", recipient: number } })).toBe(0);
+    await cancelAppointmentByStaff({ appointmentId: late.id, reason: "Prueba", actor: { id: staffId, role: "OWNER" } });
+    const message = await db.notificationOutbox.findFirstOrThrow({ where: { type: "WAITLIST_OPENING", recipient: number } });
+    expect(message.message).toContain("se liberó un horario");
   });
 
   it("day dots: both at once, only one after the other, closed (NAIL-901)", async () => {

@@ -32,13 +32,25 @@ export async function joinWaitlist(input: { name: string; phone: string; date: s
   const phone = normalizePhone(input.phone);
   const name = input.name.trim().replace(/\s+/g, " ").slice(0, 120);
   const customer = await db.customer.findUnique({ where: { phoneE164: phone.e164 }, select: { id: true } });
-  const data = { name, phone: phone.display, serviceIds, technicianId: input.technicianId || null, status: "WAITING" as const, notifiedAt: null, customerId: customer?.id ?? null };
+  // The times on her screen now don't count as "opened": only ones that appear later do.
+  const seenStarts = await freeStarts(serviceIds, input.technicianId || null, input.date, now);
+  const data = { name, phone: phone.display, serviceIds, technicianId: input.technicianId || null, status: "WAITING" as const, notifiedAt: null, customerId: customer?.id ?? null, seenStarts };
   await db.waitlistEntry.upsert({
     where: { phoneE164_date: { phoneE164: phone.e164, date: input.date } },
     create: { ...data, phoneE164: phone.e164, date: input.date },
     update: data,
   });
   return { date: input.date };
+}
+
+/** Every free start time for these services that day (empty when none or no longer bookable). */
+async function freeStarts(serviceIds: string[], technicianId: string | null, date: string, now: Date) {
+  const availability = await getAvailability({
+    services: serviceIds.map((serviceId, index) => ({ serviceId, technicianId: index === 0 ? technicianId ?? undefined : undefined })),
+    date,
+    now,
+  });
+  return [...new Set(availability.plans.map((plan) => plan.startAt))].sort();
 }
 
 /**
@@ -59,15 +71,9 @@ export async function fillWaitlistGaps(dates?: string[], now = new Date()) {
     let sentToday = 0;
     for (const entry of entries) {
       if (sentToday >= NOTIFY_PER_DAY) break;
-      let first: { startAt: string } | undefined;
+      let starts: string[];
       try {
-        const availability = await getAvailability({
-          services: entry.serviceIds.map((serviceId, index) => ({ serviceId, technicianId: index === 0 ? entry.technicianId ?? undefined : undefined })),
-          date,
-          now,
-          limit: 1,
-        });
-        first = availability.plans[0];
+        starts = await freeStarts(entry.serviceIds, entry.technicianId, date, now);
       } catch (error) {
         // A service was taken off the menu, or the day left the booking period: nothing to offer.
         if (error instanceof AppError) {
@@ -76,7 +82,13 @@ export async function fillWaitlistGaps(dates?: string[], now = new Date()) {
         }
         throw error;
       }
-      if (!first) continue;
+      // Only a time that wasn't free at the last look counts as opened; the list is kept current
+      // so a time taken and freed again counts as new.
+      const seen = new Set(entry.seenStarts);
+      const opened = starts.find((start) => !seen.has(start));
+      if (starts.join() !== entry.seenStarts.join()) await db.waitlistEntry.update({ where: { id: entry.id }, data: { seenStarts: starts } });
+      if (!opened) continue;
+      const first = { startAt: opened };
       const services = await db.service.findMany({ where: { id: { in: entry.serviceIds } }, select: { id: true, name: true } });
       await enqueueWaitlistOpening({
         entryId: entry.id,
