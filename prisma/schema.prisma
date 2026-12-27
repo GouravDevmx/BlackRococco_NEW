@@ -126,6 +126,12 @@ model StaffUser {
 /// Two levels: a top-level category (Manos) holds subcategories (Gelish);
 /// services always belong to a subcategory.
 /// Main categories (Manos, Pies). Services of different categories are done at the same time.
+enum BodyArea {
+  HANDS
+  FEET
+  OTHER
+}
+
 model ServiceCategory {
   id        String            @id @default(cuid())
   name      String
@@ -134,6 +140,9 @@ model ServiceCategory {
   parentId  String?
   sortOrder Int               @default(0)
   active    Boolean           @default(true)
+  /// Where on the body its services are done (1.11). Manos and Pies run at the same time with two
+  /// specialists; services of the same area follow one another; OTHER (cabello, pestañas…) runs alongside both.
+  area      BodyArea          @default(HANDS)
   parent    ServiceCategory?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
   children  ServiceCategory[] @relation("CategoryTree")
   services  Service[]

@@ -176,7 +176,9 @@ def main():
             row.get_by_role("button", name="Sí, eliminar").click()
             expect(owner.locator(".alert.success")).to_have_text("Subcategoría eliminada.", timeout=15000)
             expect(subs.locator(".category-row strong", has_text="Temporal")).to_have_count(0)
-            pies = cats.locator(".category-list > li", has_text="Pies")
+            pies = cats.locator(".category-list > li").filter(has=owner.locator(".category-name strong", has_text=re.compile(r"^Pies$")))
+            expect(pies.get_by_label("Zona")).to_have_value("FEET")  # Pies runs alongside Manos
+            expect(cats.locator(".category-list > li").filter(has=owner.locator(".category-name strong", has_text=re.compile(r"^Manos$"))).get_by_label("Zona")).to_have_value("HANDS")
             pies.get_by_role("button", name="Eliminar").click()
             confirm = pies.locator(".confirm-row")
             expect(confirm).to_contain_text("Tiene 1 servicio. Muévelos a")

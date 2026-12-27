@@ -28,10 +28,12 @@ export type AdminCategory = {
   name: string;
   sortOrder: number;
   active: boolean;
+  /** Body area: decides what a visit does at the same time (Manos with Pies) or one after another. */
+  area?: "HANDS" | "FEET" | "OTHER";
 };
 
 /** A subcategory (Gelish, Manicura rusa): not tied to a category. */
-export type AdminSubcategory = AdminCategory;
+export type AdminSubcategory = Omit<AdminCategory, "area">;
 
 export type AdminPhoto = { id: string; url: string; width: number; height: number };
 

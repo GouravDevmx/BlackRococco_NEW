@@ -10,6 +10,7 @@ import { formatMoney } from "@/lib/format-money";
 import { cancellationPolicyText, CHANGE_POLICY } from "@/lib/policy-copy";
 import { categoryServices, type CatalogBundle, type CatalogCategory, type CatalogPhoto, type CatalogService, type CatalogTechnician } from "@/lib/catalog-shape";
 import { userMessage } from "@/lib/user-message";
+import { BODY_AREA_LABELS } from "@/lib/catalog";
 
 type Settings = { timezone: string; locale: string; currency: string; cancellationCutoffHours: number; paymentHoldMinutes: number; deposit: DepositRule };
 type PlanItem = { position: number; serviceId: string; serviceName: string; priceCents: number; technicianId: string; technicianName: string; bundleId: string | null; startAt: string; endAt: string };
@@ -146,9 +147,15 @@ export default function BookingForm({
     ...selected.map((service) => ({ serviceId: service.id, bundleId: null })),
   ];
   const lineServices = lines.map((line) => services.get(line.serviceId)!).filter(Boolean);
-  // Main categories in this visit, in menu order: different ones are done at the same time.
+  // Body areas in this visit, in menu order: different ones (Manos, Pies) are done at the same time.
   const parts = [...new Set([...lineServices].sort((a, b) => a.categoryOrder - b.categoryOrder).map((service) => service.groupKey))];
-  const partName = (groupKey: string) => categories.find((category) => category.id === groupKey)?.name ?? "";
+  // "Manos", "Pies", or the category name for another area (Cabello…).
+  const partName = (groupKey: string) => {
+    if (groupKey === "area:HANDS") return BODY_AREA_LABELS.HANDS;
+    if (groupKey === "area:FEET") return BODY_AREA_LABELS.FEET;
+    const service = lineServices.find((item) => item.groupKey === groupKey);
+    return categories.find((category) => category.id === service?.categoryId)?.name ?? "";
+  };
   const together = parts.length > 1;
   const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) || null;
   const heldQuote = quote && selectedPlan && sameVisit(quote, visitOf(selectedPlan)) ? quote : null;

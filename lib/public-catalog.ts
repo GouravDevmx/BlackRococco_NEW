@@ -1,4 +1,5 @@
 import { visitMinutes } from "./booking/pricing";
+import { visitGroupKey } from "./catalog";
 import { categoryServices, type CatalogBundle, type CatalogCategory, type CatalogPhoto, type CatalogService, type CatalogTechnician } from "./catalog-shape";
 import { db } from "./db";
 import { photoUrl } from "./photo-storage";
@@ -65,7 +66,7 @@ export async function publicCatalog(): Promise<{ categories: CatalogCategory[]; 
         durationMinutes: service.durationMinutes,
         photos: service.photos.map((photo) => ({ url: photoUrl(photo.path), width: photo.width, height: photo.height })),
         technicianIds,
-        groupKey: category.id,
+        groupKey: visitGroupKey(category),
       },
     ]);
     byCategory.set(category.id, groups);

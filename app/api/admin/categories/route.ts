@@ -1,21 +1,26 @@
 import { z } from "zod";
 import { requirePermission, requireStaff } from "@/lib/auth";
+import { guessBodyArea } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
 
 /**
  * Main categories (Manos, Pies). Subcategories are their own list (/api/admin/subcategories);
- * a service picks one of each.
+ * a service picks one of each. Each category says its body area (HANDS, FEET, OTHER), which
+ * decides what a visit can do at the same time; a new one guesses it from its name.
  */
 const name = z.string().trim().min(2).max(60);
 const id = z.string().min(1).max(100);
-const createSchema = z.object({ name });
+/** Where on the body: Manos and Pies run at the same time; the same area goes one after another. */
+const area = z.enum(["HANDS", "FEET", "OTHER"]);
+const createSchema = z.object({ name, area: area.optional() });
 const updateSchema = z.object({
   id,
   name: name.optional(),
   sortOrder: z.number().int().min(-10_000).max(10_000).optional(),
   active: z.boolean().optional(),
+  area: area.optional(),
 });
 /** `moveTo`: the category that receives this one's services before it is deleted. */
 const deleteSchema = z.object({ id, moveTo: id.nullable().optional() });
@@ -35,7 +40,9 @@ export async function POST(request: Request) {
     const parsed = createSchema.safeParse(await readJson(request));
     if (!parsed.success) throw new AppError("Escribe un nombre de 2 a 60 letras.", 400, "INVALID_CATEGORY_INPUT");
     const last = await db.serviceCategory.aggregate({ _max: { sortOrder: true } });
-    const category = await db.serviceCategory.create({ data: { name: parsed.data.name, sortOrder: (last._max.sortOrder ?? 0) + 10 } });
+    const category = await db.serviceCategory.create({
+      data: { name: parsed.data.name, area: parsed.data.area ?? guessBodyArea(parsed.data.name), sortOrder: (last._max.sortOrder ?? 0) + 10 },
+    });
     return jsonResponse({ category }, { status: 201 });
   });
 }

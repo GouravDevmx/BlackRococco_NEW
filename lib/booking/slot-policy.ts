@@ -123,8 +123,8 @@ function parseStartAt(input: Date | string): Date {
 }
 
 /**
- * The shape of a visit: services of the same main category follow one another without
- * gaps; different main categories run at the same time inside the longest part; nobody
+ * The shape of a visit: services of the same body area follow one another without
+ * gaps (removal first); different areas run at the same time inside the longest part; nobody
  * does two services at once; each position is used once.
  */
 function assertPlanShape(items: ValidatedVisitItem[]) {
@@ -132,7 +132,7 @@ function assertPlanShape(items: ValidatedVisitItem[]) {
   if (new Set(ordered.map((item) => item.position)).size !== ordered.length) {
     throw new AppError("El orden de los servicios no es válido.", 400, "INVALID_VISIT_PLAN");
   }
-  const groups = visitGroups(ordered.map((item) => ({ ...item, service: { groupKey: item.groupKey, groupOrder: item.groupOrder, durationMinutes: item.service.durationMinutes } })));
+  const groups = visitGroups(ordered.map((item) => ({ ...item, service: { groupKey: item.groupKey, groupOrder: item.groupOrder, durationMinutes: item.service.durationMinutes, name: item.service.name } })));
   for (const group of groups) {
     for (let index = 1; index < group.items.length; index += 1) {
       if (group.items[index].startAt.getTime() !== group.items[index - 1].endAt.getTime()) {

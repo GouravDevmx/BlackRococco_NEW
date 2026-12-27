@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { visitMinutes } from "@/lib/booking/pricing";
+import { visitGroupKey } from "@/lib/catalog";
 import { useLoad } from "@/lib/use-load";
 import { userMessage } from "@/lib/user-message";
 import { adminApi, money } from "./api";
@@ -120,7 +121,11 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
   }
 
   const servicesIn = (id: string) => services.filter((service) => service.categoryId === id);
-  const mainOf = (service: AdminService) => service.categoryId;
+  // The part of a visit a service belongs to (its category's body area), as booking plans it.
+  const mainOf = (service: AdminService) => {
+    const category = categories.find((item) => item.id === service.categoryId);
+    return category ? visitGroupKey(category) : service.categoryId;
+  };
   /** A category's services grouped by subcategory, in the subcategories' order; those without one first. */
   const groupsOf = (categoryId: string) => {
     const list = servicesIn(categoryId);

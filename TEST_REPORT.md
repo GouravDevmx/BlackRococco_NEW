@@ -1,4 +1,21 @@
-# Test report — Black Rococó 1.10.2
+# Test report — Black Rococó 1.11.0
+
+1.11.0: what a visit does at the same time comes from the body area, not the category.
+- **Bug (live, 26 Dec 18:20):** "Manicura rusa con gelish" (Paola) and "Retiro de gel" (Rebeca) were booked both at 13:00 on 31 Dec: two people on the same hands. The planner ran any two different categories at the same time, and at that moment the two services sat in different categories. The new "Additional" category (Retiro De color) would have done the same once shown.
+- **Fix:** each category has a body area (migration 202612300001_category_area): Manos (HANDS), Pies (FEET) or Otra zona (OTHER: cabello, pestañas…). Existing ones are read from their names: live Manos → HANDS, pies → FEET, Additional → HANDS. Unknown names are HANDS, which never puts two people on the same hands. A new category guesses its area from its name; Configuración → Categorías has a "Zona" selector on each.
+- **Planner and server check:** one part per area (Manos and Pies one part each, however many categories); parts run at the same time with different specialists; inside a part services follow one another, a removal (retiro, remoción) first, the same specialist when she can. The server refuses a hand-made visit with a removal and a manicure at the same time.
+- **Agenda:** a visit with two specialists says how they fit: "Juntas con Paola" (same time), "Luego con Paola, 12:15" or "Antes con Rebeca, 11:00". Before, every shared visit said "Juntas", even one after the other. The visit panel lists its services in time order.
+- Tests: 4 planner tests (removal in an extras category, Manos + Pies across categories, another area alongside, keys and name guesses), 1 integration test (categories API guesses and saves the area; availability puts the removal first; the server refuses both at once; "Otra zona" may run alongside), the categories journey checks the Zona values.
+
+Checks:
+- 42 files, 224 tests in both time zones;
+- journeys 41/41;
+- accessibility sweep 0;
+- page sweep 0;
+- acceptance 36/36;
+- upgrade 1.4 → 1.11 8/8.
+
+## 1.10.2
 
 1.10.2: bug hunt.
 - **Back button in booking (phones):** the Back gesture used to leave the booking page from any step, losing the chosen services and time. Each step forward now has its own history entry: Back goes Tus datos → Horario → Servicio → the previous page, and Forward returns. What she typed is kept. Going back to Servicio lets the held time go (as "Cambiar servicios" always did), so Forward then stays on Horario instead of opening an empty "Tus datos". New journey step.

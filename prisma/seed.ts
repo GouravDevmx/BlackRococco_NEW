@@ -54,8 +54,8 @@ const servicesData = [
 
 // Categories and subcategories are two separate lists; a service picks one of each.
 const categoriesData = [
-  { id: "seed-cat-manos", name: "Manos", sortOrder: 10 },
-  { id: "seed-cat-pies", name: "Pies", sortOrder: 20 },
+  { id: "seed-cat-manos", name: "Manos", sortOrder: 10, area: "HANDS" as const },
+  { id: "seed-cat-pies", name: "Pies", sortOrder: 20, area: "FEET" as const },
 ];
 const subcategoriesData = [
   { id: "seed-sub-gel", name: "Gel", sortOrder: 10 },

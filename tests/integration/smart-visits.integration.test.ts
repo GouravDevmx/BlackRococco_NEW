@@ -20,6 +20,7 @@ vi.mock("@/lib/auth", async () => {
 });
 
 import { POST as bundlePost, PATCH as bundlePatch, DELETE as bundleDelete } from "../../app/api/admin/bundles/route";
+import { POST as categoryPost, PATCH as categoryPatch } from "../../app/api/admin/categories/route";
 import { DELETE as serviceDelete } from "../../app/api/admin/services/route";
 import { PATCH as settingsPatch } from "../../app/api/admin/settings/route";
 import { POST as availabilityPost } from "../../app/api/public/availability/route";
@@ -76,7 +77,7 @@ async function holdAndBook(plan: Plan) {
 describeDb("smart visits: together, bundles and the deposit rule", () => {
   beforeAll(async () => {
     catalog = await createTestCatalog(prefix);
-    await db.serviceCategory.createMany({ data: [{ id: ids.manos, name: "Manos IT", sortOrder: -20 }, { id: ids.pies, name: "Pies IT", sortOrder: -10 }] });
+    await db.serviceCategory.createMany({ data: [{ id: ids.manos, name: "Manos IT", sortOrder: -20, area: "HANDS" }, { id: ids.pies, name: "Pies IT", sortOrder: -10, area: "FEET" }] });
     await db.service.createMany({
       data: [
         { id: ids.gelish, name: "Gelish IT", categoryId: ids.manos, priceCents: 60000, durationMinutes: 180 },
@@ -127,6 +128,45 @@ describeDb("smart visits: together, bundles and the deposit rule", () => {
     ] }));
     expect(doubled.status).toBe(400);
     expect(((await doubled.json()) as { code: string }).code).toBe("TECHNICIAN_DOUBLE_BOOKED");
+  });
+
+  it("a removal kept in another hands category (\"Additional\") follows the manicure part, first, never at the same time", async () => {
+    // Live on 26 Dec, before 1.11: Retiro in one category and Manicura rusa in another were booked together at 13:00.
+    const made = await categoryPost(request({ name: "Additional IT" }));
+    expect(made.status).toBe(201);
+    const extras = ((await made.json()) as { category: { id: string; area: string } }).category;
+    expect(extras.area).toBe("HANDS"); // guessed from the name
+    const pedicuras = ((await (await categoryPost(request({ name: "Pedicuras IT" }))).json()) as { category: { area: string; id: string } }).category;
+    expect(pedicuras.area).toBe("FEET");
+    const removal = `${prefix}-retiro-color`;
+    await db.service.create({ data: { id: removal, name: "Retiro De color IT", categoryId: extras.id, priceCents: 10000, durationMinutes: 30 } });
+    await db.technicianService.createMany({ data: [catalog.technicianAId, catalog.technicianBId].map((technicianId) => ({ technicianId, serviceId: removal })) });
+    try {
+      const { body } = await plans([{ serviceId: ids.gelish }, { serviceId: removal }]);
+      const [plan] = body.plans;
+      const [gelish, retiro] = plan.items;
+      expect(retiro.startAt).toBe(plan.startAt); // the removal first
+      expect(gelish.startAt).toBe(retiro.endAt);
+      expect(plan.visitDurationMinutes).toBe(210);
+
+      const at = new Date(body.plans.at(-1)!.startAt); // a time both are free, away from other tests' visits
+      const together = await holdsPost(request({ token: randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, ""), items: [
+        { position: 0, serviceId: ids.gelish, technicianId: catalog.technicianAId, startAt: at.toISOString() },
+        { position: 1, serviceId: removal, technicianId: catalog.technicianBId, startAt: at.toISOString() },
+      ] }));
+      expect(together.status).toBe(400);
+      expect(((await together.json()) as { code: string }).code).toBe("INVALID_SEQUENTIAL_PLAN");
+
+      // Marked "Otra zona", the same category may run alongside: the salon decides.
+      expect((await categoryPatch(request({ id: extras.id, area: "OTHER" }, "PATCH"))).status).toBe(200);
+      const alongside = (await plans([{ serviceId: ids.gelish }, { serviceId: removal }])).body.plans;
+      expect(alongside.every((option) => option.visitDurationMinutes === 180)).toBe(true);
+      expect(alongside.some((option) => option.items[0].startAt === option.items[1].startAt && option.items[0].technicianId !== option.items[1].technicianId)).toBe(true);
+    } finally {
+      await db.appointment.deleteMany({ where: { items: { some: { serviceId: removal } } } });
+      await db.service.delete({ where: { id: removal } });
+      await db.serviceCategory.deleteMany({ where: { id: { in: [extras.id, pedicuras.id] } } });
+    }
   });
 
   it("a bundle is booked at its own price, shared across its services, and named once", async () => {

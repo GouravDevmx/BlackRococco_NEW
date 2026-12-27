@@ -144,9 +144,9 @@ describeDb("catalog admin: categories, services and photos", () => {
     const manos = menu.find((category) => category.id === topId)!;
     const pies = menu.find((category) => category.id === piesId)!;
     expect(manos.subcategories[0]).toMatchObject({ id: subId, name: "IT Cat Gelish semipermanente" });
-    expect(manos.subcategories[0].services[0]).toMatchObject({ id: serviceId, priceCents: 35050, technicianIds: [catalog.technicianAId], groupKey: topId });
+    expect(manos.subcategories[0].services[0]).toMatchObject({ id: serviceId, priceCents: 35050, technicianIds: [catalog.technicianAId], groupKey: "area:HANDS" });
     expect(pies.subcategories[0]).toMatchObject({ id: subId, name: "IT Cat Gelish semipermanente" });
-    expect(pies.subcategories[0].services.map((service) => [service.id, service.groupKey])).toEqual([[feet.body.service.id, piesId]]);
+    expect(pies.subcategories[0].services.map((service) => [service.id, service.groupKey])).toEqual([[feet.body.service.id, "area:FEET"]]);
     // Hiding the subcategory hides its services; hiding the category hides everything in it.
     await subPatch(json("PATCH", { id: subId, active: false }));
     expect(await shown()).toBe(false);

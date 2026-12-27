@@ -34,7 +34,7 @@ async function away(technicianId: string, date: string) {
 describeDb("edge days: a missing specialist, a salon holiday, a long name", () => {
   beforeAll(async () => {
     catalog = await createTestCatalog(prefix);
-    await db.serviceCategory.createMany({ data: [{ id: ids.manos, name: "Manos Edge", sortOrder: -20 }, { id: ids.pies, name: "Pies Edge", sortOrder: -10 }] });
+    await db.serviceCategory.createMany({ data: [{ id: ids.manos, name: "Manos Edge", sortOrder: -20, area: "HANDS" }, { id: ids.pies, name: "Pies Edge", sortOrder: -10, area: "FEET" }] });
     await db.service.createMany({
       data: [
         { id: ids.gelish, name: "Gelish Edge", categoryId: ids.manos, priceCents: 45000, durationMinutes: 60 },

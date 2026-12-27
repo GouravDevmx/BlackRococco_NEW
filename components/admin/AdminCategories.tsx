@@ -27,7 +27,7 @@ type Item = AdminCategory | AdminSubcategory;
 const copy = {
   category: {
     title: "Categorías",
-    help: "Las grandes secciones de tu menú, por ejemplo Manos y Pies. Servicios de categorías distintas se hacen al mismo tiempo, con dos especialistas.",
+    help: "Las grandes secciones de tu menú, por ejemplo Manos y Pies. La zona de cada una decide la cita: Manos y Pies se hacen al mismo tiempo, con dos especialistas; servicios de la misma zona van uno después de otro (el retiro primero), aunque estén en categorías distintas.",
     add: "+ Nueva categoría",
     placeholder: "Por ejemplo, Manos",
     empty: "Aún no hay categorías. Empieza con «Manos» y «Pies».",
@@ -168,6 +168,15 @@ export default function AdminCategories() {
                     <small>{servicesWord(count(kind, item.id))}{item.active ? "" : ", oculta"}</small>
                   </span>
                 )}
+                {kind === "category" ? (
+                  <label className="area-select">Zona
+                    <select value={(item as AdminCategory).area ?? "HANDS"} onChange={(event) => void run(() => adminApi(text.endpoint, json("PATCH", { id: item.id, area: event.target.value })), "Zona guardada.")}>
+                      <option value="HANDS">Manos</option>
+                      <option value="FEET">Pies</option>
+                      <option value="OTHER">Otra zona (cabello, pestañas…)</option>
+                    </select>
+                  </label>
+                ) : null}
                 <div className="row-actions">
                   <button type="button" className="icon-button" disabled={!index} onClick={() => move(kind, list, index, -1)} aria-label={`Subir ${item.name}`}>↑</button>
                   <button type="button" className="icon-button" disabled={index === list.length - 1} onClick={() => move(kind, list, index, 1)} aria-label={`Bajar ${item.name}`}>↓</button>

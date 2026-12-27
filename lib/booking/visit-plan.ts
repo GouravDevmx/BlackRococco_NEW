@@ -1,3 +1,4 @@
+import { isRemovalService } from "../catalog";
 import { zonedDateTimeToUtc } from "../timezone";
 
 export type RequestedService = {
@@ -15,7 +16,7 @@ export type PlanService = {
   priceCents: number;
   durationMinutes: number;
   depositCents: number;
-  /** Main category: services of different main categories can be done at the same time. */
+  /** Body area part (see visitGroupKey): different parts, such as Manos and Pies, are done at the same time. */
   groupKey: string;
   groupOrder: number;
 };
@@ -142,8 +143,11 @@ const MAX_STEPS_PER_START = 4000;
 type Selection = { request: RequestedService; service: PlanService; position: number };
 type Group = { key: string; order: number; firstPosition: number; items: Selection[]; minutes: number };
 
-/** Services grouped by main category, in the order the visit is planned (longest part first). */
-export function visitGroups<T extends { service: { groupKey: string; groupOrder: number; durationMinutes: number }; position: number }>(selections: T[]) {
+/**
+ * Services grouped by body area, in the order the visit is planned (longest part first).
+ * Inside a part, a removal (retiro) goes first, then the services in the order she chose them.
+ */
+export function visitGroups<T extends { service: { groupKey: string; groupOrder: number; durationMinutes: number; name?: string }; position: number }>(selections: T[]) {
   const groups = new Map<string, { key: string; order: number; firstPosition: number; items: T[]; minutes: number }>();
   for (const selection of [...selections].sort((left, right) => left.position - right.position)) {
     const key = selection.service.groupKey;
@@ -152,13 +156,15 @@ export function visitGroups<T extends { service: { groupKey: string; groupOrder:
     group.minutes += selection.service.durationMinutes;
     groups.set(key, group);
   }
+  const removalFirst = (item: T) => (isRemovalService(item.service.name ?? "") ? 0 : 1);
+  for (const group of groups.values()) group.items.sort((left, right) => removalFirst(left) - removalFirst(right) || left.position - right.position);
   return [...groups.values()].sort((left, right) => right.minutes - left.minutes || left.order - right.order || left.firstPosition - right.firstPosition);
 }
 
 /**
- * Finds valid visit plans. Services of the same main category follow one another
- * (same hands); different main categories, such as Manos and Pies, are done at the
- * same time by different specialists. The visit lasts as long as its longest part:
+ * Finds valid visit plans. Services of the same body area follow one another
+ * (same hands, removal first); different areas, such as Manos and Pies, are done at
+ * the same time by different specialists. The visit lasts as long as its longest part:
  * a shorter part may start a little later (when its specialist is finishing another
  * client) as long as it ends by then.
  */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { depositFor, priceVisit, splitCents, visitMinutes } from "../lib/booking/pricing";
-import { buildVisitPlans } from "../lib/booking/visit-plan";
+import { buildVisitPlans, visitGroups } from "../lib/booking/visit-plan";
+import { guessBodyArea, isRemovalService, mainCategory, visitGroupKey } from "../lib/catalog";
 import { dayOfWeekForLocalDate, zonedDateTimeToUtc } from "../lib/timezone";
 
 const date = "2026-09-15";
@@ -115,6 +116,66 @@ describe("smart visit planning", () => {
       technicians: [{ ...technicians[0], timeOff: [{ startAt: at(540), endAt: at(660) }] }],
     }));
     expect(plans.every((plan) => plan.startAt >= at(660))).toBe(true);
+  });
+});
+
+describe("parts of a visit come from the body area, not the category (1.11)", () => {
+  // Live on 26 Dec: "Retiro de gel" sat in a different category from "Manicura rusa con gelish",
+  // so both were booked at 13:00 with two specialists, on the same hands.
+  const manos = { id: "cat-manos", sortOrder: 10, area: "HANDS" as const };
+  const extras = { id: "cat-additional", sortOrder: 30, area: "HANDS" as const };
+  const pies = { id: "cat-pies", sortOrder: 20, area: "FEET" as const };
+  const cabello = { id: "cat-cabello", sortOrder: 40, area: "OTHER" as const };
+  const real = (id: string, name: string, category: typeof manos | typeof pies | typeof cabello, durationMinutes: number) => ({
+    id, name, category: id, priceCents: 40000, durationMinutes, depositCents: 0, ...mainCategory(category),
+  });
+  const catalog = [
+    real("rusa", "Manicura rusa con gelish", manos, 90),
+    real("retiro", "Retiro De color", extras, 30),
+    real("spa", "Pedicura spa", pies, 75),
+    real("corte", "Corte de cabello", cabello, 45),
+  ];
+  const team = technicians.map((technician) => ({ ...technician, serviceIds: catalog.map((item) => item.id) }));
+  const plan = (requests: { serviceId: string }[]) => buildVisitPlans(input(requests, { services: catalog, technicians: team }));
+
+  it("Manos and an extras category of the same hands are one part: one after the other, removal first, same specialist", () => {
+    const [first] = plan([{ serviceId: "rusa" }, { serviceId: "retiro" }]); // she picked the removal second
+    const [rusa, retiro] = first.items; // items keep her order…
+    expect(retiro.startAt).toEqual(first.startAt); // …but the removal is done first
+    expect(rusa.startAt).toEqual(retiro.endAt);
+    expect(rusa.technicianId).toBe(retiro.technicianId);
+    expect(first.visitDurationMinutes).toBe(120);
+  });
+
+  it("Manos with Pies still run at the same time with two specialists, whatever the categories are called", () => {
+    const [first] = plan([{ serviceId: "retiro" }, { serviceId: "rusa" }, { serviceId: "spa" }]);
+    const spa = first.items.find((item) => item.serviceId === "spa")!;
+    const hands = first.items.filter((item) => item.serviceId !== "spa");
+    expect(spa.startAt).toEqual(first.startAt);
+    expect(hands.every((item) => item.technicianId !== spa.technicianId)).toBe(true);
+    expect(first.visitDurationMinutes).toBe(120);
+  });
+
+  it("another area (cabello) runs alongside manos", () => {
+    const [first] = plan([{ serviceId: "rusa" }, { serviceId: "corte" }]);
+    expect(first.items[0].startAt).toEqual(first.items[1].startAt);
+    expect(first.items[0].technicianId).not.toBe(first.items[1].technicianId);
+  });
+
+  it("group keys, names and removals", () => {
+    expect(visitGroupKey(manos)).toBe(visitGroupKey(extras));
+    expect(visitGroupKey(pies)).not.toBe(visitGroupKey(manos));
+    expect(visitGroupKey({ id: "x" })).toBe("area:HANDS"); // unknown area is treated as hands: never two people on them
+    expect(visitGroupKey(cabello)).toBe("other:cat-cabello");
+    expect(["Manos", "pies", "Pedicura", "Additional", "Cabello", "Pestañas", "Uñas esculturales", "Feet"].map(guessBodyArea))
+      .toEqual(["HANDS", "FEET", "FEET", "HANDS", "OTHER", "OTHER", "HANDS", "FEET"]);
+    expect(["Retiro de gel", "Retiro De color", "Remoción de acrílico", "Gelish liso", "Pedicura spa"].map(isRemovalService))
+      .toEqual([true, true, true, false, false]);
+    const groups = visitGroups([
+      { position: 0, service: { groupKey: "area:HANDS", groupOrder: 10, durationMinutes: 60, name: "Gelish liso" } },
+      { position: 1, service: { groupKey: "area:HANDS", groupOrder: 10, durationMinutes: 30, name: "Retiro de gel" } },
+    ]);
+    expect(groups[0].items.map((item) => item.position)).toEqual([1, 0]);
   });
 });
 

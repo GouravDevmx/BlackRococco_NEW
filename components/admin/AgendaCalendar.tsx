@@ -60,22 +60,48 @@ export function technicianColors(technicians: { id: string }[]) {
 }
 const clock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
-type Block = { appointment: AdminAppointment; itemId: string; technicianId: string; technicianName: string; serviceName: string; start: number; end: number; day: string };
+/** How the other specialist of the same visit fits this block: at the same time, or before / after it. */
+type Partner = { name: string; when: "together" | "after" | "before"; at: number };
+type Block = { appointment: AdminAppointment; itemId: string; technicianId: string; technicianName: string; serviceName: string; start: number; end: number; day: string; partners: Partner[] };
 
 function blocksOf(appointments: AdminAppointment[], timezone: string, showCancelled: boolean): Block[] {
   return appointments
     // Cancelled visits stay hidden unless asked, except those that still need a refund.
     .filter((appointment) => showCancelled || appointment.status !== "CANCELLED" || appointment.paymentStatus === "REFUND_PENDING")
-    .flatMap((appointment) => appointment.items.map((item) => ({
-      appointment,
-      itemId: item.id,
-      technicianId: item.technician.id,
-      technicianName: item.technician.name,
-      serviceName: item.service.name,
-      start: localMinutes(item.startAt, timezone),
-      end: Math.max(localMinutes(item.startAt, timezone) + 15, localMinutes(item.endAt, timezone) || 24 * 60),
-      day: localDay(item.startAt, timezone),
-    })));
+    .flatMap((appointment) => {
+      const timed = appointment.items.map((item) => ({
+        item,
+        start: localMinutes(item.startAt, timezone),
+        end: Math.max(localMinutes(item.startAt, timezone) + 15, localMinutes(item.endAt, timezone) || 24 * 60),
+      }));
+      return timed.map(({ item, start, end }) => {
+        // One entry per other specialist, her nearest part first.
+        const partners = new Map<string, Partner>();
+        for (const other of [...timed].sort((left, right) => left.start - right.start)) {
+          if (other.item.technician.id === item.technician.id || partners.has(other.item.technician.id)) continue;
+          const when = other.start < end && other.end > start ? "together" : other.start >= end ? "after" : "before";
+          partners.set(other.item.technician.id, { name: other.item.technician.name, when, at: other.start });
+        }
+        return {
+          appointment,
+          itemId: item.id,
+          technicianId: item.technician.id,
+          technicianName: item.technician.name,
+          serviceName: item.service.name,
+          start,
+          end,
+          day: localDay(item.startAt, timezone),
+          partners: [...partners.values()],
+        };
+      });
+    });
+}
+
+/** "Juntas con Paola" (same time), "Luego con Paola, 12:15" or "Antes con Rebeca, 11:00". */
+function partnerLabel(partners: Partner[]) {
+  return partners
+    .map((partner) => (partner.when === "together" ? `Juntas con ${partner.name}` : `${partner.when === "after" ? "Luego" : "Antes"} con ${partner.name}, ${clock(partner.at)}`))
+    .join(" · ");
 }
 
 /** First and last minute shown: the team's hours that day and every visit, on whole hours. */
@@ -115,9 +141,9 @@ function BlockButton({ block, selected, onSelect, showTechnician, style, colors 
   const short = block.end - block.start <= 30;
   const own = colors.get(block.technicianId) ?? PALETTE[PALETTE.length - 1];
   // A visit shared by two specialists (for example manos and pies at the same time) shows both colors.
-  const partners = [...new Map(appointment.items.filter((item) => item.technician.id !== block.technicianId).map((item) => [item.technician.id, item.technician.name])).entries()];
-  const shared = partners.length > 0;
-  const partnerColor = shared ? colors.get(partners[0][0]) ?? own : own;
+  const partnerIds = [...new Set(appointment.items.map((item) => item.technician.id).filter((id) => id !== block.technicianId))];
+  const shared = block.partners.length > 0;
+  const partnerColor = shared ? colors.get(partnerIds[0]) ?? own : own;
   const tint = { ["--tech-line" as string]: own.line, ["--tech-fill" as string]: own.fill, ["--partner-line" as string]: partnerColor.line, ["--partner-fill" as string]: partnerColor.fill };
   const flag = short ? "" : appointment.paymentStatus === "PENDING" && appointment.status === "PENDING" ? "Anticipo pendiente" : appointment.paymentStatus === "REFUND_PENDING" ? "Reembolso pendiente" : "";
   // Short blocks keep what fits: the money flag first, then the shared tag, then the service
@@ -137,14 +163,14 @@ function BlockButton({ block, selected, onSelect, showTechnician, style, colors 
       className={`cal-block st-${status} ${shared ? "shared" : ""} ${selected ? "selected" : ""} ${short ? "short" : ""}`}
       style={{ ...style, ...tint }}
       onClick={(event) => { event.stopPropagation(); onSelect(appointment); }}
-      aria-label={`${clock(block.start)} a ${clock(block.end)}, ${appointment.customer.name}, ${block.serviceName}, ${block.technicianName}${shared ? `, cita compartida con ${partners.map(([, name]) => name).join(" y ")}` : ""}, ${statusLabels[appointment.status] || appointment.status}`}
+      aria-label={`${clock(block.start)} a ${clock(block.end)}, ${appointment.customer.name}, ${block.serviceName}, ${block.technicianName}${shared ? `, misma cita: ${partnerLabel(block.partners)}` : ""}, ${statusLabels[appointment.status] || appointment.status}`}
     >
       <span className="cal-time">{clock(block.start)}–{clock(block.end)}{showTechnician ? ` · ${block.technicianName}` : ""}</span>
       <strong>{appointment.customer.name}</strong>
       {showService ? <span className="cal-service">{block.serviceName}</span> : null}
       {showShared || flag ? (
         <span className="cal-tags">
-          {showShared ? <span className="cal-shared"><i aria-hidden="true" /><b>Juntas con {partners.map(([, name]) => name).join(" y ")}</b></span> : null}
+          {showShared ? <span className="cal-shared"><i aria-hidden="true" /><b>{partnerLabel(block.partners)}</b></span> : null}
           {flag ? <span className="cal-flag">{flag}</span> : null}
         </span>
       ) : null}

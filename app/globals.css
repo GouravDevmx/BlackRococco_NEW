@@ -1643,3 +1643,7 @@ body { background: var(--paper); }
 .cal-tags > .cal-flag { overflow: hidden; text-overflow: ellipsis; }
 .cal-shared i { flex: 0 0 auto; }
 .cal-shared b { min-width: 0; overflow: hidden; font-weight: inherit; text-overflow: ellipsis; }
+/* 1.11: each category's body area, beside its name. */
+.area-select { display: inline-flex; align-items: center; gap: 8px; margin: 0 12px 0 auto; font-size: 0.82rem; color: var(--muted, #6f6259); }
+.area-select select { min-height: 36px; padding: 4px 28px 4px 10px; font-size: 0.86rem; }
+@media (max-width: 640px) { .area-select { margin: 6px 0 0; width: 100%; } .area-select select { flex: 1; } }

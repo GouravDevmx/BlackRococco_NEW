@@ -530,7 +530,7 @@ export default function AdminAgenda({
 
             <section className="visit-segments">
               <h4>Servicios de la visita</h4>
-              {selected.items.map((item) => (
+              {[...selected.items].sort((left, right) => left.startAt.localeCompare(right.startAt)).map((item) => (
                 <article key={item.id} className="visit-segment" style={{ ["--tech-line" as string]: technicianColors(technicians).get(item.technician.id)?.line }}>
                   <div><strong>{item.service.name}</strong><span><i className="tech-dot" aria-hidden="true" />{item.technician.name}</span></div>
                   <div><time>{timeOnly(item.startAt, locale, timezone)}–{timeOnly(item.endAt, locale, timezone)}</time><span>{money(item.service.priceCents, locale, currency)}</span></div>
