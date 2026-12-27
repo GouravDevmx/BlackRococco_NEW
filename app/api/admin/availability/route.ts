@@ -32,6 +32,6 @@ export async function POST(request: Request) {
     ) {
       throw new AppError("Solo puedes consultar tu propia agenda.", 403, "FORBIDDEN");
     }
-    return jsonResponse(await getAvailability(parsed.data));
+    return jsonResponse(await getAvailability({ ...parsed.data, staff: true }));
   });
 }

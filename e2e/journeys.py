@@ -1071,6 +1071,87 @@ def main():
             ctx.close()
         _()
 
+        @step("Agenda tools: status steps, color by service, take one service out, “Llegó tarde +15” checked first, then drag a visit 30 min later on the computer")
+        def _():
+            # A fresh two-service visit (Retiro de gel + Pedicure spa at the same time), far enough ahead to be alone.
+            visit_day = next_weekday(3, after=9)
+            ctx = browser.new_context(**phone)
+            page = ctx.new_page()
+            page.goto(f"{BASE}/booking?service=seed-retiro-gel&date={visit_day}")
+            page.get_by_role("tab", name="Pies").click()
+            page.locator(".bk-item", has_text="Pedicure spa").locator(".bk-pick").click()
+            page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
+            page.locator(".visit-plan-option").first.click(timeout=20000)
+            expect(page.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)
+            page.get_by_label("Nombre completo").fill("Lucía Herramientas")
+            page.get_by_label("Teléfono", exact=True).fill("33 5555 6699")
+            page.locator(".policy-check input").check()
+            page.get_by_role("button", name=BOOK_BUTTON).click()
+            page.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
+            ctx.close()
+            start_sql = "select to_char(a.\"startAt\", 'HH24:MI') from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='+523355556699'"
+            first_start = sql(start_sql)
+
+            if owner.locator(".drawer").count():
+                owner.keyboard.press("Escape")
+            tab("Agenda")
+            owner.get_by_role("tab", name="Día").click()
+            owner.locator(".agenda-date input").fill(visit_day)
+            blocks = owner.locator(".cal-block", has_text="Lucía Herramientas")
+            expect(blocks).to_have_count(2, timeout=15000)
+            # Color by service: hands rose, feet teal.
+            owner.locator(".color-by").get_by_role("button", name="Por servicio").click()
+            expect(owner.locator(".agenda-legend")).to_contain_text("Pies")
+            colors = sorted(blocks.evaluate_all("els => els.map(e => getComputedStyle(e).getPropertyValue('--tech-line').trim())"))
+            assert colors == ["#0d9488", "#e11d48"], colors
+            shot(owner, "12a-agenda-by-service")
+            owner.locator(".color-by").get_by_role("button", name="Por especialista").click()
+            open_in_agenda(visit_day, "Lucía Herramientas")
+            panel = owner.locator(".detail-panel")
+            expect(panel.locator(".status-steps li[aria-current=step]")).to_have_text("Reservada")
+
+            # Take the pedicure out: one block left, the visit's total follows.
+            segment = panel.locator(".visit-segment", has_text="Pedicure spa")
+            segment.get_by_role("button", name="Quitar este servicio").click()
+            segment.get_by_role("button", name="Sí, quitar").click()
+            expect(owner.get_by_text("Servicio quitado. La especialista quedó libre.")).to_be_visible(timeout=15000)
+            expect(panel.locator(".visit-segment")).to_have_count(1)
+            expect(blocks).to_have_count(1)
+
+            # She arrives 15 minutes late: checked first, then moved.
+            panel.locator(".late-tool summary").click()
+            panel.locator(".late-tool").get_by_role("button", name="+15 min").click()
+            expect(panel.locator(".late-result")).to_contain_text("Todo cabe", timeout=15000)
+            shot(owner, "12c-visit-panel-late")
+            panel.get_by_role("button", name="Mover la cita 15 min").click()
+            expect(owner.get_by_text("Cita movida.")).to_be_visible(timeout=15000)
+            def minutes(text: str) -> int:
+                hours, mins = text.split(":")
+                return int(hours) * 60 + int(mins)
+            assert minutes(sql(start_sql)) - minutes(first_start) == 15
+
+            # On the computer the block can be dragged: 40 px = 30 min, the ghost turns green, then confirm.
+            panel.get_by_role("button", name="Cerrar detalles").click()
+            block = blocks.first
+            box = block.bounding_box()
+            x, y = box["x"] + box["width"] / 2, box["y"] + min(12, box["height"] / 2)
+            owner.mouse.move(x, y)
+            owner.mouse.down()
+            owner.mouse.move(x, y + 20, steps=4)
+            owner.mouse.move(x, y + 40, steps=4)
+            expect(owner.locator(".cal-ghost.ok")).to_contain_text("Se puede mover", timeout=15000)
+            shot(owner, "12b-agenda-drag")
+            owner.mouse.up()
+            dialog = owner.get_by_role("dialog", name=re.compile("Mover la cita de Lucía"))
+            expect(dialog).to_be_visible()
+            expect(dialog.locator(".move-check.ok")).to_be_visible(timeout=15000)
+            dialog.get_by_role("button", name="Mover", exact=True).click()
+            expect(dialog).to_have_count(0, timeout=15000)
+            assert minutes(sql(start_sql)) - minutes(first_start) == 45
+            # The drop didn't also open the visit panel.
+            expect(owner.locator(".detail-panel")).to_have_count(0)
+        _()
+
         slots_ctx.close()
         browser.close()
 

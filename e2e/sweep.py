@@ -32,6 +32,8 @@ def audit(page, where: str):
         problems.append(f"{where}: horizontal scrolling ({page.evaluate('document.documentElement.scrollWidth')}px)")
     unnamed = page.evaluate("""() => [...document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea')]
         .filter((el) => el.offsetParent !== null)
+        // Controls inside a closed <details> still have a box in Chrome, but nobody can see or reach them.
+        .filter((el) => !el.closest('details:not([open]) > :not(summary)'))
         .filter((el) => {
           const label = el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title')
             || (el.labels && el.labels.length && [...el.labels].map((l) => l.innerText).join('').trim())

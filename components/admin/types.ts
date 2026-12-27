@@ -113,6 +113,9 @@ type AppointmentItem = {
   position: number;
   startAt: string;
   endAt: string;
+  /** 1.12: cleanup after it; the specialist is busy until blockedUntil. */
+  bufferMinutes?: number;
+  blockedUntil?: string;
   service: AppointmentServiceSnapshot;
   technician: { id: string; name: string };
 };

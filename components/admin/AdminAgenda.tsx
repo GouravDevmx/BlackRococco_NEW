@@ -5,7 +5,7 @@ import { useLoad } from "@/lib/use-load";
 import { adminApi, money, paymentLabels, statusLabels } from "./api";
 import AdminClientCare from "./AdminClientCare";
 import { AppointmentMessages } from "./AdminMessages";
-import { AgendaDay, AgendaLegend, AgendaWeek, addDays, localDay, technicianColors, weekStart } from "./AgendaCalendar";
+import { AgendaDay, AgendaLegend, AgendaWeek, addDays, localDay, technicianColors, weekStart, type ColorBy, type DragMove, type MoveCheck } from "./AgendaCalendar";
 import NewVisit from "./NewVisit";
 import type {
   AdminAppointment,
@@ -82,6 +82,26 @@ export default function AdminAgenda({
   const [calendarItems, setCalendarItems] = useState<AdminAppointment[]>([]);
   const [calendarLoading, setCalendarLoading] = useState(true);
   const [showCancelled, setShowCancelled] = useState(false);
+  // 1.13: color by specialist (each her own) or by service (manos / pies); cleanup tails on or off.
+  // Remembered on this device only.
+  const [colorBy, setColorBy] = useState<ColorBy>("tech");
+  const [showCleanup, setShowCleanup] = useState(true);
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("agenda-view");
+      if (!saved) return;
+      const value = JSON.parse(saved) as { colorBy?: ColorBy; showCleanup?: boolean };
+      queueMicrotask(() => {
+        if (value.colorBy === "service" || value.colorBy === "tech") setColorBy(value.colorBy);
+        if (typeof value.showCleanup === "boolean") setShowCleanup(value.showCleanup);
+      });
+    } catch { /* private mode or blocked storage: keep the defaults */ }
+  }, []);
+  const rememberView = (next: { colorBy: ColorBy; showCleanup: boolean }) => {
+    setColorBy(next.colorBy);
+    setShowCleanup(next.showCleanup);
+    try { window.localStorage.setItem("agenda-view", JSON.stringify(next)); } catch { /* keep it for this visit */ }
+  };
   const [appointments, setAppointments] = useState<AdminAppointment[]>([]);
   const [services, setServices] = useState<AdminService[]>([]);
   const [technicians, setTechnicians] = useState<AdminTechnician[]>([]);
@@ -241,6 +261,38 @@ export default function AdminAgenda({
     return () => window.removeEventListener("keydown", onKey);
   }, [selectedId, newVisit]);
 
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(true);
+  useEffect(() => {
+    const phone = window.matchMedia("(max-width: 699px)");
+    const follow = () => setFiltersOpen(!phone.matches);
+    follow();
+    phone.addEventListener("change", follow);
+    return () => phone.removeEventListener("change", follow);
+  }, []);
+  const [dropped, setDropped] = useState<DragMove | null>(null);
+  async function checkMove(move: DragMove): Promise<MoveCheck> {
+    const data = await adminApi<{ preview: MovePreview }>("/api/admin/appointments/reschedule", json("PATCH", { id: move.appointment.id, items: movedItems(move, true), dryRun: true }));
+    return previewCheck(data.preview, locale, timezone);
+  }
+  async function removeItem(itemId: string) {
+    if (!selected) return;
+    setError("");
+    try {
+      const data = await adminApi<{ appointment: AdminAppointment }>("/api/admin/appointments/items", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ appointmentId: selected.id, itemId }),
+      });
+      setRemoving(null);
+      replace(data.appointment);
+      showNotice("Servicio quitado. La especialista quedó libre.");
+      onMessagesChanged?.();
+    } catch (reason) {
+      setError(userMessage(reason, "No se pudo quitar el servicio."));
+    }
+  }
+
   function replace(appointment: AdminAppointment) {
     setCalendarItems((current) => current.map((item) => (item.id === appointment.id ? appointment : item)));
     setAppointments((current) => current.map((item) => (item.id === appointment.id ? appointment : item)));
@@ -373,6 +425,13 @@ export default function AdminAgenda({
       </div>
 
       {view !== "list" ? (
+        <details className="agenda-view" open={filtersOpen} onToggle={(event) => setFiltersOpen(event.currentTarget.open)}>
+        {/* On a phone the options fold away so the appointments come first; on a computer they stay open. */}
+        <summary className="agenda-view-toggle">
+          Vista y colores
+          {technicianFilter ? <span> · {technicians.find((item) => item.id === technicianFilter)?.name}</span> : null}
+          {showCancelled ? <span> · con canceladas</span> : null}
+        </summary>
         <div className="agenda-filters">
           {role !== "TECHNICIAN" && technicians.length > 1 ? (
             <label>
@@ -386,8 +445,14 @@ export default function AdminAgenda({
             </label>
           ) : null}
           <label className="checkbox-line"><input type="checkbox" checked={showCancelled} onChange={(event) => setShowCancelled(event.target.checked)} /><span>Ver canceladas</span></label>
-          <AgendaLegend technicians={technicians} />
+          <label className="checkbox-line"><input type="checkbox" checked={showCleanup} onChange={(event) => rememberView({ colorBy, showCleanup: event.target.checked })} /><span>Ver limpieza</span></label>
+          <div className="segmented color-by" role="group" aria-label="Colorear citas por">
+            <button type="button" aria-pressed={colorBy === "tech"} onClick={() => rememberView({ colorBy: "tech", showCleanup })}>Por especialista</button>
+            <button type="button" aria-pressed={colorBy === "service"} onClick={() => rememberView({ colorBy: "service", showCleanup })}>Por servicio</button>
+          </div>
+          <AgendaLegend technicians={technicians} colorBy={colorBy} showCleanup={showCleanup} />
         </div>
+        </details>
       ) : (
         <div className="filter-bar">
           <label>
@@ -446,7 +511,8 @@ export default function AdminAgenda({
         <div className="cal-scroll">
           {calendarLoading && !calendarItems.length ? <div className="loading-card">Cargando agenda…</div> : null}
           <AgendaDay date={day} timezone={timezone} technicians={technicians} appointments={calendarItems} technicianFilter={technicianFilter}
-            showCancelled={showCancelled} selectedId={selectedId} canCreate={canCreate}
+            showCancelled={showCancelled} selectedId={selectedId} canCreate={canCreate} colorBy={colorBy} showCleanup={showCleanup}
+            onCheckMove={canCreate ? checkMove : undefined} onDropMove={canCreate ? (move) => setDropped(move) : undefined}
             onSelect={(appointment) => { setSelectedId(appointment.id); setRescheduleOpen(false); }}
             onEmpty={(slot) => setNewVisit(slot)} />
         </div>
@@ -454,7 +520,7 @@ export default function AdminAgenda({
       {view === "week" ? (
         <div className="cal-scroll">
           <AgendaWeek start={rangeStart} timezone={timezone} locale={locale} technicians={technicians} appointments={calendarItems} technicianFilter={technicianFilter}
-            showCancelled={showCancelled} selectedId={selectedId} canCreate={canCreate}
+            showCancelled={showCancelled} selectedId={selectedId} canCreate={canCreate} colorBy={colorBy}
             onSelect={(appointment) => { setSelectedId(appointment.id); setRescheduleOpen(false); }}
             onEmpty={(slot) => setNewVisit(slot)}
             onOpenDay={(value) => { setDay(value); setView("day"); }} />
@@ -517,6 +583,14 @@ export default function AdminAgenda({
               </div>
               <button className="icon-button" type="button" onClick={() => setSelectedId(null)} aria-label="Cerrar detalles">×</button>
             </div>
+            {!["CANCELLED", "NO_SHOW"].includes(selected.status) ? (
+              <ol className="status-steps" aria-label="Avance de la cita">
+                {([["Reservada", ["PENDING", "CONFIRMED"]], ["Llegó", ["CHECKED_IN"]], ["En servicio", ["IN_SERVICE"]], ["Terminada", ["COMPLETED"]]] as [string, string[]][]).map(([label], index, steps) => {
+                  const at = steps.findIndex(([, list]) => list.includes(selected.status));
+                  return <li key={label} className={index < at ? "done" : index === at ? "now" : ""} aria-current={index === at ? "step" : undefined}>{label}</li>;
+                })}
+              </ol>
+            ) : null}
             <dl className="admin-details">
               <div><dt>Inicio</dt><dd>{dateTime(selected.startAt, locale, timezone)}</dd></div>
               <div><dt>Fin</dt><dd>{dateTime(selected.endAt, locale, timezone)}</dd></div>
@@ -534,9 +608,25 @@ export default function AdminAgenda({
                 <article key={item.id} className="visit-segment" style={{ ["--tech-line" as string]: technicianColors(technicians).get(item.technician.id)?.line }}>
                   <div><strong>{item.service.name}</strong><span><i className="tech-dot" aria-hidden="true" />{item.technician.name}</span></div>
                   <div><time>{timeOnly(item.startAt, locale, timezone)}–{timeOnly(item.endAt, locale, timezone)}</time><span>{money(item.service.priceCents, locale, currency)}</span></div>
+                  {selected.items.length > 1 && ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_SERVICE"].includes(selected.status) ? (
+                    removing === item.id ? (
+                      <div className="segment-remove" role="group" aria-label={`Quitar ${item.service.name}`}>
+                        <span>¿Quitar {item.service.name}? {item.technician.name} queda libre.</span>
+                        <button type="button" className="button small danger-ghost" onClick={() => void removeItem(item.id)}>Sí, quitar</button>
+                        <button type="button" className="text-button" onClick={() => setRemoving(null)}>No</button>
+                      </div>
+                    ) : (
+                      <button type="button" className="text-button segment-remove-open" onClick={() => setRemoving(item.id)}>Quitar este servicio</button>
+                    )
+                  ) : null}
                 </article>
               ))}
             </section>
+            {["PENDING", "CONFIRMED", "CHECKED_IN"].includes(selected.status) ? (
+              <LateArrival key={`late-${selected.id}`} appointment={selected} locale={locale} timezone={timezone} known={[...calendarItems, ...appointments]}
+                onMoved={(appointment) => { replace(appointment); showNotice("Cita movida."); onMessagesChanged?.(); }}
+                onOther={(appointment) => { replace(appointment); showNotice("La siguiente cita pasó a otra especialista."); }} />
+            ) : null}
 
             {selected.notes ? <div className="notice"><strong>Notas</strong><p>{selected.notes}</p></div> : null}
             {selected.cancellationReason ? <div className="notice"><strong>Motivo de cancelación</strong><p>{selected.cancellationReason}</p></div> : null}
@@ -609,6 +699,11 @@ export default function AdminAgenda({
         </div>
       ) : null}
 
+      {dropped ? (
+        <MoveDialog key={`${dropped.itemId}-${dropped.technicianId}-${dropped.minutes}`} move={dropped} technicians={technicians} locale={locale} timezone={timezone}
+          onClose={() => setDropped(null)}
+          onMoved={(appointment) => { setDropped(null); replace(appointment); showNotice("Cita movida."); onMessagesChanged?.(); }} />
+      ) : null}
       {newVisit ? (
         <NewVisit
           key={`${newVisit.date}-${newVisit.minutes}-${newVisit.technicianId}`}
@@ -917,3 +1012,215 @@ function RescheduleForm({
     </form>
   );
 }
+
+type MovePreview = {
+  ok: boolean;
+  problem: { message: string; code: string } | null;
+  collisions: { appointmentId: string; itemId: string; customerName: string; serviceName: string; startAt: string; endAt: string; technicianName: string; reassignTo: { id: string; name: string } | null }[];
+  endAt: string | null;
+};
+
+function json(method: string, body: unknown): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+/** The visit's services moved by `minutes`, as the reschedule route takes them. */
+function shifted(appointment: AdminAppointment, minutes: number) {
+  return appointment.items.map((item) => ({
+    position: item.position,
+    serviceId: item.service.id,
+    technicianId: item.technician.id,
+    startAt: new Date(new Date(item.startAt).getTime() + minutes * 60_000).toISOString(),
+  }));
+}
+
+/**
+ * "Llegó tarde" (spec NAIL-703): tries the visit X minutes later without saving, shows what it
+ * would run into for each specialist, and offers to move it, or to pass the next visit to
+ * someone who is free.
+ */
+function LateArrival({ appointment, locale, timezone, known, onMoved, onOther }: {
+  appointment: AdminAppointment;
+  locale: string;
+  timezone: string;
+  known: AdminAppointment[];
+  onMoved: (appointment: AdminAppointment) => void;
+  onOther: (appointment: AdminAppointment) => void;
+}) {
+  const [minutes, setMinutes] = useState(0);
+  const [preview, setPreview] = useState<MovePreview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const time = (value: string) => new Intl.DateTimeFormat(locale, { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(new Date(value));
+  async function check(late: number) {
+    setMinutes(late); setPreview(null); setError(""); setBusy(true);
+    try {
+      const data = await adminApi<{ preview: MovePreview }>("/api/admin/appointments/reschedule", json("PATCH", { id: appointment.id, items: shifted(appointment, late), dryRun: true }));
+      setPreview(data.preview);
+    } catch (reason) {
+      setError(userMessage(reason, "No se pudo revisar el cambio."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function move() {
+    setBusy(true); setError("");
+    try {
+      const data = await adminApi<{ appointment: AdminAppointment }>("/api/admin/appointments/reschedule", json("PATCH", { id: appointment.id, items: shifted(appointment, minutes) }));
+      setPreview(null); setMinutes(0);
+      onMoved(data.appointment);
+    } catch (reason) {
+      setError(userMessage(reason, "No se pudo mover la cita."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function passOn(collision: MovePreview["collisions"][number]) {
+    const other = known.find((item) => item.id === collision.appointmentId);
+    if (!other || !collision.reassignTo) return;
+    setBusy(true); setError("");
+    try {
+      const items = other.items.map((item) => ({
+        position: item.position,
+        serviceId: item.service.id,
+        technicianId: item.id === collision.itemId ? collision.reassignTo!.id : item.technician.id,
+        startAt: item.startAt,
+      }));
+      const data = await adminApi<{ appointment: AdminAppointment }>("/api/admin/appointments/reschedule", json("PATCH", { id: other.id, items }));
+      onOther(data.appointment);
+      await check(minutes);
+    } catch (reason) {
+      setError(userMessage(reason, "No se pudo pasar la cita a otra especialista."));
+      setBusy(false);
+    }
+  }
+  return (
+    <details className="late-tool">
+      <summary>Llegó tarde</summary>
+      <p className="muted">Revisa qué pasa si la cita empieza más tarde, antes de moverla.</p>
+      <div className="action-row" role="group" aria-label="Minutos tarde">
+        {[10, 15, 20, 30].map((late) => (
+          <button key={late} type="button" className={`late-chip ${minutes === late ? "on" : ""}`} aria-pressed={minutes === late} onClick={() => void check(late)} disabled={busy}>+{late} min</button>
+        ))}
+      </div>
+      {busy && !preview ? <p className="muted" role="status">Revisando…</p> : null}
+      {preview ? (
+        <div className="late-result" role="status">
+          {preview.ok ? (
+            <>
+              <p><strong>Todo cabe.</strong>{preview.endAt ? ` La cita terminaría a las ${time(preview.endAt).replace(/\.$/, "")}.` : ""}</p>
+              <button type="button" className="button small" onClick={() => void move()} disabled={busy}>Mover la cita {minutes} min</button>
+            </>
+          ) : (
+            <>
+              {preview.problem ? <p className="late-problem">{preview.problem.message}</p> : null}
+              {preview.collisions.length ? (
+                <ul className="late-collisions">
+                  {preview.collisions.map((collision) => (
+                    <li key={collision.itemId}>
+                      <span>Choca con <strong>{collision.customerName}</strong> · {collision.serviceName} · {time(collision.startAt)} ({collision.technicianName})</span>
+                      {collision.reassignTo && known.some((item) => item.id === collision.appointmentId) ? (
+                        <button type="button" className="button small secondary" onClick={() => void passOn(collision)} disabled={busy}>Pasar a {collision.reassignTo.name}</button>
+                      ) : <small className="muted">Nadie más está libre a esa hora.</small>}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
+      {error ? <p className="form-error" role="alert">{error}</p> : null}
+    </details>
+  );
+}
+
+/** The visit's services after a drag: the dragged one at its new time and specialist, the rest moved with it or left. */
+function movedItems(move: DragMove, whole: boolean) {
+  return move.appointment.items.map((item) => {
+    const mine = item.id === move.itemId;
+    return {
+      position: item.position,
+      serviceId: item.service.id,
+      technicianId: mine ? move.technicianId : item.technician.id,
+      startAt: whole || mine ? new Date(new Date(item.startAt).getTime() + move.minutes * 60_000).toISOString() : item.startAt,
+    };
+  });
+}
+
+function previewCheck(preview: MovePreview, locale: string, timezone: string): MoveCheck {
+  if (preview.ok) return { ok: true };
+  const hit = preview.collisions[0];
+  if (hit) {
+    const time = new Intl.DateTimeFormat(locale, { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(new Date(hit.startAt));
+    return { ok: false, reason: `Choca con ${hit.customerName} (${time})` };
+  }
+  return { ok: false, reason: preview.problem?.message || "No cabe aquí." };
+}
+
+/** Confirms a drag (spec NAIL-902): the whole visit or only that service, each checked first. */
+function MoveDialog({ move, technicians, locale, timezone, onClose, onMoved }: {
+  move: DragMove;
+  technicians: AdminTechnician[];
+  locale: string;
+  timezone: string;
+  onClose: () => void;
+  onMoved: (appointment: AdminAppointment) => void;
+}) {
+  const several = move.appointment.items.length > 1;
+  const [checks, setChecks] = useState<{ whole?: MoveCheck; one?: MoveCheck }>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const dialog = useRef<HTMLDivElement>(null);
+  const item = move.appointment.items.find((part) => part.id === move.itemId)!;
+  const technician = technicians.find((person) => person.id === move.technicianId);
+  const start = new Date(new Date(item.startAt).getTime() + move.minutes * 60_000);
+  // "11:45 a.m." already ends with a period: the sentence doesn't add another.
+  const time = new Intl.DateTimeFormat(locale, { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(start).replace(/\.$/, "");
+  useEffect(() => {
+    dialog.current?.focus();
+    const options: ("whole" | "one")[] = several ? ["whole", "one"] : ["whole"];
+    for (const option of options) {
+      adminApi<{ preview: MovePreview }>("/api/admin/appointments/reschedule", json("PATCH", { id: move.appointment.id, items: movedItems(move, option === "whole"), dryRun: true }))
+        .then((data) => setChecks((current) => ({ ...current, [option]: previewCheck(data.preview, locale, timezone) })))
+        .catch((reason) => setChecks((current) => ({ ...current, [option]: { ok: false, reason: userMessage(reason, "No se pudo revisar.") } })));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  async function apply(whole: boolean) {
+    setBusy(true); setError("");
+    try {
+      const data = await adminApi<{ appointment: AdminAppointment }>("/api/admin/appointments/reschedule", json("PATCH", { id: move.appointment.id, items: movedItems(move, whole) }));
+      onMoved(data.appointment);
+    } catch (reason) {
+      setError(userMessage(reason, "No se pudo mover la cita."));
+      setBusy(false);
+    }
+  }
+  const line = (check: MoveCheck | undefined) => !check ? <span className="move-check checking">Revisando…</span>
+    : check.ok ? <span className="move-check ok">Se puede</span> : <span className="move-check bad">{check.reason}</span>;
+  return (
+    <div className="move-backdrop" onClick={onClose}>
+      <div className="move-dialog" role="dialog" aria-modal="true" aria-labelledby="move-title" tabIndex={-1} ref={dialog}
+        onClick={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
+        <h3 id="move-title">Mover la cita de {move.appointment.customer.name}</h3>
+        <p>{item.service.name}: a las <strong>{time}</strong>{technician && technician.id !== item.technician.id ? <> con <strong>{technician.name}</strong></> : null}.</p>
+        <div className="move-options">
+          <button type="button" className="button" disabled={busy || !checks.whole?.ok} onClick={() => void apply(true)}>
+            {several ? "Mover toda la cita" : "Mover"}
+          </button>
+          {line(checks.whole)}
+          {several ? (
+            <>
+              <button type="button" className="button secondary" disabled={busy || !checks.one?.ok} onClick={() => void apply(false)}>Solo este servicio</button>
+              {line(checks.one)}
+            </>
+          ) : null}
+        </div>
+        {error ? <p className="form-error" role="alert">{error}</p> : null}
+        <button type="button" className="text-button" onClick={onClose}>No mover</button>
+      </div>
+    </div>
+  );
+}
+

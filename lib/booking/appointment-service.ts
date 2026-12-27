@@ -17,6 +17,7 @@ import {
 } from "../status-policy";
 import { withSerializableRetry } from "../transaction";
 import { assertBookableVisitPlan, type VisitPlanRequestItem } from "./slot-policy";
+import { partsAreContinuous } from "./visit-plan";
 
 async function appointmentByAccess(input: { managementToken?: string; accessToken?: string }) {
   let appointmentId: string | null = null;
@@ -367,9 +368,10 @@ export async function rescheduleAppointment(input: {
           include: appointmentInclude,
         });
         if (!current) throw new AppError("Cita no encontrada.", 404, "APPOINTMENT_NOT_FOUND");
-        if (!["PENDING", "CONFIRMED"].includes(current.status)) {
+        // A client who arrived late is already "Llegó": her visit can still move (spec NAIL-703).
+        if (!["PENDING", "CONFIRMED", "CHECKED_IN"].includes(current.status)) {
           throw new AppError(
-            "Solo se pueden reprogramar citas pendientes o confirmadas.",
+            "Solo se pueden reprogramar citas pendientes, confirmadas o recién llegadas.",
             409,
             "RESCHEDULE_NOT_ALLOWED",
           );
@@ -402,6 +404,7 @@ export async function rescheduleAppointment(input: {
           excludeAppointmentId: current.id,
           allowInactiveService: true,
           lock: true,
+          staff: true,
         });
         const existingByService = new Map(existingItems.map((item) => [item.serviceId, item]));
         for (const item of plan.items) {
@@ -463,4 +466,163 @@ export async function rescheduleAppointment(input: {
   );
   await afterResponse(() => processNotificationOutbox(5));
   return updated;
+}
+
+/** "Paquete Novia + Retiro" from the services left in a visit, as booked. */
+function bookedVisitName(items: { bookedServiceName: string; bookedBundleName: string | null }[]) {
+  const names: string[] = [];
+  const bundles = new Set<string>();
+  for (const item of items) {
+    if (item.bookedBundleName) {
+      if (!bundles.has(item.bookedBundleName)) names.push(`Paquete ${item.bookedBundleName}`);
+      bundles.add(item.bookedBundleName);
+    } else names.push(item.bookedServiceName);
+  }
+  return names.join(" + ");
+}
+
+/**
+ * Takes one service out of a visit (spec NAIL-702): its specialist is free at once, the visit
+ * keeps the others with their times and booked prices. Refused when it would leave the client
+ * waiting between the services that stay (then "Reprogramar" is the way).
+ */
+export async function removeAppointmentItem(input: { appointmentId: string; itemId: string; actor: StaffActor & { name?: string } }) {
+  const updated = await withSerializableRetry(async (tx) => {
+    const current = await tx.appointment.findUnique({ where: { id: input.appointmentId }, include: appointmentInclude });
+    if (!current) throw new AppError("Cita no encontrada.", 404, "APPOINTMENT_NOT_FOUND");
+    if (!["PENDING", "CONFIRMED", "CHECKED_IN", "IN_SERVICE"].includes(current.status)) {
+      throw new AppError("Solo se pueden cambiar citas que no han terminado.", 409, "REMOVE_NOT_ALLOWED");
+    }
+    const target = current.items.find((item) => item.id === input.itemId);
+    if (!target) throw new AppError("Ese servicio ya no está en la cita.", 404, "ITEM_NOT_FOUND");
+    if (input.actor.role === "TECHNICIAN" && current.items.some((item) => item.technicianId !== input.actor.technicianId)) {
+      throw new AppError("Solo puedes cambiar visitas atendidas completamente por ti.", 403, "FORBIDDEN");
+    }
+    const rest = current.items.filter((item) => item.id !== input.itemId).sort((left, right) => left.position - right.position);
+    if (!rest.length) throw new AppError("Es el único servicio de la cita: cancela la cita en su lugar.", 409, "LAST_ITEM");
+    if (!partsAreContinuous(rest.map((item) => ({ startAt: item.startAt, endAt: item.endAt })))) {
+      throw new AppError("Quitar este servicio dejaría a la clienta esperando entre los otros. Usa Reprogramar.", 409, "REMOVE_LEAVES_GAP");
+    }
+    await tx.appointmentItem.delete({ where: { id: target.id } });
+    const startAt = new Date(Math.min(...rest.map((item) => item.startAt.getTime())));
+    const endAt = new Date(Math.max(...rest.map((item) => item.endAt.getTime())));
+    const total = rest.reduce((sum, item) => sum + item.bookedPriceCents, 0);
+    // A deposit not yet paid never asks for more than the visit now costs.
+    await tx.payment.updateMany({ where: { appointmentId: current.id, status: "PENDING", amountCents: { gt: total } }, data: { amountCents: total } });
+    const primary = rest[0];
+    return tx.appointment.update({
+      where: { id: current.id },
+      data: {
+        serviceId: primary.serviceId,
+        technicianId: primary.technicianId,
+        bookedServiceName: bookedVisitName(rest),
+        bookedServiceCategory: primary.bookedServiceCategory,
+        bookedPriceCents: total,
+        bookedDepositCents: Math.min(current.bookedDepositCents, total),
+        bookedDurationMinutes: Math.round((endAt.getTime() - startAt.getTime()) / 60_000),
+        startAt,
+        endAt,
+        statusHistory: {
+          create: {
+            fromStatus: current.status,
+            toStatus: current.status,
+            actorStaffId: input.actor.id,
+            reason: `Se quitó ${target.bookedServiceName} de la visita.`,
+          },
+        },
+      },
+      include: appointmentInclude,
+    });
+  });
+  const settings = await getSalonSettings();
+  await enqueueAppointmentNotification("BOOKING_RESCHEDULED", updated, settings).catch((error) =>
+    console.error("NOTIFICATION_QUEUE_ERROR", { appointmentId: updated.id, error }),
+  );
+  return updated;
+}
+
+export type MoveCollision = {
+  appointmentId: string;
+  itemId: string;
+  customerName: string;
+  serviceName: string;
+  startAt: string;
+  endAt: string;
+  technicianName: string;
+  /** Someone free who offers that service at that time: the next visit can go to her. */
+  reassignTo: { id: string; name: string } | null;
+};
+
+/**
+ * Checks a move without saving it (spec NAIL-703 "Llegó tarde" and drag-and-drop NAIL-902):
+ * the reason it can't happen, and the next visits it would run into, each with a specialist
+ * who is free to take it over.
+ */
+export async function previewAppointmentMove(input: { appointmentId: string; items: VisitPlanRequestItem[]; actor: StaffActor }) {
+  const current = await db.appointment.findUnique({ where: { id: input.appointmentId }, include: appointmentInclude });
+  if (!current) throw new AppError("Cita no encontrada.", 404, "APPOINTMENT_NOT_FOUND");
+  let problem: { message: string; code: string } | null = null;
+  let plan: { startAt: Date; endAt: Date; items: { technician: { id: string }; startAt: Date; blockedUntil: Date; service: { id: string } }[] } | null = null;
+  try {
+    plan = await db.$transaction((tx) => assertBookableVisitPlan(tx, { items: input.items, excludeAppointmentId: current.id, allowInactiveService: true, staff: true }));
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    problem = { message: error.message, code: error.code };
+  }
+  // The visits it would run into, for each moved service (also when the check above failed).
+  const collisions: MoveCollision[] = [];
+  const settings = await getSalonSettings();
+  for (const item of input.items) {
+    const service = current.items.find((existing) => existing.serviceId === item.serviceId);
+    if (!service) continue;
+    const startAt = new Date(item.startAt);
+    const technician = await db.technician.findUnique({ where: { id: item.technicianId }, include: { services: { where: { serviceId: item.serviceId }, select: { durationMinutes: true } } } });
+    const duration = technician?.services[0]?.durationMinutes ?? service.bookedDurationMinutes;
+    const blockedUntil = new Date(startAt.getTime() + (duration + service.bufferMinutes) * 60_000);
+    const hits = await db.appointmentItem.findMany({
+      where: { technicianId: item.technicianId, blocksSchedule: true, appointmentId: { not: current.id }, startAt: { lt: blockedUntil }, blockedUntil: { gt: startAt } },
+      include: { appointment: { include: { customer: true } }, technician: true },
+      orderBy: { startAt: "asc" },
+    });
+    for (const hit of hits) {
+      if (collisions.some((known) => known.itemId === hit.id)) continue;
+      // Who else offers this service, works then and is free (her other visits and time off).
+      const others = await db.technician.findMany({
+        where: { active: true, id: { not: hit.technicianId }, services: { some: { serviceId: hit.serviceId } } },
+        include: { schedules: true, timeOff: { where: { active: true, startAt: { lt: hit.blockedUntil ?? hit.endAt }, endAt: { gt: hit.startAt } } } },
+        orderBy: { name: "asc" },
+      });
+      let reassignTo: MoveCollision["reassignTo"] = null;
+      for (const other of others) {
+        if (other.timeOff.length) continue;
+        const local = new Intl.DateTimeFormat("en-US", { timeZone: settings.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short" }).formatToParts(hit.startAt);
+        const minutes = Number(local.find((part) => part.type === "hour")?.value) * 60 + Number(local.find((part) => part.type === "minute")?.value);
+        const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(local.find((part) => part.type === "weekday")?.value ?? "");
+        const length = Math.round(((hit.blockedUntil ?? hit.endAt).getTime() - hit.startAt.getTime()) / 60_000);
+        if (!other.schedules.some((window) => window.dayOfWeek === weekday && window.startMinutes <= minutes && minutes + length <= window.endMinutes)) continue;
+        const busy = await db.appointmentItem.count({ where: { technicianId: other.id, blocksSchedule: true, startAt: { lt: hit.blockedUntil ?? hit.endAt }, blockedUntil: { gt: hit.startAt } } });
+        if (busy) continue;
+        const moving = input.items.some((mine) => mine.technicianId === other.id && new Date(mine.startAt) < (hit.blockedUntil ?? hit.endAt) && new Date(new Date(mine.startAt).getTime() + duration * 60_000) > hit.startAt);
+        if (moving) continue;
+        reassignTo = { id: other.id, name: other.name };
+        break;
+      }
+      collisions.push({
+        appointmentId: hit.appointmentId,
+        itemId: hit.id,
+        customerName: hit.appointment.customer.name,
+        serviceName: hit.bookedServiceName,
+        startAt: hit.startAt.toISOString(),
+        endAt: hit.endAt.toISOString(),
+        technicianName: hit.technician.name,
+        reassignTo,
+      });
+    }
+  }
+  return {
+    ok: !problem && !collisions.length,
+    problem: problem && collisions.length && problem.code === "SLOT_TAKEN" ? null : problem,
+    collisions,
+    endAt: plan ? plan.endAt.toISOString() : null,
+  };
 }

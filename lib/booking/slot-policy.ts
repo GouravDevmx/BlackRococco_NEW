@@ -256,6 +256,11 @@ export async function assertBookableVisitPlan(
     now?: Date;
     settings?: SalonSettings;
     allowInactiveService?: boolean;
+    /**
+     * Staff at the desk (NAIL-603 AC2): no minimum notice (a walk-in can start now, or up to
+     * 15 minutes ago), and times on any 5-minute step (a late arrival moved by 10 minutes).
+     */
+    staff?: boolean;
   },
 ): Promise<ValidatedVisitPlan> {
   if (!input.items.length || input.items.length > 6) {
@@ -335,7 +340,11 @@ export async function assertBookableVisitPlan(
     (current, item) => (item.startAt < current ? item.startAt : current),
     parsedItems[0].startAt,
   );
-  if (earliest.getTime() < now.getTime() + settings.minLeadMinutes * 60_000) {
+  if (input.staff) {
+    if (earliest.getTime() < now.getTime() - 15 * 60_000) {
+      throw new AppError("Ese horario ya pasó.", 400, "PAST_SLOT");
+    }
+  } else if (earliest.getTime() < now.getTime() + settings.minLeadMinutes * 60_000) {
     throw new AppError(
       `Reserva con al menos ${settings.minLeadMinutes} minutos de anticipación.`,
       400,
@@ -343,7 +352,7 @@ export async function assertBookableVisitPlan(
     );
   }
   const earliestMinutes = minutesInTimeZone(earliest, settings.timezone);
-  if (earliestMinutes % settings.slotMinutes !== 0) {
+  if (earliestMinutes % (input.staff ? 5 : settings.slotMinutes) !== 0) {
     throw new AppError(
       "El inicio de la visita no coincide con la cuadrícula de reservas.",
       400,

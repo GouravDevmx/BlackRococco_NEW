@@ -12,12 +12,14 @@ export const appointmentInclude = {
 
 export type AppointmentRecord = Prisma.AppointmentGetPayload<{ include: typeof appointmentInclude }>;
 
-function itemDtos(appointment: AppointmentRecord) {
+function itemDtos(appointment: AppointmentRecord, staff = false) {
   return appointment.items.map((item) => ({
     id: item.id,
     position: item.position,
     startAt: item.startAt.toISOString(),
     endAt: item.endAt.toISOString(),
+    /** 1.12: cleanup after the service, for staff only: the client never sees it. */
+    ...(staff ? { bufferMinutes: item.bufferMinutes, blockedUntil: (item.blockedUntil ?? item.endAt).toISOString() } : {}),
     service: {
       id: item.serviceId,
       name: item.bookedServiceName,
@@ -90,7 +92,7 @@ export function publicAppointmentDto(appointment: AppointmentRecord, settings: S
 
 export function adminAppointmentDto(appointment: AppointmentRecord, viewer: { role: Role; technicianId?: string | null }) {
   const payment = appointment.payments[0] ?? null;
-  const items = itemDtos(appointment);
+  const items = itemDtos(appointment, true);
   const nextStatuses = allowedNextStatuses(appointment.status, viewer.role).filter((status) =>
     !(
       viewer.role === "TECHNICIAN" &&

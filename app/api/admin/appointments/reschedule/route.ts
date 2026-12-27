@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { requirePermission } from "@/lib/auth";
-import { rescheduleAppointment } from "@/lib/booking/appointment-service";
+import { previewAppointmentMove, rescheduleAppointment } from "@/lib/booking/appointment-service";
 import { adminAppointmentDto } from "@/lib/dto";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
@@ -15,6 +15,8 @@ const itemSchema = z.object({
 const schema = z.object({
   id: z.string().min(1).max(100),
   items: z.array(itemSchema).min(1).max(6),
+  /** Check only (late arrival, drag-and-drop preview): what it would run into, nothing saved. */
+  dryRun: z.boolean().optional(),
 });
 
 export async function PATCH(request: Request) {
@@ -29,6 +31,9 @@ export async function PATCH(request: Request) {
       });
     }
 
+    if (parsed.data.dryRun) {
+      return jsonResponse({ preview: await previewAppointmentMove({ appointmentId: parsed.data.id, items: parsed.data.items, actor: user }) });
+    }
     const appointment = await rescheduleAppointment({ appointmentId: parsed.data.id, items: parsed.data.items, actor: user });
 
     return jsonResponse({ appointment: adminAppointmentDto(appointment, user) });

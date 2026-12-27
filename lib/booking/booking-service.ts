@@ -95,6 +95,8 @@ export async function createBooking(input: CreateBookingInput) {
         ownHoldTokenHash: holdTokenHash,
         lock: true,
         now,
+        // A visit booked by staff (WhatsApp, walk-in) needs no minimum notice.
+        staff: "createdByStaffId" in input,
       });
       // The total the client accepted must still be the total.
       if ("holdToken" in input) assertQuoteVersion(input.acceptedQuoteVersion, holdTokenHash!, plan);

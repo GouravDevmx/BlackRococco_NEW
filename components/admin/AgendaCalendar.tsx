@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { guessBodyArea } from "@/lib/catalog";
+import { useEffect, useRef, useState } from "react";
 import { statusLabels } from "./api";
 import type { AdminAppointment, AdminTechnician } from "./types";
 
@@ -62,7 +63,21 @@ const clock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(
 
 /** How the other specialist of the same visit fits this block: at the same time, or before / after it. */
 type Partner = { name: string; when: "together" | "after" | "before"; at: number };
-type Block = { appointment: AdminAppointment; itemId: string; technicianId: string; technicianName: string; serviceName: string; start: number; end: number; day: string; partners: Partner[] };
+type Block = {
+  appointment: AdminAppointment; itemId: string; technicianId: string; technicianName: string; serviceName: string;
+  start: number; end: number; day: string; partners: Partner[];
+  /** 1.12: the specialist's cleanup after it ends (minutes), and the body area for "color by service". */
+  cleanup: number; area: "HANDS" | "FEET" | "OTHER";
+};
+
+/** How the calendar colors visits: by specialist (each her own color) or by service (manos / pies). */
+export type ColorBy = "tech" | "service";
+/** Colors by service, as the salon's spec asks: manos rose, pies teal, another area violet. */
+const AREA_COLORS: Record<Block["area"], TechColor> = {
+  HANDS: { line: "#e11d48", fill: "#ffe4e6" } as TechColor,
+  FEET: { line: "#0d9488", fill: "#ccfbf1" } as TechColor,
+  OTHER: { line: "#7c3aed", fill: "#ede9fe" } as TechColor,
+};
 
 function blocksOf(appointments: AdminAppointment[], timezone: string, showCancelled: boolean): Block[] {
   return appointments
@@ -75,6 +90,7 @@ function blocksOf(appointments: AdminAppointment[], timezone: string, showCancel
         end: Math.max(localMinutes(item.startAt, timezone) + 15, localMinutes(item.endAt, timezone) || 24 * 60),
       }));
       return timed.map(({ item, start, end }) => {
+        const cleanup = item.blockedUntil ? Math.max(0, Math.round((new Date(item.blockedUntil).getTime() - new Date(item.endAt).getTime()) / 60_000)) : 0;
         // One entry per other specialist, her nearest part first.
         const partners = new Map<string, Partner>();
         for (const other of [...timed].sort((left, right) => left.start - right.start)) {
@@ -92,6 +108,8 @@ function blocksOf(appointments: AdminAppointment[], timezone: string, showCancel
           end,
           day: localDay(item.startAt, timezone),
           partners: [...partners.values()],
+          cleanup,
+          area: guessBodyArea(item.service.category || item.service.name),
         };
       });
     });
@@ -135,15 +153,19 @@ function useNowMinutes(timezone: string) {
   return now;
 }
 
-function BlockButton({ block, selected, onSelect, showTechnician, style, colors }: { block: Block; selected: boolean; onSelect: (appointment: AdminAppointment) => void; showTechnician?: boolean; style: React.CSSProperties; colors: Map<string, TechColor> }) {
+function BlockButton({ block, selected, onSelect, showTechnician, style, colors, colorBy = "tech", linked, onLink, partnerArea, onDragStart, dragging }: {
+  block: Block; selected: boolean; onSelect: (appointment: AdminAppointment) => void; showTechnician?: boolean; style: React.CSSProperties; colors: Map<string, TechColor>;
+  colorBy?: ColorBy; linked?: boolean; onLink?: (appointmentId: string | null) => void; partnerArea?: Block["area"];
+  onDragStart?: (event: React.PointerEvent<HTMLButtonElement>) => void; dragging?: boolean;
+}) {
   const { appointment } = block;
   const status = appointment.status.toLowerCase();
   const short = block.end - block.start <= 30;
-  const own = colors.get(block.technicianId) ?? PALETTE[PALETTE.length - 1];
+  const own = colorBy === "service" ? AREA_COLORS[block.area] : colors.get(block.technicianId) ?? PALETTE[PALETTE.length - 1];
   // A visit shared by two specialists (for example manos and pies at the same time) shows both colors.
   const partnerIds = [...new Set(appointment.items.map((item) => item.technician.id).filter((id) => id !== block.technicianId))];
   const shared = block.partners.length > 0;
-  const partnerColor = shared ? colors.get(partnerIds[0]) ?? own : own;
+  const partnerColor = !shared ? own : colorBy === "service" ? AREA_COLORS[partnerArea ?? block.area] : colors.get(partnerIds[0]) ?? own;
   const tint = { ["--tech-line" as string]: own.line, ["--tech-fill" as string]: own.fill, ["--partner-line" as string]: partnerColor.line, ["--partner-fill" as string]: partnerColor.fill };
   const flag = short ? "" : appointment.paymentStatus === "PENDING" && appointment.status === "PENDING" ? "Anticipo pendiente" : appointment.paymentStatus === "REFUND_PENDING" ? "Reembolso pendiente" : "";
   // Short blocks keep what fits: the money flag first, then the shared tag, then the service
@@ -160,17 +182,23 @@ function BlockButton({ block, selected, onSelect, showTechnician, style, colors 
   return (
     <button
       type="button"
-      className={`cal-block st-${status} ${shared ? "shared" : ""} ${selected ? "selected" : ""} ${short ? "short" : ""}`}
+      className={`cal-block st-${status} ${shared ? "shared" : ""} ${selected ? "selected" : ""} ${short ? "short" : ""} ${linked && shared ? "linked" : ""} ${onDragStart ? "movable" : ""} ${dragging ? "drag-source" : ""}`}
       style={{ ...style, ...tint }}
+      onPointerDown={onDragStart}
       onClick={(event) => { event.stopPropagation(); onSelect(appointment); }}
+      // The other part of the same visit lights up with it (spec NAIL-303).
+      onMouseEnter={() => onLink?.(appointment.id)} onMouseLeave={() => onLink?.(null)}
+      onFocus={() => onLink?.(appointment.id)} onBlur={() => onLink?.(null)}
+      data-appointment={appointment.id}
       aria-label={`${clock(block.start)} a ${clock(block.end)}, ${appointment.customer.name}, ${block.serviceName}, ${block.technicianName}${shared ? `, misma cita: ${partnerLabel(block.partners)}` : ""}, ${statusLabels[appointment.status] || appointment.status}`}
     >
+      <i className="cal-status" aria-hidden="true" />
       <span className="cal-time">{clock(block.start)}–{clock(block.end)}{showTechnician ? ` · ${block.technicianName}` : ""}</span>
       <strong>{appointment.customer.name}</strong>
       {showService ? <span className="cal-service">{block.serviceName}</span> : null}
       {showShared || flag ? (
         <span className="cal-tags">
-          {showShared ? <span className="cal-shared"><i aria-hidden="true" /><b>{partnerLabel(block.partners)}</b></span> : null}
+          {showShared ? <span className="cal-shared"><svg aria-hidden="true" viewBox="0 0 16 16" width="11" height="11"><path d="M6.5 9.5l3-3M5 11a2.1 2.1 0 0 1 0-3l1.5-1.5M11 5a2.1 2.1 0 0 1 0 3L9.5 9.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg><b>{partnerLabel(block.partners)}</b></span> : null}
           {flag ? <span className="cal-flag">{flag}</span> : null}
         </span>
       ) : null}
@@ -211,7 +239,27 @@ function SlotTargets({ start, end, label, onPick }: { start: number; end: number
  * One day, one column per specialist: her hours in white, time off greyed, each visit as a block
  * at its time. Tapping an empty time starts a new visit with that specialist at that time.
  */
-export function AgendaDay({ date, timezone, technicians, appointments, technicianFilter, showCancelled, selectedId, canCreate, onSelect, onEmpty }: {
+/** How full the day is: minutes booked (with cleanup) out of the specialists' working minutes. */
+function dayFullness(columns: AdminTechnician[], weekday: number, blocks: Block[]) {
+  let open = 0;
+  let taken = 0;
+  for (const technician of columns) {
+    for (const window of technician.schedules.filter((item) => item.dayOfWeek === weekday)) {
+      open += window.endMinutes - window.startMinutes;
+      for (const block of blocks.filter((item) => item.technicianId === technician.id && !["CANCELLED", "NO_SHOW"].includes(item.appointment.status))) {
+        taken += Math.max(0, Math.min(window.endMinutes, block.end + block.cleanup) - Math.max(window.startMinutes, block.start));
+      }
+    }
+  }
+  return open ? Math.round((taken / open) * 100) : 0;
+}
+
+/** A visit dragged to another time or specialist on the day view (spec NAIL-303 / NAIL-902). */
+export type DragMove = { appointment: AdminAppointment; itemId: string; technicianId: string; minutes: number };
+export type MoveCheck = { ok: boolean; reason?: string };
+const MOVABLE = ["PENDING", "CONFIRMED", "CHECKED_IN"];
+
+export function AgendaDay({ date, timezone, technicians, appointments, technicianFilter, showCancelled, selectedId, canCreate, onSelect, onEmpty, colorBy = "tech", showCleanup = true, onCheckMove, onDropMove }: {
   date: string;
   timezone: string;
   technicians: AdminTechnician[];
@@ -222,9 +270,69 @@ export function AgendaDay({ date, timezone, technicians, appointments, technicia
   canCreate: boolean;
   onSelect: (appointment: AdminAppointment) => void;
   onEmpty: (slot: EmptySlot) => void;
+  colorBy?: ColorBy;
+  showCleanup?: boolean;
+  /** Desktop drag-and-drop: checked while dragging (green or red), confirmed after the drop. */
+  onCheckMove?: (move: DragMove) => Promise<MoveCheck>;
+  onDropMove?: (move: DragMove) => void;
 }) {
   const now = useNowMinutes(timezone);
   const colors = technicianColors(technicians);
+  const [linkedId, setLinkedId] = useState<string | null>(null);
+  const [drag, setDrag] = useState<null | { block: Block; x: number; y: number; minutes: number; technicianId: string; active: boolean }>(null);
+  const [check, setCheck] = useState<{ key: string; state: "ok" | "bad"; reason?: string } | null>(null);
+  const justDragged = useRef(false);
+  const latestKey = useRef("");
+  const dragKey = drag?.active ? `${drag.block.itemId}:${drag.technicianId}:${drag.minutes}` : "";
+  // The move is checked with the server a moment after the pointer rests (no spam while moving).
+  useEffect(() => {
+    // Only the answer for where the pointer is now counts (an older, slower answer is dropped).
+    latestKey.current = dragKey;
+    // Back on its own spot: nothing to check. Until an answer comes for this spot it reads "Revisando…".
+    if (!drag?.active || !onCheckMove || (!drag.minutes && drag.technicianId === drag.block.technicianId)) return;
+    const key = dragKey;
+    const keep = (value: { key: string; state: "ok" | "bad"; reason?: string }) => { if (latestKey.current === key) setCheck(value); };
+    const timer = window.setTimeout(() => {
+      onCheckMove({ appointment: drag.block.appointment, itemId: drag.block.itemId, technicianId: drag.technicianId, minutes: drag.minutes })
+        .then((result) => keep({ key, state: result.ok ? "ok" : "bad", reason: result.reason }))
+        .catch(() => keep({ key, state: "bad", reason: "No se pudo revisar." }));
+    }, 250);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragKey]);
+  function startDrag(block: Block) {
+    if (!onDropMove || !MOVABLE.includes(block.appointment.status)) return undefined;
+    return (event: React.PointerEvent<HTMLButtonElement>) => {
+      // Mouse and pen only: on a phone a finger scrolls the agenda; "Reprogramar" is there instead.
+      if (event.pointerType === "touch" || event.button !== 0) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setDrag({ block, x: event.clientX, y: event.clientY, minutes: 0, technicianId: block.technicianId, active: false });
+    };
+  }
+  function moveDrag(event: React.PointerEvent) {
+    if (!drag) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (!drag.active && Math.hypot(dx, dy) < 6) return;
+    const minutes = Math.round(dy / SCALE / 5) * 5;
+    const column = document.elementsFromPoint(event.clientX, event.clientY).find((element) => element instanceof HTMLElement && element.dataset.technician) as HTMLElement | undefined;
+    const technicianId = column?.dataset.technician ?? drag.technicianId;
+    if (drag.active && minutes === drag.minutes && technicianId === drag.technicianId) return;
+    setDrag({ ...drag, active: true, minutes, technicianId });
+  }
+  function endDrag() {
+    if (!drag) return;
+    if (drag.active) {
+      justDragged.current = true;
+      window.setTimeout(() => { justDragged.current = false; }, 0);
+      if (drag.minutes || drag.technicianId !== drag.block.technicianId) {
+        onDropMove?.({ appointment: drag.block.appointment, itemId: drag.block.itemId, technicianId: drag.technicianId, minutes: drag.minutes });
+      }
+    }
+    setDrag(null);
+    setCheck(null);
+  }
+  const select = (appointment: AdminAppointment) => { if (!justDragged.current) onSelect(appointment); };
   const blocks = blocksOf(appointments, timezone, showCancelled).filter((block) => block.day === date);
   const weekday = weekdayOf(date);
   const columns = technicians.filter((technician) =>
@@ -235,8 +343,17 @@ export function AgendaDay({ date, timezone, technicians, appointments, technicia
   if (!columns.length) {
     return <div className="empty-state"><strong>Nadie trabaja este día</strong><span>Revisa los horarios en Equipo o elige otro día.</span></div>;
   }
+  const fullness = dayFullness(columns, weekday, blocks);
+  const duos = new Set(blocks.filter((block) => block.partners.length && block.appointment.status !== "CANCELLED").map((block) => block.appointment.id)).size;
+  const areaOf = (appointmentId: string, technicianId: string) => blocks.find((block) => block.appointment.id === appointmentId && block.technicianId !== technicianId)?.area;
   return (
-    <div className="cal" style={{ ["--cal-cols" as string]: columns.length }}>
+    <div className={`cal ${drag?.active ? "dragging" : ""}`} style={{ ["--cal-cols" as string]: columns.length }}
+      onPointerMove={drag ? moveDrag : undefined} onPointerUp={drag ? endDrag : undefined} onPointerCancel={drag ? () => { setDrag(null); setCheck(null); } : undefined}
+      onKeyDown={drag ? (event) => { if (event.key === "Escape") { setDrag(null); setCheck(null); } } : undefined}>
+      <p className="cal-kpis" aria-live="polite">
+        <span className="cal-kpi"><b>{fullness}%</b> ocupado</span>
+        {duos ? <span className="cal-kpi duo"><b>{duos}</b> {duos === 1 ? "cita con dos especialistas" : "citas con dos especialistas"}</span> : null}
+      </p>
       <div className="cal-head">
         <span className="cal-corner" />
         {columns.map((technician) => (
@@ -251,7 +368,7 @@ export function AgendaDay({ date, timezone, technicians, appointments, technicia
           const windows = technician.schedules.filter((window) => window.dayOfWeek === weekday);
           const away = technician.timeOff.filter((off) => off.active && localDay(off.startAt, timezone) <= date && localDay(off.endAt, timezone) >= date);
           return (
-            <div key={technician.id} className="cal-col" style={{ height }} role="group" aria-label={`Agenda de ${technician.name}`}>
+            <div key={technician.id} className="cal-col" style={{ height }} role="group" aria-label={`Agenda de ${technician.name}`} data-technician={technician.id}>
               {windows.map((window, index) => (
                 <span key={index} className="cal-open" style={{ top: (Math.max(window.startMinutes, range.start) - range.start) * SCALE, height: (Math.min(window.endMinutes, range.end) - Math.max(window.startMinutes, range.start)) * SCALE }} />
               ))}
@@ -261,10 +378,24 @@ export function AgendaDay({ date, timezone, technicians, appointments, technicia
                 return to > from ? <span key={off.id} className="cal-away" style={{ top: (from - range.start) * SCALE, height: (to - from) * SCALE }}>{off.reason || "Ausente"}</span> : null;
               })}
               {canCreate ? <SlotTargets start={range.start} end={range.end} label={(minute) => `Nueva cita con ${technician.name} a las ${clock(minute)}`} onPick={(minutes) => onEmpty({ date, minutes, technicianId: technician.id })} /> : null}
+              {showCleanup ? blocks.filter((block) => block.technicianId === technician.id && block.cleanup > 0 && block.appointment.status !== "CANCELLED").map((block) => (
+                <span key={`${block.itemId}-cleanup`} className="cal-cleanup" style={{ top: (block.end - range.start) * SCALE, height: Math.max(8, block.cleanup * SCALE - 1) }} title={`Limpieza ${block.cleanup} min`}>
+                  {block.cleanup >= 15 ? "Limpieza" : null}
+                </span>
+              )) : null}
               {blocks.filter((block) => block.technicianId === technician.id).map((block) => (
-                <BlockButton key={block.itemId} block={block} colors={colors} selected={selectedId === block.appointment.id} onSelect={onSelect}
+                <BlockButton key={block.itemId} block={block} colors={colors} selected={selectedId === block.appointment.id} onSelect={select}
+                  colorBy={colorBy} linked={linkedId === block.appointment.id} onLink={setLinkedId} partnerArea={areaOf(block.appointment.id, block.technicianId)}
+                  onDragStart={startDrag(block)} dragging={drag?.active && drag.block.itemId === block.itemId}
                   style={{ top: (block.start - range.start) * SCALE + 1, height: Math.max(22, (block.end - block.start) * SCALE - 2) }} />
               ))}
+              {drag?.active && drag.technicianId === technician.id ? (
+                <div className={`cal-ghost ${!drag.minutes && drag.technicianId === drag.block.technicianId ? "" : check?.key === dragKey ? check.state : "checking"}`} aria-hidden="true"
+                  style={{ top: (drag.block.start + drag.minutes - range.start) * SCALE + 1, height: Math.max(22, (drag.block.end - drag.block.start) * SCALE - 2), minHeight: 46 }}>
+                  <b>{clock(drag.block.start + drag.minutes)}–{clock(drag.block.end + drag.minutes)}</b>
+                  <span>{!drag.minutes && drag.technicianId === drag.block.technicianId ? "Suelta en otra hora" : check?.key === dragKey ? check.state === "ok" ? "Se puede mover" : check.reason || "No cabe aquí" : "Revisando…"}</span>
+                </div>
+              ) : null}
               {now && now.day === date && now.minutes >= range.start && now.minutes <= range.end ? <span className="cal-now" style={{ top: (now.minutes - range.start) * SCALE }} aria-hidden="true" /> : null}
             </div>
           );
@@ -288,7 +419,8 @@ function lanes(blocks: Block[]) {
 }
 
 /** Seven days side by side; each visit shows its specialist. Tapping a day title opens that day. */
-export function AgendaWeek({ start, timezone, locale, technicians, appointments, technicianFilter, showCancelled, selectedId, canCreate, onSelect, onEmpty, onOpenDay }: {
+export function AgendaWeek({ start, timezone, locale, technicians, appointments, technicianFilter, showCancelled, selectedId, canCreate, onSelect, onEmpty, onOpenDay, colorBy = "tech" }: {
+  colorBy?: ColorBy;
   start: string;
   timezone: string;
   locale: string;
@@ -330,7 +462,7 @@ export function AgendaWeek({ start, timezone, locale, technicians, appointments,
             <div key={day} className={`cal-col ${open ? "open-day" : "closed-day"}`} style={{ height }}>
               {canCreate ? <SlotTargets start={range.start} end={range.end} label={(minute) => `Nueva cita el ${title(day)} a las ${clock(minute)}`} onPick={(minutes) => onEmpty({ date: day, minutes, technicianId: technicianFilter || null })} /> : null}
               {dayBlocks.map((block) => (
-                <BlockButton key={block.itemId} block={block} colors={colors} showTechnician selected={selectedId === block.appointment.id} onSelect={onSelect}
+                <BlockButton colorBy={colorBy} key={block.itemId} block={block} colors={colors} showTechnician selected={selectedId === block.appointment.id} onSelect={onSelect}
                   style={{ top: (block.start - range.start) * SCALE + 1, height: Math.max(22, (block.end - block.start) * SCALE - 2), left: `calc(${(100 / count) * lane.get(block.itemId)!}% + 1px)`, width: `calc(${100 / count}% - 2px)` }} />
               ))}
               {now && now.day === day && now.minutes >= range.start && now.minutes <= range.end ? <span className="cal-now" style={{ top: (now.minutes - range.start) * SCALE }} aria-hidden="true" /> : null}
@@ -343,19 +475,30 @@ export function AgendaWeek({ start, timezone, locale, technicians, appointments,
 }
 
 /** Who is who: each specialist's color, and how a shared visit looks. */
-export function AgendaLegend({ technicians }: { technicians: AdminTechnician[] }) {
+export function AgendaLegend({ technicians, colorBy = "tech", showCleanup = true }: { technicians: AdminTechnician[]; colorBy?: ColorBy; showCleanup?: boolean }) {
   const colors = technicianColors(technicians);
   const active = technicians.filter((technician) => technician.active);
   if (!active.length) return null;
+  const swatch = (color: TechColor) => ({ ["--tech-line" as string]: color.line, ["--tech-fill" as string]: color.fill });
   return (
     <div className="agenda-legend" role="group" aria-label="Colores de la agenda">
-      {active.map((technician) => (
-        <span key={technician.id} className="legend-tech" style={{ ["--tech-line" as string]: colors.get(technician.id)?.line, ["--tech-fill" as string]: colors.get(technician.id)?.fill }}>
+      {colorBy === "service" ? (
+        <>
+          <span className="legend-tech" style={swatch(AREA_COLORS.HANDS)}><i aria-hidden="true" />Manos</span>
+          <span className="legend-tech" style={swatch(AREA_COLORS.FEET)}><i aria-hidden="true" />Pies</span>
+        </>
+      ) : active.map((technician) => (
+        <span key={technician.id} className="legend-tech" style={swatch(colors.get(technician.id)!)}>
           <i aria-hidden="true" />{technician.name}
         </span>
       ))}
       {active.length > 1 ? <span className="legend-shared"><i aria-hidden="true" />Cita compartida</span> : null}
       <span className="legend-pending"><i aria-hidden="true" />Anticipo pendiente</span>
+      <span className="legend-status"><i className="st-confirmed" aria-hidden="true" />Confirmada</span>
+      <span className="legend-status"><i className="st-checked_in" aria-hidden="true" />Llegó</span>
+      <span className="legend-status"><i className="st-in_service" aria-hidden="true" />En servicio</span>
+      <span className="legend-status"><i className="st-no_show" aria-hidden="true" />No asistió</span>
+      {showCleanup ? <span className="legend-cleanup"><i aria-hidden="true" />Limpieza</span> : null}
     </div>
   );
 }

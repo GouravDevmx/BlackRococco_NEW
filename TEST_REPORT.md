@@ -1,4 +1,26 @@
-# Test report — Black Rococó 1.12.0
+# Test report — Black Rococó 1.13.0
+
+1.13.0: the agenda part of the salon's reservation spec (GS, 27 Dec), and Round 6 admin polish.
+- **NAIL-303 calendar:** a status strip on each visit (pending, confirmed, arrived, in service, no-show); "Por especialista / Por servicio" switch (manos rose, pies teal, other violet), remembered on the device; the other part of a two-specialist visit lights up when one is pointed at or focused; "Ver limpieza" shows each specialist's cleanup as a hatched tail; "X% ocupado" and "N citas con dos especialistas" for the day.
+- **Status steps** in the visit panel: Reservada → Llegó → En servicio → Terminada.
+- **NAIL-702 "Quitar este servicio":** takes one service out of a visit after a confirm; its specialist is free at once; the visit's price, end, length, main service and name follow; an unpaid deposit never asks for more than the new total; a history line and a "cita cambiada" message for Mensajes. Refused for the last service (cancel instead) and when it would leave the client waiting between the others.
+- **NAIL-703 "Llegó tarde" +10/15/20/30:** checks first without saving: "Todo cabe, terminaría a las …" or the next visits it would run into, each with a specialist who offers that service and is free ("Pasar a Mariana"); then moves. A client who already arrived can still be moved.
+- **NAIL-902 drag-and-drop** (computer, day view): drag a visit to another time or specialist; the preview turns green ("Se puede mover") or red with the reason, checked with the server as the pointer rests; after the drop a dialog offers "Mover toda la cita" or "Solo este servicio", each checked first. Phones keep "Reprogramar". Escape cancels.
+- **NAIL-603 staff moves:** staff book and move in 5-minute steps with no minimum notice (not more than 15 minutes in the past); clients keep the 30-minute grid and the notice.
+- **Round 6, phone:** the agenda's options fold into "Vista y colores" on phones, so the appointments start about 200 px higher; on a computer they stay open.
+- The page sweep now skips controls inside a closed fold (nobody can see or reach them).
+- Tests: 4 integration tests through the routes and the database (remove a service, chain gap refused, deposit cap, late arrival with a collision and reassign, dry run saves nothing, 5-minute staff moves vs the client grid), 1 journey (stepper, color by service, remove, late +15, mouse drag with the green preview and the confirm dialog).
+
+Checks:
+- 44 files, 252 tests in both time zones;
+- journeys 42/42;
+- accessibility sweep 0, plus the visit panel with "Llegó tarde" open and the move dialog: 0;
+- page sweep 0;
+- security probe 41/41;
+- acceptance 36/36;
+- lint: 0 errors.
+
+## 1.12.0
 
 1.12.0: the smart engine from the salon's reservation spec (GS, 27 Dec).
 - **NAIL-101** hands + feet together: the visit lasts the longest part; the shorter part's specialist is bookable as soon as she finishes.

@@ -94,6 +94,7 @@ async function plansForDate(input: {
   now: Date;
   excludeAppointmentId?: string;
   limit?: number;
+  staff?: boolean;
 }): Promise<DayPlans> {
   const serviceIds = input.services.map((item) => item.serviceId);
   const dayOfWeek = dayOfWeekForLocalDate(input.date);
@@ -176,7 +177,7 @@ async function plansForDate(input: {
     timezone: input.settings.timezone,
     dayOfWeek,
     slotMinutes: input.settings.slotMinutes,
-    minimumStart: new Date(input.now.getTime() + input.settings.minLeadMinutes * 60_000),
+    minimumStart: new Date(input.now.getTime() + (input.staff ? 0 : input.settings.minLeadMinutes) * 60_000),
     requests: input.services,
     services: input.planServices,
     technicians: technicians.map((technician) => ({
@@ -209,6 +210,8 @@ export async function getAvailability(input: {
   suggestNextDates?: boolean;
   /** When the day has nothing, answer with the first day that does (one trip instead of two). */
   advance?: boolean;
+  /** Staff at the desk: no minimum notice, so a walk-in can be booked for now. */
+  staff?: boolean;
 }): Promise<{ plans: AvailabilityPlan[]; timezone: string; date: string; nextDates: string[]; advancedFrom?: string; utilization: number }> {
   const now = input.now ?? new Date();
   const settings = await getSalonSettings();
@@ -268,7 +271,7 @@ export async function getAvailability(input: {
       ...planFields(service),
     };
   });
-  const common = { services: input.services, planServices, settings, now, excludeAppointmentId: input.excludeAppointmentId };
+  const common = { services: input.services, planServices, settings, now, excludeAppointmentId: input.excludeAppointmentId, staff: input.staff };
   const day = await plansForDate({ ...common, date: input.date, limit: input.limit });
   const plans = day.plans;
 
