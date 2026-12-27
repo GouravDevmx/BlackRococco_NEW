@@ -15,7 +15,7 @@ BASE = os.environ.get("BASE_URL", "http://localhost:3100").rstrip("/")
 OWNER = {"email": "owner@blackrococo.test", "password": "Rococo-Segura-2026!"}
 VIEWPORTS = [(320, 640), (390, 844), (1366, 900)]
 PUBLIC = ["/", "/booking", "/galeria", "/servicios", "/servicios/manicure-gel", "/sitemap.xml", "/robots.txt", "/appointment", "/appointment/manage", "/customer", "/admin/login", "/esta-pagina-no-existe"]
-ADMIN_TABS = ["Agenda", "Servicios", "Galería", "Equipo", "Clientes", "Configuración", "Personal"]
+ADMIN_TABS = ["Agenda", "Mensajes", "Servicios", "Galería", "Equipo", "Clientes", "Configuración", "Personal"]
 # Raw values and English UI words that should never reach a Spanish-speaking client or staff member.
 BAD_TEXT = re.compile(r"\b(undefined|NaN|null|\[object Object\]|Invalid Date|Failed to fetch|Loading\.\.\.|Something went wrong|Submit|Unauthorized|Internal Server Error)\b")
 # Expected answers: signed-out probes of the client and staff session endpoints.
@@ -90,9 +90,9 @@ def main():
                 # Phones switch sections with a dropdown; wider screens use the sidebar.
                 picker = page.locator(".admin-mobile-header select")
                 if picker.is_visible():
-                    picker.select_option(label=tab)
+                    picker.select_option(value={"Agenda": "agenda", "Mensajes": "messages", "Servicios": "services", "Galería": "gallery", "Equipo": "team", "Clientes": "customers", "Configuración": "settings", "Personal": "staff"}[tab])
                 else:
-                    button = page.locator(".admin-tabs").get_by_role("button", name=tab, exact=True)
+                    button = page.locator(".admin-tabs").get_by_role("button", name=re.compile(rf"^{tab}( \d+ por enviar)?$"))
                     if not button.count():
                         problems.append(f"{where['where']}: tab missing")
                         continue

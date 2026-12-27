@@ -1,6 +1,7 @@
 import { db } from "../db";
 import { appointmentInclude, publicAppointmentDto } from "../dto";
 import { AppError, isAppointmentOverlapError } from "../errors";
+import { afterResponse } from "../after-response";
 import { enqueueAppointmentNotification, processNotificationOutbox } from "../notifications/service";
 import { normalizePhone } from "../phone";
 import { hashToken } from "../security";
@@ -26,8 +27,11 @@ function visitName(items: { service: { name: string }; bundleId: string | null; 
 
 /** A client booking: the held time, the visit on her screen and the total she accepted. */
 type PublicVisit = { holdToken: string; expectedVisit: VisitRef; acceptedQuoteVersion: string };
-/** A visit entered by staff in the agenda. */
-type StaffVisit = { items: VisitPlanRequestItem[]; createdByStaffId: string };
+/**
+ * A visit entered by staff in the agenda. `waiveDeposit`: the team decided this visit needs no
+ * deposit (for example a regular client who wrote on WhatsApp); it is confirmed at once.
+ */
+type StaffVisit = { items: VisitPlanRequestItem[]; createdByStaffId: string; waiveDeposit?: boolean };
 
 export type CreateBookingInput = {
   name: string;
@@ -101,7 +105,8 @@ export async function createBooking(input: CreateBookingInput) {
         update: { name, phone: phone.display, phoneDisplay: phone.display, email: email ?? undefined },
       });
 
-      const depositCents = plan.totalDepositCents;
+      const waived = "waiveDeposit" in input && input.waiveDeposit === true;
+      const depositCents = waived ? 0 : plan.totalDepositCents;
       const requiresPayment = depositCents > 0;
       const createdByStaffId = "createdByStaffId" in input ? input.createdByStaffId : null;
       const primary = plan.items[0];
@@ -136,7 +141,7 @@ export async function createBooking(input: CreateBookingInput) {
               bookedServiceCategory: item.categoryName,
               bookedPriceCents: item.priceCents,
               bookedDurationMinutes: item.service.durationMinutes,
-              bookedDepositCents: item.depositCents,
+              bookedDepositCents: waived ? 0 : item.depositCents,
               bookedBundleName: item.bundleName,
             })),
           },
@@ -145,7 +150,7 @@ export async function createBooking(input: CreateBookingInput) {
               toStatus: requiresPayment ? "PENDING" : "CONFIRMED",
               actorStaffId: createdByStaffId,
               actorLabel: createdByStaffId ? "Personal del salón" : "Cliente",
-              reason: requiresPayment ? "Visita creada; depósito pendiente." : "Visita creada sin depósito requerido.",
+              reason: requiresPayment ? "Visita creada; depósito pendiente." : waived ? "Visita creada por el salón sin anticipo." : "Visita creada sin depósito requerido.",
             },
           },
           ...(requiresPayment ? { payments: { create: { amountCents: depositCents, status: "PENDING" } } } : {}),
@@ -171,9 +176,8 @@ export async function createBooking(input: CreateBookingInput) {
     await enqueueAppointmentNotification(type, appointment, settings, { managementToken: input.managementToken }).catch((error) =>
       console.error("NOTIFICATION_QUEUE_ERROR", { appointmentId: appointment.id, error }),
     );
-    await processNotificationOutbox(5).catch((error) =>
-      console.error("NOTIFICATION_DISPATCH_ERROR", { appointmentId: appointment.id, error }),
-    );
+    // The client sees her confirmation without waiting for the message to go out.
+    await afterResponse(() => processNotificationOutbox(5));
   }
   return {
     appointment: publicAppointmentDto(appointment, settings),

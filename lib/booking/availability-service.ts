@@ -5,10 +5,8 @@ import { db } from "../db";
 import { AppError } from "../errors";
 import { getSalonSettings } from "../settings";
 import { addLocalDays, compareLocalDates, dayOfWeekForLocalDate, isValidLocalDate, localDayBounds, localToday } from "../timezone";
-import { withSerializableRetry } from "../transaction";
 import { loadVisitBundles } from "./bundles";
 import { priceVisit } from "./pricing";
-import { cleanupExpiredReservations } from "./slot-policy";
 import { buildVisitPlans, type PlanService, type RequestedService, type VisitPlan } from "./visit-plan";
 
 type AvailabilityPlanItem = {
@@ -98,6 +96,9 @@ async function plansForDate(input: {
       where: {
         technicianId: { in: technicianIds },
         blocksSchedule: true,
+        // An unpaid booking past its payment time no longer holds the time, even before the
+        // clean-up job (or the next hold or booking) cancels it.
+        NOT: { appointment: { status: "PENDING", paymentExpiresAt: { lte: input.now } } },
         ...(input.excludeAppointmentId ? { appointmentId: { not: input.excludeAppointmentId } } : {}),
         startAt: { lt: dayEnd },
         endAt: { gt: dayStart },
@@ -140,7 +141,9 @@ export async function getAvailability(input: {
   excludeAppointmentId?: string;
   limit?: number;
   suggestNextDates?: boolean;
-}): Promise<{ plans: AvailabilityPlan[]; timezone: string; date: string; nextDates: string[] }> {
+  /** When the day has nothing, answer with the first day that does (one trip instead of two). */
+  advance?: boolean;
+}): Promise<{ plans: AvailabilityPlan[]; timezone: string; date: string; nextDates: string[]; advancedFrom?: string }> {
   const now = input.now ?? new Date();
   const settings = await getSalonSettings();
   if (!isValidLocalDate(input.date)) throw new AppError("Selecciona una fecha válida.", 400, "INVALID_DATE");
@@ -174,7 +177,8 @@ export async function getAvailability(input: {
       throw new AppError("La especialista elegida no ofrece este servicio.", 400, "INVALID_TECHNICIAN");
     }
   }
-  await withSerializableRetry((tx) => cleanupExpiredReservations(tx, now));
+  // Reading only: expired holds and unpaid bookings are skipped by the queries below, and
+  // cleaned up by the next hold, booking or the maintenance job. No write per page view.
 
   const bundles = await loadVisitBundles(db, input.services);
   const priced = priceVisit(
@@ -208,6 +212,10 @@ export async function getAvailability(input: {
       if (compareLocalDates(date, latest) > 0) break;
       if ((await plansForDate({ ...common, date, limit: 1 })).length) nextDates.push(date);
     }
+  }
+  if (!plans.length && input.advance && nextDates.length) {
+    const advanced = await plansForDate({ ...common, date: nextDates[0], limit: input.limit });
+    if (advanced.length) return { plans: advanced.map(serializePlan), timezone: settings.timezone, date: nextDates[0], nextDates: [], advancedFrom: input.date };
   }
   return { plans: plans.map(serializePlan), timezone: settings.timezone, date: input.date, nextDates };
 }

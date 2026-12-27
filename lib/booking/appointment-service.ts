@@ -1,3 +1,4 @@
+import { afterResponse } from "../after-response";
 import type { AppointmentStatus, Role } from "@prisma/client";
 import { createAppointmentAccessToken, verifyAppointmentAccessToken } from "../auth";
 import { db } from "../db";
@@ -147,7 +148,7 @@ async function cancelCore(input: {
   await enqueueAppointmentNotification("BOOKING_CANCELLED", appointment, settings).catch((error) =>
     console.error("NOTIFICATION_QUEUE_ERROR", { appointmentId: appointment.id, error }),
   );
-  await processNotificationOutbox(5).catch(() => undefined);
+  await afterResponse(() => processNotificationOutbox(5));
   const refundPending = appointment.paymentStatus === "REFUND_PENDING";
   return { appointment: publicAppointmentDto(appointment, settings), refundPending };
 }
@@ -321,7 +322,7 @@ export async function confirmManualPayment(input: {
 
   const settings = await getSalonSettings();
   await enqueueAppointmentNotification("PAYMENT_RECEIVED", appointment, settings).catch(() => undefined);
-  await processNotificationOutbox(5).catch(() => undefined);
+  await afterResponse(() => processNotificationOutbox(5));
   return appointment;
 }
 
@@ -464,6 +465,6 @@ export async function rescheduleAppointment(input: {
   await enqueueAppointmentNotification("BOOKING_RESCHEDULED", updated, settings).catch((error) =>
     console.error("NOTIFICATION_QUEUE_ERROR", { appointmentId: updated.id, error }),
   );
-  await processNotificationOutbox(5).catch(() => undefined);
+  await afterResponse(() => processNotificationOutbox(5));
   return updated;
 }

@@ -82,7 +82,8 @@ def shot(page, name):
 
 def tabs(page):
     page.locator(".admin-tabs button").first.wait_for(timeout=15000)
-    return [t.strip() for t in page.locator(".admin-tabs button").all_inner_texts()]
+    # "Mensajes" may carry its waiting count ("Mensajes3").
+    return [re.sub(r"\d+$", "", t.strip()) for t in page.locator(".admin-tabs button").all_inner_texts()]
 
 
 def ui_login(page, email, password):
@@ -106,7 +107,9 @@ def ui_first_login(page, person):
 
 
 def open_tab(page, name):
-    page.locator(".admin-tabs").get_by_role("button", name=name, exact=True).click()
+    if page.locator(".drawer").count():
+        page.keyboard.press("Escape")
+    page.locator(".admin-tabs").get_by_role("button", name=re.compile(rf"^{name}( \d+ por enviar)?$")).click()
 
 
 def no_side_scroll(page):
@@ -123,8 +126,8 @@ wednesday = today + dt.timedelta(days=((2 - today.weekday()) % 7) or 7)
 if (wednesday - today).days < 2:
     wednesday += dt.timedelta(days=7)
 thursday = wednesday + dt.timedelta(days=1)
-ALL_TABS = ["Agenda", "Servicios", "Galería", "Equipo", "Clientes", "Configuración", "Personal"]
-DESK_TABS = ["Agenda", "Clientes"]
+ALL_TABS = ["Agenda", "Mensajes", "Servicios", "Galería", "Equipo", "Clientes", "Configuración", "Personal"]
+DESK_TABS = ["Agenda", "Mensajes", "Clientes"]
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -418,19 +421,21 @@ with sync_playwright() as p:
     # ---------------------------------------------------------------- front desk
     desk = desk_page("desk")
 
-    @step("Front desk must change the temporary password at first sign-in, then sees only Agenda and Clientes")
+    @step("Front desk must change the temporary password at first sign-in, then sees only Agenda, Mensajes and Clientes")
     def _():
         ui_first_login(desk, DESK)
         assert tabs(desk) == DESK_TABS, tabs(desk)
-        expect(desk.get_by_role("button", name="+ Nueva visita")).to_be_visible()
+        expect(desk.get_by_role("button", name="+ Nueva cita")).to_be_visible()
         state["desk_cookie"] = login(DESK["email"], DESK["password"])
         assert state["desk_cookie"]
 
-    @step("Front desk sends the clients' messages from the agenda with one tap on WhatsApp")
+    @step("Mensajes is its own section: one tap opens WhatsApp with the text, «Ya lo envié» moves it to Enviados")
     def _():
-        panel = desk.get_by_role("region", name="Mensajes por enviar")
-        expect(panel).to_be_visible(timeout=15000)
-        lucia_item = panel.locator("li", has_text="PRUEBA Lucía")
+        expect(desk.locator(".admin-tabs .count-badge")).to_be_visible(timeout=15000)
+        open_tab(desk, "Mensajes")
+        section = desk.locator(".messages-section")
+        expect(section.get_by_role("heading", name="Mensajes", exact=True)).to_be_visible(timeout=15000)
+        lucia_item = section.locator(".msg-card", has_text="PRUEBA Lucía")
         expect(lucia_item).to_contain_text("Cita confirmada")
         link = lucia_item.get_by_role("link", name="Enviar por WhatsApp")
         href = link.get_attribute("href") or ""
@@ -438,11 +443,26 @@ with sync_playwright() as p:
         with desk.context.expect_page() as whatsapp:
             link.click()
         whatsapp.value.close()
+        shot(desk, "03b-messages-section")
         lucia_item.get_by_role("button", name="Ya lo envié").click()
-        expect(panel.locator("li", has_text="PRUEBA Lucía")).to_have_count(0, timeout=15000)
-        expect(panel.locator("li", has_text="PRUEBA Marta")).to_contain_text("Reserva recibida")
+        expect(section.locator(".msg-card", has_text="PRUEBA Lucía")).to_have_count(0, timeout=15000)
+        expect(section.locator(".msg-card", has_text="PRUEBA Marta")).to_contain_text("Reserva recibida")
+        section.get_by_role("tab", name="Enviados").click()
+        expect(section.locator(".msg-card", has_text="PRUEBA Lucía")).to_contain_text("Enviado", timeout=15000)
         assert sql("select count(*) from \"NotificationOutbox\" where channel <> 'MANUAL'") == "0"
-        shot(desk, "03b-messages-panel")
+
+    @step("A message opens its visit in the Agenda, and the visit shows the same messages")
+    def _():
+        section = desk.locator(".messages-section")
+        section.get_by_role("tab", name="Por enviar").click()
+        section.locator(".msg-card", has_text="PRUEBA Marta").get_by_role("button", name="Ver cita").click()
+        panel = desk.locator(".detail-panel")
+        expect(panel).to_contain_text("PRUEBA Marta", timeout=15000)
+        messages = panel.get_by_role("region", name="Mensajes de la cita")
+        expect(messages.locator(".msg-card")).to_contain_text("Reserva recibida")
+        expect(messages.get_by_role("link", name="Abrir chat de WhatsApp")).to_have_attribute("href", re.compile(r"^https://wa\.me/\d+$"))
+        desk.keyboard.press("Escape")
+        expect(desk.locator(".drawer")).to_have_count(0)
 
     @step("Front desk is refused by the server on the menu, photos, team, settings and accounts")
     def _():
@@ -462,12 +482,11 @@ with sync_playwright() as p:
         assert sql("select count(*) from \"StaffUser\" where role='OWNER'") == "1"
 
     def open_in_agenda(page, day, name):
+        """Day view of the calendar: go to the day and tap the client's block."""
         open_tab(page, "Agenda")
-        dates = page.locator(".filter-bar input[type=date]")
-        dates.nth(0).fill(day.isoformat())
-        dates.nth(1).fill(day.isoformat())
-        page.get_by_role("button", name="Aplicar").click()
-        page.locator(".agenda-item", has_text=name).first.click(timeout=15000)
+        page.get_by_role("tab", name="Día").click()
+        page.locator(".agenda-date input").fill(day.isoformat())
+        page.locator(".cal-block", has_text=name).first.click(timeout=15000)
         expect(page.locator(".detail-panel")).to_contain_text(name)
 
     @step("Front desk records Marta's $150 transfer and confirms Lucía; both show as Confirmada")
@@ -489,14 +508,32 @@ with sync_playwright() as p:
         assert sql(f"select status from \"Appointment\" where id='{state['lucia']}'") == "CONFIRMED"
         shot(desk, "04-desk-agenda")
 
-    @step("Front desk books a walk-in with Bea and it appears in the agenda")
+    @step("Front desk books a WhatsApp client from the calendar: taps Bea's 16:00, picks the service, records the deposit, and sends the confirmation")
     def _():
-        created = api("POST", "/api/admin/appointments", {
-            "items": [{"position": 0, "serviceId": state["gel"], "technicianId": state["bea"], "startAt": utc_iso(wednesday, 16)}],
-            "name": "PRUEBA Paseante", "phone": "33 4444 0004",
-        }, state["desk_cookie"])
-        assert created.status_code == 201, f"{created.status_code} {created.text[:200]}"
-        state["walkin"] = created.json()["appointment"]["id"]
+        open_tab(desk, "Agenda")
+        desk.get_by_role("tab", name="Día").click()
+        desk.locator(".agenda-date input").fill(wednesday.isoformat())
+        bea = sql(f"select name from \"Technician\" where id='{state['bea']}'")
+        desk.get_by_role("button", name=f"Nueva cita con {bea} a las 16:00").click(position={"x": 12, "y": 4})
+        drawer = desk.get_by_role("dialog", name="Nueva cita")
+        expect(drawer.get_by_label("Con quién")).to_have_value(state["bea"])
+        drawer.get_by_label("Nombre").fill("PRUEBA Paseante")
+        drawer.get_by_label("WhatsApp o teléfono").fill("33 4444 0004")
+        gel = sql(f"select name from \"Service\" where id='{state['gel']}'")
+        drawer.locator("button.chip", has_text=gel).click()
+        expect(drawer.locator(".nv-time[aria-checked='true']")).to_contain_text("4:00", timeout=15000)
+        drawer.get_by_label("Ya pagó el anticipo").check()
+        drawer.get_by_role("button", name="Efectivo").click()
+        shot(desk, "04b-new-visit")
+        drawer.get_by_role("button", name=re.compile(r"^Agendar")).click()
+        done = desk.get_by_role("dialog", name="Cita agendada")
+        expect(done).to_contain_text("PRUEBA Paseante", timeout=15000)
+        expect(done).to_contain_text("Confirmada")
+        expect(done.get_by_role("link", name="Enviar confirmación por WhatsApp")).to_have_attribute("href", re.compile(r"^https://wa\.me/523344440004\?text="))
+        done.get_by_role("button", name="Listo").click()
+        state["walkin"] = sql("select a.id from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.name='PRUEBA Paseante'")
+        assert sql(f"select status || '/' || \"paymentStatus\" from \"Appointment\" where id='{state['walkin']}'") == "CONFIRMED/PAID"
+        expect(desk.locator(".cal-block", has_text="PRUEBA Paseante")).to_be_visible(timeout=15000)
         open_in_agenda(desk, wednesday, "PRUEBA Paseante")
 
     # ---------------------------------------------------------------- nail technician
@@ -506,8 +543,8 @@ with sync_playwright() as p:
     def _():
         ui_first_login(tech, TECH)
         assert tabs(tech) == ["Agenda"], tabs(tech)
-        expect(tech.get_by_role("button", name="+ Nueva visita")).to_have_count(0)
-        expect(tech.get_by_role("region", name="Mensajes por enviar")).to_have_count(0)
+        expect(tech.get_by_role("button", name="+ Nueva cita")).to_have_count(0)
+        expect(tech.locator(".cal-slot")).to_have_count(0)
         state["tech_cookie"] = login(TECH["email"], TECH["password"])
 
     @step("The technician's agenda shows only Ana's clients (Lucía), never Bea's (Marta, the walk-in)")
@@ -620,8 +657,8 @@ with sync_playwright() as p:
     def _():
         rows = sql("select string_agg(distinct channel::text || '/' || status::text, ',') from \"NotificationOutbox\"")
         assert set(rows.split(",")) <= {"MANUAL/PENDING", "MANUAL/SENT"}, rows
-        open_tab(owner, "Agenda")
-        expect(owner.get_by_role("region", name="Mensajes por enviar")).to_be_visible(timeout=15000)
+        open_tab(owner, "Mensajes")
+        expect(owner.locator(".messages-section .msg-card").first).to_be_visible(timeout=15000)
         shot(owner, "07-messages")
 
     @step("The reminder scheduler runs in the background on its own")
@@ -641,7 +678,7 @@ with sync_playwright() as p:
         ui_login(phone, OWNER["email"], OWNER["password"])
         phone.wait_for_url(re.compile(r"/admin$"), timeout=15000)
         for section in ALL_TABS:
-            phone.locator(".admin-mobile-header select").select_option(label=section)
+            phone.locator(".admin-mobile-header select").select_option(value={"Agenda": "agenda", "Mensajes": "messages", "Servicios": "services", "Galería": "gallery", "Equipo": "team", "Clientes": "customers", "Configuración": "settings", "Personal": "staff"}[section])
             phone.wait_for_timeout(700)
             if not no_side_scroll(phone):
                 wide.append(f"admin {section}")

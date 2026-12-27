@@ -78,13 +78,29 @@ with sync_playwright() as p:
         page.get_by_label("Contraseña", exact=True).fill(OWNER["password"])
         page.get_by_role("button", name="Entrar").click()
         page.locator(".admin-app").wait_for(timeout=15000)
-        for name in ("Agenda", "Servicios", "Galería", "Equipo", "Clientes", "Configuración", "Personal"):
+        values = {"Agenda": "agenda", "Mensajes": "messages", "Servicios": "services", "Galería": "gallery", "Equipo": "team", "Clientes": "customers", "Configuración": "settings", "Personal": "staff"}
+        for name, value in values.items():
             if tag == "phone":
-                page.get_by_label("Sección del panel").select_option(label=name)
+                page.get_by_label("Sección del panel").select_option(value=value)
             else:
                 page.locator(".admin-tabs button", has_text=name).click()
             page.wait_for_timeout(900)
             audit(page, f"{tag} admin:{name}")
+            if name == "Agenda":
+                # Week and list views, a visit's panel and the new-visit form.
+                for view in ("Semana", "Lista", "Día"):
+                    page.get_by_role("tab", name=view).click(); page.wait_for_timeout(700)
+                    audit(page, f"{tag} admin:Agenda {view}")
+                if page.locator(".cal-block").count():
+                    page.locator(".cal-block").first.click(); page.wait_for_timeout(900)
+                    audit(page, f"{tag} admin:visit panel")
+                    page.keyboard.press("Escape")
+                page.get_by_role("button", name="+ Nueva cita").click(); page.wait_for_timeout(700)
+                chips = page.locator(".new-visit button.chip")
+                if chips.count():
+                    chips.first.click(); page.wait_for_timeout(1500)
+                audit(page, f"{tag} admin:new visit")
+                page.keyboard.press("Escape"); page.wait_for_timeout(300)
         ctx.close()
     browser.close()
 

@@ -1,5 +1,7 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  // One query per read with its related rows (the database is a network trip away).
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {

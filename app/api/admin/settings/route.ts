@@ -4,7 +4,7 @@ import { isSupportedCurrency } from "@/lib/format-money";
 import { requirePermission, requireStaff } from "@/lib/auth";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
-import { getSalonSettings } from "@/lib/settings";
+import { forgetSalonSettings, getSalonSettings } from "@/lib/settings";
 import { lockSalonConfiguration, withSerializableRetry } from "@/lib/transaction";
 
 const schema = z.object({
@@ -56,7 +56,7 @@ export async function GET(request: Request) {
     if (!await requireStaff()) {
       throw new AppError("Inicia sesión para continuar.", 401, "UNAUTHORIZED");
     }
-    return jsonResponse({ settings: await getSalonSettings() });
+    return jsonResponse({ settings: await getSalonSettings(undefined, { fresh: true }) });
   });
 }
 
@@ -88,7 +88,7 @@ export async function PATCH(request: Request) {
 
     const settings = await withSerializableRetry(async (tx) => {
       await lockSalonConfiguration(tx);
-      const current = await getSalonSettings(tx);
+      const current = await getSalonSettings(tx, { fresh: true });
       if (current.timezone !== parsed.data.timezone || current.currency !== parsed.data.currency) {
         const appointmentCount = await tx.appointment.count();
         if (appointmentCount > 0) {
@@ -127,6 +127,7 @@ export async function PATCH(request: Request) {
       });
       return updated;
     });
+    forgetSalonSettings();
     return jsonResponse({ settings });
   });
 }

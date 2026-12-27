@@ -237,15 +237,18 @@ describeDb("BR-04 notification timing and failures", () => {
 
   describe("messages sent by staff from the studio's WhatsApp (app mode)", () => {
     let phoneSeq = 0;
-    async function book(serviceId = catalog.depositServiceId) {
+    const perTechnician = new Map<string, number>();
+    async function book(serviceId = catalog.depositServiceId, technicianId = catalog.technicianAId) {
       phoneSeq += 1;
+      const turn = (perTechnician.get(technicianId) ?? 0) + 1;
+      perTechnician.set(technicianId, turn);
       await setDepositRule(serviceId === catalog.depositServiceId ? 10000 : 0);
       const created = await createBooking({
         name: "Ana López",
         phone: `+5233145${String(phoneSeq).padStart(5, "0")}`,
         idempotencyKey: crypto.randomUUID(),
         managementToken: `${crypto.randomUUID()}${crypto.randomUUID()}`,
-        items: [{ position: 0, serviceId, technicianId: catalog.technicianAId, startAt: atLocal(catalog.date, 540 + phoneSeq * 120) }],
+        items: [{ position: 0, serviceId, technicianId, startAt: atLocal(catalog.date, 540 + turn * 120) }],
         createdByStaffId: catalog.staffId,
       });
       return db.appointment.findUniqueOrThrow({ where: { reference: created.appointment.reference } });
@@ -313,6 +316,28 @@ describeDb("BR-04 notification timing and failures", () => {
       const code = await row({ type: "CUSTOMER_LOGIN_CODE", status: "FAILED", failureKind: "EXPIRED" });
       expect((await patch({ id: code.id, action: "dismiss" })).status).toBe(409);
       expect((await patch({ id: item.id, action: "resend" })).status).toBe(400);
+    });
+
+    it("Mensajes has a sent view, and each visit lists its own messages with their state", async () => {
+      process.env.NOTIFICATION_PROVIDER = "app";
+      const appointment = await book(catalog.depositServiceId, catalog.technicianBId);
+      as("RECEPTIONIST");
+      await confirmManualPayment({ appointmentId: appointment.id, method: "CASH", actor: { id: catalog.staffId, role: "RECEPTIONIST", technicianId: null } });
+      type Item = { id: string; type: string; state: string; appointmentId: string; services: string; sentAt: string | null };
+      const forVisit = async () => ((await (await listGet(request(`/api/admin/notifications?appointmentId=${appointment.id}`))).json()) as { items: Item[] }).items;
+      const visit = await forVisit();
+      expect(visit.map((item) => [item.type, item.state])).toEqual([["BOOKING_RECEIVED", "outdated"], ["PAYMENT_RECEIVED", "pending"]]);
+      expect(visit.every((item) => item.appointmentId === appointment.id && item.services.length > 0)).toBe(true);
+      const payment = visit.find((item) => item.type === "PAYMENT_RECEIVED")!;
+      expect((await patch({ id: payment.id, action: "sent" })).status).toBe(200);
+      const outdated = visit.find((item) => item.type === "BOOKING_RECEIVED")!;
+      expect((await patch({ id: outdated.id, action: "dismiss" })).status).toBe(200);
+      expect((await forVisit()).map((item) => item.state)).toEqual(["dismissed", "sent"]);
+      const sent = ((await (await listGet(request("/api/admin/notifications?view=sent"))).json()) as { items: Item[] }).items;
+      expect(sent.find((item) => item.id === payment.id)).toMatchObject({ state: "sent" });
+      expect(sent.find((item) => item.id === payment.id)!.sentAt).not.toBeNull();
+      as("TECHNICIAN");
+      expect((await listGet(request(`/api/admin/notifications?appointmentId=${appointment.id}`))).status).toBe(403);
     });
 
     it("an automatic WhatsApp message that needs a person shows up too, without the login codes", async () => {

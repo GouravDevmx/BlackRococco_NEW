@@ -86,6 +86,8 @@ export default function BookingForm({
   // only the automatic "today" moves on to the first day with times.
   const dateChosen = useRef(Boolean(initialDate));
   const jumped = useRef(false);
+  // Times the server already sent for the day it moved to (see `advance`), used instead of asking again.
+  const prefetched = useRef<{ key: string; plans: Plan[] } | null>(null);
   const setDate = useCallback((day: string) => { dateChosen.current = true; setDateValue(day); }, []);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [nextDates, setNextDates] = useState<string[]>([]);
@@ -196,6 +198,12 @@ export default function BookingForm({
       // The "today is full" note stays for the day it moved to, and goes with the next change.
       if (jumped.current) jumped.current = false; else setNotice("");
       if (!requestKey) { setAvailability("idle"); return; }
+      if (prefetched.current?.key === requestKey) {
+        setPlans(prefetched.current.plans); setNextDates([]); setAvailability("ready");
+        prefetched.current = null;
+        return;
+      }
+      prefetched.current = null;
       const [encoded, technician, day, firstGroup] = requestKey.split("|");
       setAvailability("loading");
       fetch("/api/public/availability", {
@@ -208,13 +216,24 @@ export default function BookingForm({
             return { serviceId, bundleId: bundleId || null, technicianId: first && technician ? technician : null };
           }),
           date: day,
+          advance: !dateChosen.current,
         }),
         signal: controller.signal,
         cache: "no-store",
       }).then(async (response) => {
-        const data = await responseJson<{ plans?: Plan[]; nextDates?: string[] } & ApiError>(response);
+        const data = await responseJson<{ plans?: Plan[]; nextDates?: string[]; date?: string; advancedFrom?: string } & ApiError>(response);
         if (!response.ok) throw new ServerMessage(data.error || "No pudimos consultar los horarios en este momento.");
         if (version !== requestVersion.current) return;
+        if (data.advancedFrom && data.date && data.plans?.length && !dateChosen.current) {
+          // Today is full or closed: the server already sent the first day with times.
+          dateChosen.current = true;
+          jumped.current = true;
+          const next = new Intl.DateTimeFormat(settings.locale, { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${data.date}T12:00:00Z`));
+          setNotice(`${day === today ? "Hoy ya no quedan horarios" : "Ese día no hay horarios"}: te mostramos el ${next}.`);
+          prefetched.current = { key: [encoded, technician, data.date, firstGroup].join("|"), plans: data.plans };
+          setDateValue(data.date);
+          return;
+        }
         if (!data.plans?.length && data.nextDates?.length && !dateChosen.current) {
           // Today is full or closed: open the first day with times instead of an empty list.
           dateChosen.current = true;

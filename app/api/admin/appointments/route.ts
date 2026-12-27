@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import type { AppointmentStatus, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { requirePermission } from "@/lib/auth";
+import { confirmManualPayment } from "@/lib/booking/appointment-service";
 import { createBooking } from "@/lib/booking/booking-service";
 import { db } from "@/lib/db";
 import { adminAppointmentDto, appointmentInclude } from "@/lib/dto";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
+import { hasPermission } from "@/lib/permissions";
 import { randomToken } from "@/lib/security";
 import { getSalonSettings } from "@/lib/settings";
 import { addLocalDays, isValidLocalDate, localDayBounds, localToday } from "@/lib/timezone";
@@ -41,6 +43,9 @@ const createSchema = z.object({
   phone: z.string().trim().min(7).max(30),
   email: z.union([z.string().trim().email(), z.literal(""), z.null()]).optional(),
   notes: z.union([z.string().trim().max(500), z.literal(""), z.null()]).optional(),
+  /** REQUEST (default): the salon's deposit rule; WAIVE: no deposit for this visit; PAID: received now. */
+  deposit: z.enum(["REQUEST", "WAIVE", "PAID"]).default("REQUEST"),
+  paymentMethod: z.enum(["CASH", "CARD", "TRANSFER"]).optional(),
 });
 
 export async function GET(request: Request) {
@@ -127,12 +132,23 @@ export async function POST(request: Request) {
         "FORBIDDEN",
       );
     }
+    const { deposit, paymentMethod, ...visit } = parsed.data;
+    if (deposit === "PAID" && !paymentMethod) throw new AppError("Indica cómo pagó el anticipo.", 400, "INVALID_BOOKING_INPUT");
+    if (deposit !== "REQUEST" && !hasPermission(user.role, "payments:write")) {
+      throw new AppError("Solo quien registra pagos puede quitar o marcar el anticipo.", 403, "FORBIDDEN");
+    }
     const result = await createBooking({
-      ...parsed.data,
+      ...visit,
       idempotencyKey: randomUUID(),
       managementToken: randomToken(32),
       createdByStaffId: user.id,
+      waiveDeposit: deposit === "WAIVE",
     });
+    // Paid on the spot or by transfer already: record it now, which confirms the visit.
+    if (deposit === "PAID" && result.created && result.appointment.paymentStatus === "PENDING") {
+      const created = await db.appointment.findUniqueOrThrow({ where: { reference: result.appointment.reference }, select: { id: true } });
+      await confirmManualPayment({ appointmentId: created.id, method: paymentMethod!, actor: user });
+    }
     const appointment = await db.appointment.findUnique({
       where: { reference: result.appointment.reference },
       include: appointmentInclude,

@@ -3,7 +3,7 @@ import { requirePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
-import { MAX_NOTIFICATION_ATTEMPTS, NEEDS_STAFF } from "@/lib/notifications/failures";
+import { MAX_NOTIFICATION_ATTEMPTS, NEEDS_STAFF, type FailureKind } from "@/lib/notifications/failures";
 import { notificationMode } from "@/lib/notifications/service";
 
 const LABELS = {
@@ -27,29 +27,41 @@ function stillRelevant(type: keyof typeof LABELS, appointment: { status: string;
   return true;
 }
 
+const waitingForStaff = [
+  { channel: "MANUAL" as const, status: "PENDING" as const },
+  { channel: "WHATSAPP" as const, status: "FAILED" as const, OR: [{ attempts: { gte: MAX_NOTIFICATION_ATTEMPTS } }, { failureKind: { in: [...NEEDS_STAFF] } }] },
+];
+
 /**
- * WhatsApp messages waiting for staff: all of them while the studio sends from its own
- * phone (NOTIFICATION_PROVIDER=app), and automatic ones that could not be delivered.
+ * WhatsApp messages for staff:
+ * - default: those waiting to be sent (all of them while the studio sends from its own phone,
+ *   NOTIFICATION_PROVIDER=app, and automatic ones that could not be delivered);
+ * - `view=sent`: what went out (or was set aside) in the last 14 days;
+ * - `appointmentId`: every message of one visit, waiting or sent, for the visit's own panel.
  */
 export async function GET(request: Request) {
   return apiHandler(request, async () => {
     await requirePermission("messages:send");
     const now = new Date();
+    const url = new URL(request.url);
+    const appointmentId = url.searchParams.get("appointmentId")?.slice(0, 100) || "";
+    const view = url.searchParams.get("view") === "sent" ? "sent" : "pending";
+    const since = new Date(now.getTime() - 14 * 24 * 60 * 60_000);
     const rows = await db.notificationOutbox.findMany({
-      where: {
-        type: { not: "CUSTOMER_LOGIN_CODE" },
-        createdAt: { gte: new Date(now.getTime() - 14 * 24 * 60 * 60_000) },
-        OR: [
-          { channel: "MANUAL", status: "PENDING" },
-          { channel: "WHATSAPP", status: "FAILED", OR: [{ attempts: { gte: MAX_NOTIFICATION_ATTEMPTS } }, { failureKind: { in: [...NEEDS_STAFF] } }] },
-        ],
-      },
-      orderBy: { createdAt: "asc" },
+      where: appointmentId
+        ? { appointmentId, type: { not: "CUSTOMER_LOGIN_CODE" } }
+        : view === "sent"
+          ? { type: { not: "CUSTOMER_LOGIN_CODE" }, status: "SENT", channel: { in: ["MANUAL", "WHATSAPP"] }, updatedAt: { gte: since } }
+          : { type: { not: "CUSTOMER_LOGIN_CODE" }, createdAt: { gte: since }, OR: waitingForStaff },
+      orderBy: view === "sent" && !appointmentId ? { updatedAt: "desc" } : { createdAt: "asc" },
       take: 100,
-      include: { appointment: { select: { reference: true, status: true, startAt: true, customer: { select: { name: true } } } } },
+      include: { appointment: { select: { id: true, reference: true, status: true, startAt: true, bookedServiceName: true, customer: { select: { name: true } } } } },
     });
+    const waiting = (row: (typeof rows)[number]) =>
+      (row.channel === "MANUAL" && row.status === "PENDING") ||
+      (row.channel === "WHATSAPP" && row.status === "FAILED" && (row.attempts >= MAX_NOTIFICATION_ATTEMPTS || (row.failureKind !== null && NEEDS_STAFF.has(row.failureKind as FailureKind))));
     const items = rows
-      .filter((row) => stillRelevant(row.type, row.appointment, now))
+      .filter((row) => row.appointment && (appointmentId || view === "sent" || stillRelevant(row.type, row.appointment, now)))
       .map((row) => ({
         id: row.id,
         type: row.type,
@@ -58,9 +70,13 @@ export async function GET(request: Request) {
         phoneDigits: row.recipient.replace(/\D/g, ""),
         message: row.message,
         reference: row.appointment!.reference,
+        appointmentId: row.appointment!.id,
+        services: row.appointment!.bookedServiceName,
         startAt: row.appointment!.startAt.toISOString(),
         createdAt: row.createdAt.toISOString(),
-        failed: row.channel === "WHATSAPP",
+        failed: row.channel === "WHATSAPP" && row.status === "FAILED",
+        state: waiting(row) ? (stillRelevant(row.type, row.appointment, now) ? "pending" : "outdated") : row.status === "SENT" ? (row.lastError === "Descartado por el personal." ? "dismissed" : "sent") : "queued",
+        sentAt: row.sentAt?.toISOString() ?? null,
       }));
     return jsonResponse({ mode: notificationMode(), items });
   });

@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLoad } from "@/lib/use-load";
 import { adminApi, money, paymentLabels, statusLabels } from "./api";
 import AdminClientCare from "./AdminClientCare";
+import { AppointmentMessages } from "./AdminMessages";
+import { AgendaDay, AgendaWeek, addDays, localDay, weekStart } from "./AgendaCalendar";
+import NewVisit from "./NewVisit";
 import type {
   AdminAppointment,
   AdminService,
@@ -52,19 +55,33 @@ function appointmentLabel(appointment: AdminAppointment) {
   return appointment.items.map((item) => item.service.name).join(" + ");
 }
 
+type View = "day" | "week" | "list";
+
 export default function AdminAgenda({
   today,
   timezone,
   locale,
   currency,
   role,
+  focus = null,
+  onFocused,
+  onMessagesChanged,
 }: {
   today: string;
   timezone: string;
   locale: string;
   currency: string;
   role: Role;
+  /** A visit to open (from Mensajes): the agenda moves to its day and opens it. */
+  focus?: { id: string; startAt: string } | null;
+  onFocused?: () => void;
+  onMessagesChanged?: () => void;
 }) {
+  const [view, setView] = useState<View>("day");
+  const [day, setDay] = useState(today);
+  const [calendarItems, setCalendarItems] = useState<AdminAppointment[]>([]);
+  const [calendarLoading, setCalendarLoading] = useState(true);
+  const [showCancelled, setShowCancelled] = useState(false);
   const [appointments, setAppointments] = useState<AdminAppointment[]>([]);
   const [services, setServices] = useState<AdminService[]>([]);
   const [technicians, setTechnicians] = useState<AdminTechnician[]>([]);
@@ -81,10 +98,14 @@ export default function AdminAgenda({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [manageLink, setManageLink] = useState("");
-  const [newOpen, setNewOpen] = useState(false);
+  const [newVisit, setNewVisit] = useState<{ date: string; minutes: number | null; technicianId: string | null } | null>(null);
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
+  const pendingFocus = useRef<string | null>(null);
 
-  const selected = appointments.find((item) => item.id === selectedId) || null;
+  const selected = calendarItems.find((item) => item.id === selectedId) || appointments.find((item) => item.id === selectedId) || null;
+  const canCreate = role !== "TECHNICIAN";
+  const rangeStart = view === "week" ? weekStart(day) : day;
+  const rangeEnd = view === "week" ? addDays(weekStart(day), 6) : day;
 
   function showNotice(message: string, link = "") {
     setNotice(message);
@@ -110,8 +131,37 @@ export default function AdminAgenda({
     setTechnicians(technicianData.technicians);
   }, []);
 
+  /** Every visit of the day or week on screen (all pages). */
+  const loadCalendar = useCallback(
+    async (quiet = false) => {
+      if (view === "list") return;
+      if (!quiet) setCalendarLoading(true);
+      try {
+        const all: AdminAppointment[] = [];
+        for (let current = 1, last = 1; current <= last && current <= 10; current += 1) {
+          const query = new URLSearchParams({ from: rangeStart, to: rangeEnd, page: String(current), pageSize: "100" });
+          const data = await adminApi<AppointmentsResponse>(`/api/admin/appointments?${query.toString()}`);
+          all.push(...data.appointments);
+          last = data.pagination.pages;
+        }
+        setCalendarItems(all);
+        if (pendingFocus.current && all.some((item) => item.id === pendingFocus.current)) {
+          setSelectedId(pendingFocus.current);
+          pendingFocus.current = null;
+        }
+        setError("");
+      } catch (reason) {
+        setError(userMessage(reason, "No se pudo cargar la agenda."));
+      } finally {
+        if (!quiet) setCalendarLoading(false);
+      }
+    },
+    [view, rangeStart, rangeEnd],
+  );
+
   const loadAppointments = useCallback(
     async (quiet = false) => {
+      if (view !== "list") return;
       if (!quiet) setLoading(true);
       setError("");
       try {
@@ -125,16 +175,15 @@ export default function AdminAgenda({
         setAppointments(data.appointments);
         setPages(data.pagination.pages);
         setTotal(data.pagination.total);
-        if (selectedId && !data.appointments.some((item) => item.id === selectedId)) {
-          setSelectedId(null);
-        }
       } catch (reason) {
         setError(userMessage(reason, "No se pudo cargar la agenda."));
       } finally {
         if (!quiet) setLoading(false);
       }
     },
-    [from, page, search, selectedId, status, technicianFilter, to],
+    // Filters are applied with "Aplicar" or by changing the page, not on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [view, from, to, page],
   );
 
   const loadCatalogSafely = useCallback(
@@ -145,20 +194,34 @@ export default function AdminAgenda({
     [loadCatalog],
   );
   useLoad(loadCatalogSafely);
+  useLoad(loadCalendar);
   useLoad(loadAppointments);
 
-  // Changes made elsewhere (a client cancels online, a colleague confirms a deposit) show up
-  // without pressing Aplicar: quietly reload when the tab comes back and once a minute while open.
-  const latestLoad = useRef(loadAppointments);
-  useEffect(() => { latestLoad.current = loadAppointments; }, [loadAppointments]);
+  // Opened from Mensajes: go to the visit's day and open it once loaded.
+  useEffect(() => {
+    if (!focus) return;
+    const timer = window.setTimeout(() => {
+      pendingFocus.current = focus.id;
+      setView((current) => (current === "list" ? "day" : current));
+      setDay(localDay(focus.startAt, timezone));
+      setSelectedId(focus.id);
+      onFocused?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [focus, timezone, onFocused]);
+
+  // Changes made elsewhere (a client books or cancels online, a colleague confirms a deposit)
+  // show up on their own: quietly reload when the tab comes back and once a minute while open.
+  const latestLoad = useRef(() => Promise.all([loadCalendar(true), loadAppointments(true)]));
+  useEffect(() => { latestLoad.current = () => Promise.all([loadCalendar(true), loadAppointments(true)]); }, [loadCalendar, loadAppointments]);
   useEffect(() => {
     let last = Date.now();
     const refresh = () => {
       if (document.visibilityState !== "visible" || Date.now() - last < 5_000) return;
       last = Date.now();
-      void latestLoad.current(true);
+      void latestLoad.current();
     };
-    const timer = window.setInterval(refresh, 60_000);
+    const timer = window.setInterval(() => { last = 0; refresh(); }, 60_000);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
@@ -167,10 +230,21 @@ export default function AdminAgenda({
       document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
+
   useEffect(() => {
-    const timer = window.setInterval(() => void loadAppointments(true), 60_000);
-    return () => window.clearInterval(timer);
-  }, [loadAppointments]);
+    if (!selectedId && !newVisit) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (newVisit) setNewVisit(null); else setSelectedId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedId, newVisit]);
+
+  function replace(appointment: AdminAppointment) {
+    setCalendarItems((current) => current.map((item) => (item.id === appointment.id ? appointment : item)));
+    setAppointments((current) => current.map((item) => (item.id === appointment.id ? appointment : item)));
+  }
 
   async function changeStatus(nextStatus: string) {
     if (!selected) return;
@@ -197,14 +271,11 @@ export default function AdminAgenda({
           body: JSON.stringify({ id: selected.id, status: nextStatus, reason }),
         },
       );
-      setAppointments((current) =>
-        current.map((item) => (item.id === data.appointment.id ? data.appointment : item)),
-      );
+      replace(data.appointment);
       showNotice("Estado actualizado.");
+      onMessagesChanged?.();
     } catch (reasonValue) {
-      setError(
-        userMessage(reasonValue, "No se pudo actualizar la cita."),
-      );
+      setError(userMessage(reasonValue, "No se pudo actualizar la cita."));
     }
   }
 
@@ -220,10 +291,9 @@ export default function AdminAgenda({
           body: JSON.stringify({ action: "CONFIRM", id: selected.id, method }),
         },
       );
-      setAppointments((current) =>
-        current.map((item) => (item.id === data.appointment.id ? data.appointment : item)),
-      );
+      replace(data.appointment);
       showNotice("Depósito confirmado y cita confirmada.");
+      onMessagesChanged?.();
     } catch (reason) {
       setError(userMessage(reason, "No se pudo confirmar el pago."));
     }
@@ -244,9 +314,7 @@ export default function AdminAgenda({
           body: JSON.stringify({ action: "REFUND", id: selected.id }),
         },
       );
-      setAppointments((current) =>
-        current.map((item) => (item.id === data.appointment.id ? data.appointment : item)),
-      );
+      replace(data.appointment);
       showNotice("Reembolso marcado como completado.");
     } catch (reason) {
       setError(userMessage(reason, "No se pudo completar el reembolso."));
@@ -262,107 +330,103 @@ export default function AdminAgenda({
     return [...map.entries()];
   }, [appointments, timezone]);
 
+  const dayTitle = (value: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { timeZone: "UTC", ...options }).format(new Date(`${value}T12:00:00Z`));
+  const title = view === "week"
+    ? `${dayTitle(rangeStart, { day: "numeric", month: "short" })} – ${dayTitle(rangeEnd, { day: "numeric", month: "short", year: "numeric" })}`
+    : dayTitle(day, { weekday: "long", day: "numeric", month: "long" });
+  const visible = calendarItems.filter((item) => item.status !== "CANCELLED" && (!technicianFilter || item.items.some((part) => part.technician.id === technicianFilter)));
+  const awaiting = visible.filter((item) => item.status === "PENDING" && item.paymentStatus === "PENDING").length;
+  const step = view === "week" ? 7 : 1;
+
   return (
-    <div className="admin-section">
+    <div className="admin-section agenda-section">
       <div className="section-toolbar">
         <div>
           <h2>Agenda</h2>
-          <p>{total} visita{total === 1 ? "" : "s"} en el rango seleccionado.</p>
+          <p>{view === "list" ? `${total} visita${total === 1 ? "" : "s"} en el rango seleccionado.` : `${visible.length} cita${visible.length === 1 ? "" : "s"}${awaiting ? ` · ${awaiting} con anticipo pendiente` : ""}`}</p>
         </div>
-        {role !== "TECHNICIAN" ? (
-          <button className="button" type="button" onClick={() => setNewOpen((value) => !value)}>
-            + Nueva visita
+        {canCreate ? (
+          <button className="button" type="button" onClick={() => setNewVisit({ date: view === "list" ? today : day, minutes: null, technicianId: technicianFilter || null })}>
+            + Nueva cita
           </button>
         ) : null}
       </div>
 
-      {newOpen ? (
-        <ManualBooking
-          services={services}
-          technicians={technicians}
-          today={today}
-          timezone={timezone}
-          locale={locale}
-          currency={currency}
-          onCreated={(appointment, managementToken) => {
-            const link = `${window.location.origin}/appointment/manage#${encodeURIComponent(`m:${managementToken}`)}`;
-            setNewOpen(false);
-            showNotice(`Visita ${appointment.reference} creada.`, link);
-            void loadAppointments();
-          }}
-          onError={setError}
-        />
-      ) : null}
-
-      <div className="filter-bar">
-        <label>
-          Desde
-          <input
-            type="date"
-            value={from}
-            onChange={(event) => {
-              setFrom(event.target.value);
-              setPage(1);
-            }}
-          />
-        </label>
-        <label>
-          Hasta
-          <input
-            type="date"
-            min={from}
-            value={to}
-            onChange={(event) => {
-              setTo(event.target.value);
-              setPage(1);
-            }}
-          />
-        </label>
-        <label>
-          Estado
-          <select
-            value={status}
-            onChange={(event) => {
-              setStatus(event.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Todos</option>
-            {Object.entries(statusLabels).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Especialista
-          <select
-            value={technicianFilter}
-            onChange={(event) => {
-              setTechnicianFilter(event.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Todas</option>
-            {technicians.map((technician) => (
-              <option key={technician.id} value={technician.id}>{technician.name}</option>
-            ))}
-          </select>
-        </label>
-        <label className="filter-search">
-          Buscar
-          <input
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
-            placeholder="Cliente, teléfono o referencia"
-          />
-        </label>
-        <button className="button secondary" type="button" onClick={() => void loadAppointments()}>
-          Aplicar
-        </button>
+      <div className="agenda-bar">
+        {view !== "list" ? (
+          <div className="agenda-nav">
+            <button type="button" className="icon-button" onClick={() => setDay((value) => addDays(value, -step))} aria-label={view === "week" ? "Semana anterior" : "Día anterior"}>‹</button>
+            <button type="button" className="button secondary small" onClick={() => setDay(today)} disabled={view === "day" ? day === today : weekStart(day) === weekStart(today)}>Hoy</button>
+            <button type="button" className="icon-button" onClick={() => setDay((value) => addDays(value, step))} aria-label={view === "week" ? "Semana siguiente" : "Día siguiente"}>›</button>
+            <label className="agenda-date">
+              <span className="sr-only">Ir a una fecha</span>
+              <input type="date" value={day} onChange={(event) => event.target.value && setDay(event.target.value)} />
+            </label>
+            <strong className="agenda-title">{title}</strong>
+          </div>
+        ) : <span />}
+        <div className="segmented" role="tablist" aria-label="Vista de la agenda">
+          {([["day", "Día"], ["week", "Semana"], ["list", "Lista"]] as const).map(([value, label]) => (
+            <button type="button" role="tab" key={value} aria-selected={view === value} onClick={() => { setView(value); if (value === "list") { setFrom(day); setTo(day); setPage(1); } }}>{label}</button>
+          ))}
+        </div>
       </div>
+
+      {view !== "list" ? (
+        <div className="agenda-filters">
+          {role !== "TECHNICIAN" && technicians.length > 1 ? (
+            <label>
+              Especialista
+              <select value={technicianFilter} onChange={(event) => setTechnicianFilter(event.target.value)}>
+                <option value="">Todas</option>
+                {technicians.filter((item) => item.active).map((technician) => (
+                  <option key={technician.id} value={technician.id}>{technician.name}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <label className="checkbox-line"><input type="checkbox" checked={showCancelled} onChange={(event) => setShowCancelled(event.target.checked)} /><span>Ver canceladas</span></label>
+          <span className="agenda-legend" aria-hidden="true">
+            <i className="st-pending" />Anticipo pendiente <i className="st-confirmed" />Confirmada <i className="st-in_service" />En servicio <i className="st-completed" />Terminada
+          </span>
+        </div>
+      ) : (
+        <div className="filter-bar">
+          <label>
+            Desde
+            <input type="date" value={from} onChange={(event) => { setFrom(event.target.value); setPage(1); }} />
+          </label>
+          <label>
+            Hasta
+            <input type="date" min={from} value={to} onChange={(event) => { setTo(event.target.value); setPage(1); }} />
+          </label>
+          <label>
+            Estado
+            <select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+              <option value="">Todos</option>
+              {Object.entries(statusLabels).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Especialista
+            <select value={technicianFilter} onChange={(event) => { setTechnicianFilter(event.target.value); setPage(1); }}>
+              <option value="">Todas</option>
+              {technicians.map((technician) => (
+                <option key={technician.id} value={technician.id}>{technician.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="filter-search">
+            Buscar
+            <input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Cliente, teléfono o referencia" />
+          </label>
+          <button className="button secondary" type="button" onClick={() => void loadAppointments()}>
+            Aplicar
+          </button>
+        </div>
+      )}
 
       {error ? <div className="alert error" role="alert">{error}</div> : null}
       {notice ? (
@@ -376,44 +440,48 @@ export default function AdminAgenda({
               Copiar enlace
             </button>
           ) : null}
-          <button
-            type="button"
-            aria-label="Cerrar"
-            onClick={() => {
-              setNotice("");
-              setManageLink("");
-            }}
-          >×</button>
+          <button type="button" aria-label="Cerrar" onClick={() => { setNotice(""); setManageLink(""); }}>×</button>
         </div>
       ) : null}
 
-      <div className="agenda-layout">
+      {view === "day" ? (
+        <div className="cal-scroll">
+          {calendarLoading && !calendarItems.length ? <div className="loading-card">Cargando agenda…</div> : null}
+          <AgendaDay date={day} timezone={timezone} technicians={technicians} appointments={calendarItems} technicianFilter={technicianFilter}
+            showCancelled={showCancelled} selectedId={selectedId} canCreate={canCreate}
+            onSelect={(appointment) => { setSelectedId(appointment.id); setRescheduleOpen(false); }}
+            onEmpty={(slot) => setNewVisit(slot)} />
+        </div>
+      ) : null}
+      {view === "week" ? (
+        <div className="cal-scroll">
+          <AgendaWeek start={rangeStart} timezone={timezone} locale={locale} technicians={technicians} appointments={calendarItems} technicianFilter={technicianFilter}
+            showCancelled={showCancelled} selectedId={selectedId} canCreate={canCreate}
+            onSelect={(appointment) => { setSelectedId(appointment.id); setRescheduleOpen(false); }}
+            onEmpty={(slot) => setNewVisit(slot)}
+            onOpenDay={(value) => { setDay(value); setView("day"); }} />
+        </div>
+      ) : null}
+
+      {view === "list" ? (
         <div className="agenda-list">
           {loading ? <div className="loading-card">Cargando agenda…</div> : null}
           {!loading && !appointments.length ? (
             <div className="empty-state">
               <h3>No hay visitas</h3>
-              <p>Ajusta los filtros o crea una reserva manual.</p>
+              <p>Ajusta los filtros o agenda una cita nueva.</p>
             </div>
           ) : null}
-          {grouped.map(([day, items]) => (
-            <section key={day} className="agenda-day">
-              <h3>
-                {new Intl.DateTimeFormat(locale, {
-                  timeZone: timezone,
-                  dateStyle: "full",
-                }).format(new Date(`${day}T12:00:00Z`))}
-              </h3>
+          {grouped.map(([date, items]) => (
+            <section key={date} className="agenda-day">
+              <h3>{new Intl.DateTimeFormat(locale, { timeZone: timezone, dateStyle: "full" }).format(new Date(`${date}T12:00:00Z`))}</h3>
               <div className="agenda-items">
                 {items.map((appointment) => (
                   <button
                     type="button"
                     className={`agenda-item ${selectedId === appointment.id ? "selected" : ""}`}
                     key={appointment.id}
-                    onClick={() => {
-                      setSelectedId(appointment.id);
-                      setRescheduleOpen(false);
-                    }}
+                    onClick={() => { setSelectedId(appointment.id); setRescheduleOpen(false); }}
                   >
                     <time>{timeOnly(appointment.startAt, locale, timezone)}</time>
                     <span>
@@ -430,131 +498,139 @@ export default function AdminAgenda({
           ))}
           {pages > 1 ? (
             <div className="pagination">
-              <button
-                type="button"
-                className="button secondary"
-                disabled={page <= 1}
-                onClick={() => setPage((value) => value - 1)}
-              >Anterior</button>
+              <button type="button" className="button secondary" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Anterior</button>
               <span>Página {page} de {pages}</span>
-              <button
-                type="button"
-                className="button secondary"
-                disabled={page >= pages}
-                onClick={() => setPage((value) => value + 1)}
-              >Siguiente</button>
+              <button type="button" className="button secondary" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>Siguiente</button>
             </div>
           ) : null}
         </div>
+      ) : null}
 
-        <aside className="detail-panel">
-          {selected ? (
-            <>
-              <div className="detail-panel-head">
-                <div>
-                  <span className={`status status-${selected.status.toLowerCase()}`}>
-                    {statusLabels[selected.status] || selected.status}
-                  </span>
-                  <h3>{selected.customer.name}</h3>
-                  <p>{selected.reference}</p>
-                </div>
-                <button className="icon-button" type="button" onClick={() => setSelectedId(null)} aria-label="Cerrar detalles">×</button>
+      {selected ? (
+        <div className="drawer" role="dialog" aria-modal="true" aria-label={`Cita de ${selected.customer.name}`} onClick={(event) => { if (event.target === event.currentTarget) setSelectedId(null); }}>
+          <aside className="detail-panel drawer-panel">
+            <div className="detail-panel-head">
+              <div>
+                <span className={`status status-${selected.status.toLowerCase()}`}>
+                  {statusLabels[selected.status] || selected.status}
+                </span>
+                <h3>{selected.customer.name}</h3>
+                <p>{selected.reference}</p>
               </div>
-              <dl className="admin-details">
-                <div><dt>Inicio</dt><dd>{dateTime(selected.startAt, locale, timezone)}</dd></div>
-                <div><dt>Fin</dt><dd>{dateTime(selected.endAt, locale, timezone)}</dd></div>
-                <div><dt>Total</dt><dd>{money(selected.service.priceCents, locale, currency)}</dd></div>
-                <div><dt>Teléfono</dt><dd><a href={`tel:${selected.customer.phoneE164 || selected.customer.phone}`}>{selected.customer.phone}</a></dd></div>
-                <div><dt>Correo</dt><dd>{selected.customer.email || "No registrado"}</dd></div>
-                <div><dt>Pago</dt><dd>{paymentLabels[selected.paymentStatus] || selected.paymentStatus}{selected.payment ? ` · ${money(selected.payment.amountCents, locale, currency)}` : ""}</dd></div>
-              </dl>
-
-              <AdminClientCare appointment={selected} />
-
-              <section className="visit-segments">
-                <h4>Servicios de la visita</h4>
-                {selected.items.map((item) => (
-                  <article key={item.id} className="visit-segment">
-                    <div><strong>{item.service.name}</strong><span>{item.technician.name}</span></div>
-                    <div><time>{timeOnly(item.startAt, locale, timezone)}–{timeOnly(item.endAt, locale, timezone)}</time><span>{money(item.service.priceCents, locale, currency)}</span></div>
-                  </article>
-                ))}
-              </section>
-
-              {selected.notes ? <div className="notice"><strong>Notas</strong><p>{selected.notes}</p></div> : null}
-              {selected.cancellationReason ? <div className="notice"><strong>Motivo de cancelación</strong><p>{selected.cancellationReason}</p></div> : null}
-
-              <div className="detail-actions">
-                {selected.allowedNextStatuses.map((next) => (
-                  <button
-                    key={next}
-                    className={next === "CANCELLED" ? "button danger-ghost" : "button secondary"}
-                    type="button"
-                    onClick={() => void changeStatus(next)}
-                  >
-                    {next === "CANCELLED" ? "Cancelar" : statusLabels[next] || next}
-                  </button>
-                ))}
-                {selected.payment?.status === "PENDING" && role !== "TECHNICIAN" ? (
-                  <details className="inline-details">
-                    <summary>Confirmar depósito</summary>
-                    <div className="action-row">
-                      <button className="button secondary" type="button" onClick={() => void confirmPayment("TRANSFER")}>Transferencia</button>
-                      <button className="button secondary" type="button" onClick={() => void confirmPayment("CARD")}>Tarjeta</button>
-                      <button className="button secondary" type="button" onClick={() => void confirmPayment("CASH")}>Efectivo</button>
-                    </div>
-                  </details>
-                ) : null}
-                {selected.paymentStatus === "REFUND_PENDING" && ["OWNER", "MANAGER"].includes(role) ? (
-                  <button className="button secondary" type="button" onClick={() => void confirmRefund()}>Confirmar reembolso</button>
-                ) : null}
-                {["PENDING", "CONFIRMED"].includes(selected.status) ? (
-                  <button className="button ghost" type="button" onClick={() => setRescheduleOpen((value) => !value)}>Reprogramar</button>
-                ) : null}
-              </div>
-
-              {rescheduleOpen ? (
-                <RescheduleForm
-                  key={selected.id}
-                  appointment={selected}
-                  services={services}
-                  technicians={technicians}
-                  today={today}
-                  locale={locale}
-                  timezone={timezone}
-                  currency={currency}
-                  onUpdated={(appointment) => {
-                    setAppointments((current) =>
-                      current.map((item) => (item.id === appointment.id ? appointment : item)),
-                    );
-                    setRescheduleOpen(false);
-                    showNotice("Visita reprogramada.");
-                  }}
-                  onError={setError}
-                />
-              ) : null}
-
-              {selected.history.length ? (
-                <div className="history">
-                  <h4>Historial</h4>
-                  {selected.history.map((entry, index) => (
-                    <div className="history-item" key={`${entry.createdAt}-${index}`}>
-                      <span>{statusLabels[entry.toStatus] || entry.toStatus}</span>
-                      <small>{dateTime(entry.createdAt, locale, timezone)} · {entry.actorLabel || "Sistema"}</small>
-                      {entry.reason ? <p>{entry.reason}</p> : null}
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </>
-          ) : (
-            <div className="empty-state compact">
-              <strong>Selecciona una visita</strong>
-              <span>Verás servicios, especialistas, pagos, acciones e historial.</span>
+              <button className="icon-button" type="button" onClick={() => setSelectedId(null)} aria-label="Cerrar detalles">×</button>
             </div>
-          )}
-        </aside>
-      </div>
+            <dl className="admin-details">
+              <div><dt>Inicio</dt><dd>{dateTime(selected.startAt, locale, timezone)}</dd></div>
+              <div><dt>Fin</dt><dd>{dateTime(selected.endAt, locale, timezone)}</dd></div>
+              <div><dt>Total</dt><dd>{money(selected.service.priceCents, locale, currency)}</dd></div>
+              <div><dt>Teléfono</dt><dd><a href={`tel:${selected.customer.phoneE164 || selected.customer.phone}`}>{selected.customer.phone}</a></dd></div>
+              <div><dt>Correo</dt><dd>{selected.customer.email || "No registrado"}</dd></div>
+              <div><dt>Pago</dt><dd>{paymentLabels[selected.paymentStatus] || selected.paymentStatus}{selected.payment ? ` · ${money(selected.payment.amountCents, locale, currency)}` : ""}</dd></div>
+            </dl>
+
+            <AdminClientCare appointment={selected} />
+
+            <section className="visit-segments">
+              <h4>Servicios de la visita</h4>
+              {selected.items.map((item) => (
+                <article key={item.id} className="visit-segment">
+                  <div><strong>{item.service.name}</strong><span>{item.technician.name}</span></div>
+                  <div><time>{timeOnly(item.startAt, locale, timezone)}–{timeOnly(item.endAt, locale, timezone)}</time><span>{money(item.service.priceCents, locale, currency)}</span></div>
+                </article>
+              ))}
+            </section>
+
+            {selected.notes ? <div className="notice"><strong>Notas</strong><p>{selected.notes}</p></div> : null}
+            {selected.cancellationReason ? <div className="notice"><strong>Motivo de cancelación</strong><p>{selected.cancellationReason}</p></div> : null}
+
+            <div className="detail-actions">
+              {selected.allowedNextStatuses.map((next) => (
+                <button
+                  key={next}
+                  className={next === "CANCELLED" ? "button danger-ghost" : "button secondary"}
+                  type="button"
+                  onClick={() => void changeStatus(next)}
+                >
+                  {next === "CANCELLED" ? "Cancelar" : statusLabels[next] || next}
+                </button>
+              ))}
+              {selected.payment?.status === "PENDING" && role !== "TECHNICIAN" ? (
+                <details className="inline-details">
+                  <summary>Confirmar depósito</summary>
+                  <div className="action-row">
+                    <button className="button secondary" type="button" onClick={() => void confirmPayment("TRANSFER")}>Transferencia</button>
+                    <button className="button secondary" type="button" onClick={() => void confirmPayment("CARD")}>Tarjeta</button>
+                    <button className="button secondary" type="button" onClick={() => void confirmPayment("CASH")}>Efectivo</button>
+                  </div>
+                </details>
+              ) : null}
+              {selected.paymentStatus === "REFUND_PENDING" && ["OWNER", "MANAGER"].includes(role) ? (
+                <button className="button secondary" type="button" onClick={() => void confirmRefund()}>Confirmar reembolso</button>
+              ) : null}
+              {["PENDING", "CONFIRMED"].includes(selected.status) ? (
+                <button className="button ghost" type="button" onClick={() => setRescheduleOpen((value) => !value)}>Reprogramar</button>
+              ) : null}
+            </div>
+
+            {rescheduleOpen ? (
+              <RescheduleForm
+                key={selected.id}
+                appointment={selected}
+                services={services}
+                technicians={technicians}
+                today={today}
+                locale={locale}
+                timezone={timezone}
+                currency={currency}
+                onUpdated={(appointment) => {
+                  replace(appointment);
+                  setRescheduleOpen(false);
+                  showNotice("Visita reprogramada.");
+                  onMessagesChanged?.();
+                  void loadCalendar(true);
+                }}
+                onError={setError}
+              />
+            ) : null}
+
+            {role !== "TECHNICIAN" ? <AppointmentMessages key={`${selected.id}-${selected.updatedAt}`} appointmentId={selected.id} phone={selected.customer.phoneE164 || selected.customer.phone} locale={locale} timezone={timezone} /> : null}
+
+            {selected.history.length ? (
+              <div className="history">
+                <h4>Historial</h4>
+                {selected.history.map((entry, index) => (
+                  <div className="history-item" key={`${entry.createdAt}-${index}`}>
+                    <span>{statusLabels[entry.toStatus] || entry.toStatus}</span>
+                    <small>{dateTime(entry.createdAt, locale, timezone)} · {entry.actorLabel || "Sistema"}</small>
+                    {entry.reason ? <p>{entry.reason}</p> : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </aside>
+        </div>
+      ) : null}
+
+      {newVisit ? (
+        <NewVisit
+          key={`${newVisit.date}-${newVisit.minutes}-${newVisit.technicianId}`}
+          services={services}
+          technicians={technicians}
+          today={today}
+          timezone={timezone}
+          locale={locale}
+          currency={currency}
+          role={role}
+          initial={newVisit}
+          onClose={() => setNewVisit(null)}
+          onCreated={(appointment) => {
+            if (view !== "list") setDay(localDay(appointment.startAt, timezone));
+            void loadCalendar(true);
+            void loadAppointments(true);
+            onMessagesChanged?.();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -763,85 +839,6 @@ function VisitPlanner({
         </div>
       </div>
     </div>
-  );
-}
-
-function ManualBooking({
-  services,
-  technicians,
-  today,
-  timezone,
-  locale,
-  currency,
-  onCreated,
-  onError,
-}: {
-  services: AdminService[];
-  technicians: AdminTechnician[];
-  today: string;
-  timezone: string;
-  locale: string;
-  currency: string;
-  onCreated: (appointment: AdminAppointment, managementToken: string) => void;
-  onError: (message: string) => void;
-}) {
-  const [plan, setPlan] = useState<AvailabilityPlan | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!plan) return onError("Selecciona una combinación de horario.");
-    setSaving(true);
-    const form = new FormData(event.currentTarget);
-    try {
-      const data = await adminApi<{
-        appointment: AdminAppointment;
-        customerManageToken: string;
-      }>("/api/admin/appointments", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          items: plan.items.map((item) => ({
-            position: item.position,
-            serviceId: item.serviceId,
-            technicianId: item.technicianId,
-            startAt: item.startAt,
-          })),
-          name: form.get("name"),
-          phone: form.get("phone"),
-          email: form.get("email"),
-          notes: form.get("notes"),
-        }),
-      });
-      onCreated(data.appointment, data.customerManageToken);
-    } catch (reason) {
-      onError(userMessage(reason, "No se pudo crear la visita."));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <form className="panel admin-create-form form-stack" onSubmit={submit}>
-      <div className="panel-title"><div><h3>Nueva visita</h3><p>Para clientas que llegan sin cita o reservan por teléfono.</p></div></div>
-      <VisitPlanner
-        services={services}
-        technicians={technicians}
-        today={today}
-        locale={locale}
-        timezone={timezone}
-        currency={currency}
-        onPlan={setPlan}
-        onError={onError}
-      />
-      <div className="field-grid three-columns">
-        <label>Cliente<input name="name" required minLength={2} autoComplete="name" /></label>
-        <label>Teléfono<input name="phone" required inputMode="tel" maxLength={30} autoComplete="tel" /></label>
-        <label>Correo<input name="email" type="email" autoComplete="email" /></label>
-        <label className="span-two">Notas<textarea name="notes" rows={2} maxLength={500} /></label>
-      </div>
-      <button className="button" disabled={saving || !plan}>{saving ? "Guardando…" : "Crear visita"}</button>
-    </form>
   );
 }
 

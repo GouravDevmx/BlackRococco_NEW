@@ -1,4 +1,41 @@
-# Test report — Black Rococó 1.8.0
+# Test report — Black Rococó 1.9.0
+
+1.9.0: faster reservations, a Mensajes section, and a calendar Agenda.
+- **Speed:** the database is in another region from the app, so each database round trip costs about 45 ms on the live site. Fewer trips:
+  - related rows load in one query (Prisma relationJoins);
+  - settings are kept in memory for 15 s and forgotten on save;
+  - checking free times only reads (no write per page view);
+  - messages go out after the client already has her answer;
+  - one database pool per process;
+  - when today is full, the next open day comes back in the same request.
+  - Measured on a booking (database statements): free times 16 → 5, hold 23 → 19, booking 54 → 34.
+- **Mensajes,** its own section with a waiting count on the tab:
+  - "Por enviar" grouped as today, tomorrow, upcoming, cancellations; "Enviados" covers 14 days; search by client.
+  - Each card has "Enviar por WhatsApp", "Ya lo envié", "Descartar" and "Ver cita", which opens the visit in the Agenda.
+  - Each visit's panel lists the same messages and links to the client's WhatsApp chat.
+- **Agenda:**
+  - The Día view has one column per specialist with her hours, breaks and time off. Each visit is a block colored by status, and a red line marks the current time.
+  - Semana shows seven days, and Lista keeps the filters and search.
+  - Tapping an empty time opens "Nueva cita" with that specialist and time.
+  - Visits open in a side panel.
+  - Cancelled visits that still need a refund stay visible.
+- **Nueva cita** (for WhatsApp clients):
+  - past clients are found by name or number;
+  - services are chips by category;
+  - free times for the day, with the tapped time preselected;
+  - deposit: ask for it, already paid (with method), or none for this visit;
+  - afterwards, "Enviar confirmación por WhatsApp".
+
+Checks:
+- 40 files, 215 tests in both time zones (new: deposit choice for team bookings, sent and per-visit messages, one-trip next open day);
+- journeys 39/39 (agenda opened from the calendar);
+- accessibility sweep 0 on 50 screens (including week, list, new visit and Mensajes);
+- page sweep 0;
+- security probe 41/41;
+- acceptance 36/36 (new: Mensajes section, a message opens its visit, booking a WhatsApp client from the calendar);
+- upgrade 8/8.
+
+## 1.8.0
 
 1.8.0: simpler categories, and service selection that leads to a fuller visit.
 - **Configuración** has two separate lists: Categorías (Manos, Pies…) and Subcategorías (Gelish, Manicura rusa…). Each list can create, rename, reorder, hide and delete. A subcategory belongs to no category.

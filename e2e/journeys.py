@@ -97,7 +97,9 @@ def main():
         owner.on("dialog", lambda dialog: dialog.accept())
 
         def tab(name: str):
-            owner.locator(".admin-tabs").get_by_role("button", name=name, exact=True).click()
+            if owner.locator(".drawer").count():
+                owner.keyboard.press("Escape")
+            owner.locator(".admin-tabs").get_by_role("button", name=re.compile(rf"^{name}( \d+ por enviar)?$")).click()
 
         # ---------------- Journey 1: the owner builds her menu ----------------
         print("Journey 1 · Owner builds the menu")
@@ -114,7 +116,7 @@ def main():
             owner.wait_for_url(re.compile(r"/admin(/login)?$|/admin\?"), timeout=15000)
         _()
 
-        @step("Owner logs in and sees seven simple sections")
+        @step("Owner logs in and sees eight simple sections, Mensajes among them")
         def _():
             if "/admin/login" in owner.url or owner.locator('input[type="password"]').count():
                 owner.goto(f"{BASE}/admin/login")
@@ -122,7 +124,7 @@ def main():
                 owner.get_by_label("Contraseña", exact=True).fill(OWNER["password"])
                 owner.get_by_role("button", name="Entrar").click()
             tabs = owner.locator(".admin-tabs button")
-            expect(tabs).to_have_text(["Agenda", "Servicios", "Galería", "Equipo", "Clientes", "Configuración", "Personal"], timeout=15000)
+            expect(tabs).to_have_text(["Agenda", re.compile(r"^Mensajes\d*$"), "Servicios", "Galería", "Equipo", "Clientes", "Configuración", "Personal"], timeout=15000)
             shot(owner, "01-admin-agenda")
         _()
 
@@ -541,16 +543,21 @@ def main():
         print("Journey 3 · Staff confirm the deposit, the client cancels")
 
         def open_in_agenda(day: str, name: str):
+            """The calendar's day view: go to the day and tap the client's block."""
+            if owner.locator(".drawer").count():
+                owner.keyboard.press("Escape")
             tab("Agenda")
-            dates = owner.locator(".filter-bar input[type=date]")
-            dates.nth(0).fill(day)
-            dates.nth(1).fill(day)
-            owner.get_by_role("button", name="Aplicar").click()
-            owner.locator(".agenda-item", has_text=name).first.click(timeout=15000)
+            owner.get_by_role("tab", name="Día").click()
+            owner.locator(".agenda-date input").fill(day)
+            owner.locator(".cal-block", has_text=name).first.click(timeout=15000)
+            expect(owner.locator(".detail-panel")).to_contain_text(name)
 
         @step("The visit is in the agenda; confirming the transfer confirms it for the client")
         def _():
             open_in_agenda(tuesday, GUEST["name"])
+            # Manos and Pies at the same time: one block in each specialist's column.
+            expect(owner.locator(".cal-block", has_text=GUEST["name"])).to_have_count(2)
+            shot(owner, "08a-agenda-day")
             panel = owner.locator(".detail-panel")
             expect(panel).to_contain_text("Gelish con diseño")
             panel.locator("summary", has_text="Confirmar depósito").click()
