@@ -1,18 +1,20 @@
+/**
+ * Since 1.8 a service has a category (Manos, Pies) and, optionally, a subcategory
+ * (Gelish, Manicura rusa…). The two lists are separate: any subcategory can be used in any category.
+ */
+
 /** Category names as clients and staff read them: "Manos · Gelish". */
-export function categoryLabel(category: { name: string; parent?: { name: string } | null }) {
-  return category.parent ? `${category.parent.name} · ${category.name}` : category.name;
+export function categoryLabel(service: { category: { name: string }; subcategory?: { name: string } | null }) {
+  return service.subcategory ? `${service.category.name} · ${service.subcategory.name}` : service.category.name;
 }
 
-/** Prisma include that loads a service's category with its parent, for categoryLabel and mainCategory. */
-export const categoryWithParent = {
-  select: { id: true, name: true, sortOrder: true, parent: { select: { id: true, name: true, sortOrder: true } } },
+/** Prisma include that loads what categoryLabel and mainCategory need. */
+export const serviceCategoryInclude = {
+  category: { select: { id: true, name: true, sortOrder: true } },
+  subcategory: { select: { id: true, name: true } },
 } as const;
 
-/**
- * The main category a service belongs to (its category, or that category's parent).
- * Services of different main categories can be done at the same time.
- */
-export function mainCategory(category: { id: string; sortOrder: number; parent?: { id: string; sortOrder: number } | null }) {
-  const root = category.parent ?? category;
-  return { groupKey: root.id, groupOrder: root.sortOrder };
+/** Services of different categories can be done at the same time, by different specialists. */
+export function mainCategory(category: { id: string; sortOrder: number }) {
+  return { groupKey: category.id, groupOrder: category.sortOrder };
 }

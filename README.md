@@ -4,7 +4,7 @@ Booking site and staff panel for a nail studio in Guadalajara, in Spanish. Next.
 
 **Clients** pick one or more services, or a bundle, from a menu with a tab per category (tap a photo to see it full screen), then a specialist (or no preference), a day and a time, and see the exact total and deposit before confirming. Only times where the whole visit fits are shown, each with its end time. Services of different main categories (Manos and Pies) are done at the same time by two specialists, so the visit lasts as long as its longest part; services of the same category follow one another. Each booking has a private link to check or cancel it. The **Galería** shows the studio's work and links to Instagram, and a floating WhatsApp button offers ready-made messages. **Mi cuenta** (history, profile, rebooking) appears once WhatsApp login codes are connected.
 
-**Staff** use seven sections: Agenda (visits, deposits, statuses, and the WhatsApp messages to send), Servicios (services with name, category, price, time, a short description and up to six photos; bundles with their own price), Galería (up to 60 photos of their work), Equipo (specialists, their services and a weekly calendar of hours), Clientes, Configuración (categories and subcategories, contact, WhatsApp, Instagram, the deposit rule and booking rules) and Personal (accounts and roles).
+**Staff** use seven sections: Agenda (visits, deposits, statuses, and the WhatsApp messages to send), Servicios (services with name, category, optional subcategory, price, time, a short description and up to six photos; bundles with their own price), Galería (up to 60 photos of their work), Equipo (specialists, their services and a weekly calendar of hours), Clientes, Configuración (a list of categories and a separate list of subcategories, contact, WhatsApp, Instagram, the deposit rule and booking rules) and Personal (accounts and roles).
 
 **To put it online** (GitHub + Supabase + Railway, all from a browser), follow [`DEPLOY.md`](DEPLOY.md). Messages: [`NOTIFICATIONS.md`](NOTIFICATIONS.md). Client accounts: [`CLIENT_ACCOUNTS.md`](CLIENT_ACCOUNTS.md).
 
@@ -57,6 +57,14 @@ ESLint reports 13 warnings, all `@next/next/no-img-element`: service, bundle and
 ## Background jobs
 
 The container runs them itself (`scripts/scheduler.mjs`, started by `scripts/start.sh`): messages and reminders every 2 minutes, releasing unpaid bookings every 5. With `RUN_SCHEDULER=false`, call `POST /api/cron/notifications` and `POST /api/cron/maintenance` with `Authorization: Bearer <CRON_SECRET>` instead.
+
+## Upgrading to 1.8.0
+
+One migration, `202612290001_flat_categories`, applied at start-up:
+- **Categories and subcategories become two separate lists.** A service picks one category (required) and one subcategory (optional), and any subcategory can be used in any category.
+- Each old nested subcategory becomes a row of the new list. Its services move to the parent category and keep the subcategory. Subcategories with the same name and the same visibility become one.
+- Clients see the same menu as before. `ServiceCategory.parentId` stays in the table, always empty, so a rollback to 1.7 still works.
+- **Deleting a service** that has booking history now archives it: it disappears from the admin and the menu, and its appointments keep showing it. Deleting a category with services asks where to move them.
 
 ## Upgrading to 1.7.0
 

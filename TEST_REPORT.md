@@ -1,4 +1,31 @@
-# Test report — Black Rococó 1.7.6
+# Test report — Black Rococó 1.8.0
+
+1.8.0: simpler categories, and service selection that leads to a fuller visit.
+- **Configuración** has two separate lists: Categorías (Manos, Pies…) and Subcategorías (Gelish, Manicura rusa…). Each list can create, rename, reorder, hide and delete. A subcategory belongs to no category.
+- **Servicios:** each service picks a category and, if wanted, a subcategory. A "+ Servicio en …" button sits on each category.
+- **Deleting asks first:**
+  - deleting a subcategory keeps its services in their category;
+  - deleting a category with services asks where to move them;
+  - deleting a service with booking history archives it.
+- **Booking:**
+  - Before anything is chosen, a pointer shows the bundles with their real saving ("Paquetes desde $900 · ahorra hasta $100.50").
+  - Once a service is chosen, the bundle that saves the most is offered: switch ("Ahorra $100.50 con el paquete…") or complete ("Agrega Pedicure spa por solo $449.50 más"). It never suggests a second service of a category already in the visit.
+  - When another specialist can do a service while the longest part runs, the bar offers "+ Agrega pies sin alargar tu visita", and those services are marked "Sin tiempo extra".
+  - "Lo más pedido" marks up to two services with at least 3 real visits in the last 60 days.
+  - Services without photos show an illustrated swatch instead of a letter.
+- **Migration** tested on an exact copy of the live categories. Clients see the same menu.
+
+Checks:
+- 38 files, 209 tests in both time zones (new: two-list categories, archive on delete, bundle offers, most booked);
+- journeys 39/39 (new: two lists and delete confirmations; bundle offer; no-extra-time suggestion);
+- accessibility sweep 0;
+- page sweep 0;
+- security probe 41/41;
+- acceptance 35/35;
+- upgrade 1.4 → 1.8 8/8;
+- drift: 23 models, 229 columns, 0 problems.
+
+## 1.7.6
 
 1.7.6 is about local search content and accurate copy:
 - **Deposit answer in the FAQ** follows the salon's real rule (for example "anticipo del 30% del total"). It used to say "Algunos servicios lo piden", which has not been true since 1.7.0. It also says plainly when there is no deposit.

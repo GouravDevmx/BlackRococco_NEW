@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient, SalonSettings, Service, Technician } from "@prisma/client";
-import { categoryLabel, categoryWithParent, mainCategory } from "../catalog";
+import { categoryLabel, mainCategory, serviceCategoryInclude } from "../catalog";
 import { AppError } from "../errors";
 import { getSalonSettings } from "../settings";
 import {
@@ -215,7 +215,7 @@ export async function assertBookableVisitPlan(
         id: { in: serviceIds },
         ...(input.allowInactiveService ? {} : { active: true }),
       },
-      include: { category: categoryWithParent },
+      include: serviceCategoryInclude,
     }),
     client.technician.findMany({
       where: { id: { in: parsedItems.map((item) => item.technicianId) }, active: true },
@@ -373,7 +373,7 @@ export async function assertBookableVisitPlan(
     validated.push({
       position: item.position,
       service,
-      categoryName: categoryLabel(service.category),
+      categoryName: categoryLabel(service),
       technician,
       startAt: item.startAt,
       endAt,

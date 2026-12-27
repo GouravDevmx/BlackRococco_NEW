@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import BookingForm from "@/components/BookingForm";
+import { popularServiceIds } from "@/lib/booking/availability-service";
 import { contactChannel } from "@/lib/contact";
 import { publicCatalog } from "@/lib/public-catalog";
 import { getSalonSettings } from "@/lib/settings";
@@ -13,7 +14,12 @@ export const metadata: Metadata = {
 };
 
 export default async function BookingPage({ searchParams }: { searchParams: Promise<{ service?: string; paquete?: string; date?: string }> }) {
-  const [{ categories, technicians, bundles }, settings, query] = await Promise.all([publicCatalog(), getSalonSettings(), searchParams]);
+  const [{ categories, technicians, bundles }, settings, query, popular] = await Promise.all([
+    publicCatalog(),
+    getSalonSettings(),
+    searchParams,
+    popularServiceIds().catch(() => [] as string[]),
+  ]);
   const today = localToday(settings.timezone);
   const maxDate = addLocalDays(today, settings.bookingHorizonDays);
   const initialDate = query.date && isValidLocalDate(query.date) && query.date >= today && query.date <= maxDate ? query.date : undefined;
@@ -48,6 +54,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
           initialServiceIds={query.service ? [query.service] : []}
           initialBundleIds={query.paquete ? [query.paquete] : []}
           initialDate={initialDate}
+          popularIds={popular}
         />
       </div>
     </main>

@@ -22,13 +22,16 @@ export type AdminSettings = {
   depositFixedCents: number;
 };
 
+/** A main category (Manos, Pies). */
 export type AdminCategory = {
   id: string;
   name: string;
-  parentId: string | null;
   sortOrder: number;
   active: boolean;
 };
+
+/** A subcategory (Gelish, Manicura rusa): not tied to a category. */
+export type AdminSubcategory = AdminCategory;
 
 export type AdminPhoto = { id: string; url: string; width: number; height: number };
 
@@ -36,6 +39,7 @@ export type AdminService = {
   id: string;
   name: string;
   categoryId: string;
+  subcategoryId: string | null;
   description: string | null;
   photos: AdminPhoto[];
   priceCents: number;

@@ -123,9 +123,12 @@ model StaffUser {
 
 /// Two levels: a top-level category (Manos) holds subcategories (Gelish);
 /// services always belong to a subcategory.
+/// Main categories (Manos, Pies). Services of different categories are done at the same time.
 model ServiceCategory {
   id        String            @id @default(cuid())
   name      String
+  /// Unused since 1.8 (always null): subcategories are their own list, ServiceSubcategory.
+  /// Kept so a rollback to 1.7 still reads the table.
   parentId  String?
   sortOrder Int               @default(0)
   active    Boolean           @default(true)
@@ -138,10 +141,24 @@ model ServiceCategory {
   @@index([parentId, sortOrder])
 }
 
+/// Subcategories (Gelish, Manicura rusa…), not tied to a category: a service picks one of each.
+model ServiceSubcategory {
+  id        String    @id @default(cuid())
+  name      String
+  sortOrder Int       @default(0)
+  active    Boolean   @default(true)
+  services  Service[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @default(now()) @updatedAt
+
+  @@index([sortOrder])
+}
+
 model Service {
   id               String              @id @default(cuid())
   name             String
   categoryId       String
+  subcategoryId    String?
   description      String?
   priceCents       Int
   durationMinutes  Int
@@ -149,7 +166,10 @@ model Service {
   depositCents     Int                 @default(0)
   sortOrder        Int                 @default(0)
   active           Boolean             @default(true)
+  /// Set when a service with booking history is deleted: kept for history, gone from the admin and the menu.
+  archivedAt       DateTime?
   category         ServiceCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  subcategory      ServiceSubcategory? @relation(fields: [subcategoryId], references: [id], onDelete: SetNull)
   bundleItems      ServiceBundleItem[]
   photos           ServicePhoto[]
   technicians      TechnicianService[]
@@ -161,6 +181,7 @@ model Service {
   updatedAt        DateTime            @updatedAt
 
   @@index([active, categoryId, sortOrder])
+  @@index([subcategoryId])
 }
 
 /// Services sold together at their own price, for example "Manos y pies".

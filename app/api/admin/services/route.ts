@@ -8,6 +8,7 @@ import { deletePhotos, photoStorageReady, photoUrl } from "@/lib/photo-storage";
 const fields = {
   name: z.string().trim().min(2).max(100),
   categoryId: z.string().min(1).max(100),
+  subcategoryId: z.string().min(1).max(100).nullable(),
   description: z.string().trim().max(500).nullable(),
   priceCents: z.number().int().min(0).max(10_000_000),
   durationMinutes: z.number().int().min(5).max(720),
@@ -15,7 +16,13 @@ const fields = {
   sortOrder: z.number().int().min(-10_000).max(10_000),
   technicianIds: z.array(z.string().min(1).max(100)).max(100),
 };
-const createSchema = z.object({ ...fields, sortOrder: fields.sortOrder.optional(), active: fields.active.default(true), technicianIds: fields.technicianIds.optional() });
+const createSchema = z.object({
+  ...fields,
+  subcategoryId: fields.subcategoryId.default(null),
+  sortOrder: fields.sortOrder.optional(),
+  active: fields.active.default(true),
+  technicianIds: fields.technicianIds.optional(),
+});
 const updateSchema = z.object({ id: z.string().min(1).max(100) }).extend(z.object(fields).partial().shape);
 const deleteSchema = z.object({ id: z.string().min(1).max(100) });
 
@@ -30,10 +37,16 @@ async function existingTechnicians(ids: string[]) {
   return unique;
 }
 
-/** A service goes in a category or in one of its subcategories. */
+/** A service has a category and, optionally, a subcategory: any subcategory fits any category. */
 async function assertCategory(categoryId: string) {
   if (!(await db.serviceCategory.findUnique({ where: { id: categoryId }, select: { id: true } }))) {
     throw invalid("Elige la categoría del servicio.");
+  }
+}
+
+async function assertSubcategory(subcategoryId: string | null | undefined) {
+  if (subcategoryId && !(await db.serviceSubcategory.findUnique({ where: { id: subcategoryId }, select: { id: true } }))) {
+    throw invalid("La subcategoría elegida ya no existe.");
   }
 }
 
@@ -41,6 +54,7 @@ export async function GET(request: Request) {
   return apiHandler(request, async () => {
     if (!(await requireStaff())) throw new AppError("Inicia sesión para continuar.", 401, "UNAUTHORIZED");
     const services = await db.service.findMany({
+      where: { archivedAt: null },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       include: {
         technicians: { select: { technicianId: true } },
@@ -66,6 +80,7 @@ export async function POST(request: Request) {
     if (!parsed.success) throw invalid();
     const { technicianIds, sortOrder, ...data } = parsed.data;
     await assertCategory(data.categoryId);
+    await assertSubcategory(data.subcategoryId);
     // A new service is offered by the whole team; a specialist can be taken off it in Equipo.
     const ids = technicianIds
       ? await existingTechnicians(technicianIds)
@@ -91,8 +106,9 @@ export async function PATCH(request: Request) {
     if (!parsed.success) throw invalid();
     const { id, technicianIds, ...data } = parsed.data;
     const current = await db.service.findUnique({ where: { id } });
-    if (!current) throw new AppError("Servicio no encontrado.", 404, "SERVICE_NOT_FOUND");
+    if (!current || current.archivedAt) throw new AppError("Servicio no encontrado.", 404, "SERVICE_NOT_FOUND");
     if (data.categoryId) await assertCategory(data.categoryId);
+    await assertSubcategory(data.subcategoryId);
     const ids = technicianIds && (await existingTechnicians(technicianIds));
     const service = await db.service.update({
       where: { id },
@@ -106,7 +122,11 @@ export async function PATCH(request: Request) {
   });
 }
 
-/** Only a service nobody has booked can be deleted; booked ones are hidden instead. */
+/**
+ * Deletes a service. One with booking history is archived instead: it disappears from the
+ * admin and the menu, and past appointments keep showing it. A service in a bundle stays
+ * until it is taken out of the bundle.
+ */
 export async function DELETE(request: Request) {
   return apiHandler(request, async () => {
     assertSameOrigin(request);
@@ -115,17 +135,25 @@ export async function DELETE(request: Request) {
     if (!parsed.success) throw invalid();
     const service = await db.service.findUnique({
       where: { id: parsed.data.id },
-      select: { photos: { select: { path: true } }, _count: { select: { appointmentItems: true, appointments: true, bundleItems: true } } },
+      select: {
+        archivedAt: true,
+        photos: { select: { path: true } },
+        bundleItems: { select: { bundle: { select: { name: true } } } },
+        _count: { select: { appointmentItems: true, appointments: true, bookingHolds: true, bookingHoldItems: true } },
+      },
     });
-    if (!service) throw new AppError("Servicio no encontrado.", 404, "SERVICE_NOT_FOUND");
-    if (service._count.bundleItems) {
-      throw new AppError("Este servicio está en un paquete: quítalo del paquete primero, u ocúltalo.", 409, "SERVICE_IN_BUNDLE");
+    if (!service || service.archivedAt) throw new AppError("Servicio no encontrado.", 404, "SERVICE_NOT_FOUND");
+    if (service.bundleItems.length) {
+      const names = [...new Set(service.bundleItems.map((item) => `«${item.bundle.name}»`))].join(", ");
+      throw new AppError(`Este servicio está en el paquete ${names}: quítalo del paquete primero.`, 409, "SERVICE_IN_BUNDLE");
     }
-    if (service._count.appointmentItems || service._count.appointments) {
-      throw new AppError("Este servicio ya tiene citas: ocúltalo en lugar de borrarlo.", 409, "SERVICE_HAS_APPOINTMENTS");
+    const { appointmentItems, appointments, bookingHolds, bookingHoldItems } = service._count;
+    if (appointmentItems || appointments || bookingHolds || bookingHoldItems) {
+      await db.service.update({ where: { id: parsed.data.id }, data: { active: false, archivedAt: new Date() } });
+      return jsonResponse({ ok: true, archived: true });
     }
     await db.service.delete({ where: { id: parsed.data.id } });
     await deletePhotos(service.photos.map((photo) => photo.path));
-    return jsonResponse({ ok: true });
+    return jsonResponse({ ok: true, archived: false });
   });
 }

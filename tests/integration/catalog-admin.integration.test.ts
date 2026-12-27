@@ -20,11 +20,12 @@ vi.mock("@/lib/auth", async () => {
 
 import { DELETE as galleryDelete, GET as galleryGet, PATCH as galleryPatch, POST as galleryPost } from "../../app/api/admin/gallery/route";
 import { DELETE as categoryDelete, GET as categoryGet, PATCH as categoryPatch, POST as categoryPost } from "../../app/api/admin/categories/route";
+import { DELETE as subDelete, GET as subGet, PATCH as subPatch, POST as subPost } from "../../app/api/admin/subcategories/route";
 import { DELETE as photoDelete, PATCH as photoPatch, POST as photoPost } from "../../app/api/admin/services/photos/route";
-import { DELETE as serviceDelete, GET as serviceGet, POST as servicePost } from "../../app/api/admin/services/route";
+import { DELETE as serviceDelete, GET as serviceGet, PATCH as servicePatch, POST as servicePost } from "../../app/api/admin/services/route";
 import { publicCatalog, publicGallery } from "../../lib/public-catalog";
 
-/** The owner builds the menu: categories → subcategories → services with up to six photos. */
+/** The owner builds the menu: a list of categories, a separate list of subcategories, services with up to six photos. */
 const describeDb = hasIntegrationDatabase() ? describe : describe.skip;
 const prefix = "it-catalog";
 const ORIGIN = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
@@ -65,6 +66,7 @@ function storage() {
 
 describeDb("catalog admin: categories, services and photos", () => {
   let topId: string;
+  let piesId: string;
   let subId: string;
   beforeAll(async () => {
     catalog = await createTestCatalog(prefix);
@@ -78,63 +80,85 @@ describeDb("catalog admin: categories, services and photos", () => {
   afterAll(async () => {
     await db.galleryPhoto.deleteMany({ where: { path: { startsWith: "gallery/" } } });
     await db.service.deleteMany({ where: { name: { startsWith: "IT Cat " } } });
-    await db.serviceCategory.deleteMany({ where: { name: { startsWith: "IT Cat " }, parentId: { not: null } } });
     await db.serviceCategory.deleteMany({ where: { name: { startsWith: "IT Cat " } } });
+    await db.serviceSubcategory.deleteMany({ where: { name: { startsWith: "IT Cat " } } });
     await resetTestScope(prefix);
   });
 
-  it("builds two levels only: a category, a subcategory inside it, and nothing deeper", async () => {
+  it("categories and subcategories are two separate lists, each created on its own", async () => {
     const top = await call<{ category: { id: string } }>(categoryPost(json("POST", { name: "IT Cat Manos" })));
     expect(top.status).toBe(201);
     topId = top.body.category.id;
-    const sub = await call<{ category: { id: string; parentId: string } }>(categoryPost(json("POST", { name: "IT Cat Gelish", parentId: topId })));
+    piesId = (await call<{ category: { id: string } }>(categoryPost(json("POST", { name: "IT Cat Pies" })))).body.category.id;
+    const sub = await call<{ subcategory: { id: string } }>(subPost(json("POST", { name: "IT Cat Gelish" })));
     expect(sub.status).toBe(201);
-    subId = sub.body.category.id;
-    expect(sub.body.category.parentId).toBe(topId);
-    expect((await call(categoryPost(json("POST", { name: "IT Cat Profunda", parentId: subId })))).body.code).toBe("INVALID_PARENT_CATEGORY");
+    subId = sub.body.subcategory.id;
     expect((await call(categoryPost(json("POST", { name: "X" })))).status).toBe(400);
+    expect((await call(subPost(json("POST", { name: "X" })))).body.code).toBe("INVALID_SUBCATEGORY_INPUT");
     expect((await call(categoryPost(json("POST", { name: "IT Cat Otra" }, "https://evil.example")))).status).toBe(403);
-    const list = await call<{ categories: { id: string }[] }>(categoryGet(new Request(`${ORIGIN}/api/admin/categories`)));
-    expect(list.body.categories.map((category) => category.id)).toEqual(expect.arrayContaining([topId, subId]));
+    expect((await call(subPost(json("POST", { name: "IT Cat Otra" }, "https://evil.example")))).status).toBe(403);
+    const categories = await call<{ categories: { id: string }[] }>(categoryGet(new Request(`${ORIGIN}/api/admin/categories`)));
+    expect(categories.body.categories.map((category) => category.id)).toEqual(expect.arrayContaining([topId, piesId]));
+    expect(categories.body.categories.map((category) => category.id)).not.toContain(subId);
+    const subs = await call<{ subcategories: { id: string }[] }>(subGet(new Request(`${ORIGIN}/api/admin/subcategories`)));
+    expect(subs.body.subcategories.map((item) => item.id)).toContain(subId);
   });
 
   it("only owner and manager change the menu; front desk and specialists can only read it", async () => {
     for (const role of ["RECEPTIONIST", "TECHNICIAN"] as const) {
       staff.role = role;
       expect((await categoryPost(json("POST", { name: "IT Cat Prohibida" }))).status).toBe(403);
-      expect((await servicePost(json("POST", { name: "IT Cat Prohibido", categoryId: subId, description: null, priceCents: 1, durationMinutes: 30, technicianIds: [] }))).status).toBe(403);
+      expect((await subPost(json("POST", { name: "IT Cat Prohibida" }))).status).toBe(403);
+      expect((await servicePost(json("POST", { name: "IT Cat Prohibido", categoryId: topId, description: null, priceCents: 1, durationMinutes: 30, technicianIds: [] }))).status).toBe(403);
       expect((await categoryGet(new Request(`${ORIGIN}/api/admin/categories`))).status).toBe(200);
+      expect((await subGet(new Request(`${ORIGIN}/api/admin/subcategories`))).status).toBe(200);
     }
     staff.role = "MANAGER";
-    expect((await categoryPatch(json("PATCH", { id: subId, name: "IT Cat Gelish semipermanente" }))).status).toBe(200);
+    expect((await subPatch(json("PATCH", { id: subId, name: "IT Cat Gelish semipermanente" }))).status).toBe(200);
   });
 
-  it("a service lives in a category or a subcategory, and clients see it once a scheduled specialist does it", async () => {
+  it("a service has a category and, if wanted, a subcategory; one subcategory works in any category, and clients see it grouped", async () => {
     const base = { name: "IT Cat Gelish clásico", description: "Color que dura", priceCents: 35050, durationMinutes: 60 };
     expect((await call(servicePost(json("POST", { ...base, categoryId: "no-such-category" })))).status).toBe(400);
-    expect((await call(servicePost(json("POST", { ...base, categoryId: subId, technicianIds: ["no-such-specialist"] })))).status).toBe(400);
-    // Directly in the main category: the whole active team offers a new service by default.
+    expect((await call(servicePost(json("POST", { ...base, categoryId: topId, subcategoryId: "no-such-subcategory" })))).status).toBe(400);
+    expect((await call(servicePost(json("POST", { ...base, categoryId: topId, technicianIds: ["no-such-specialist"] })))).status).toBe(400);
+    // Without subcategory: the whole active team offers a new service by default.
     const direct = await call<{ service: { id: string } }>(servicePost(json("POST", { ...base, name: "IT Cat Directo", categoryId: topId })));
     expect(direct.status).toBe(201);
     const team = await db.technicianService.findMany({ where: { serviceId: direct.body.service.id } });
     expect(team.length).toBe(await db.technician.count({ where: { active: true } }));
     expect((await publicCatalog()).categories.find((category) => category.id === topId)!.services.map((service) => service.id)).toContain(direct.body.service.id);
     await db.service.delete({ where: { id: direct.body.service.id } });
-    const created = await call<{ service: { id: string } }>(servicePost(json("POST", { ...base, categoryId: subId, technicianIds: [] })));
+
+    const created = await call<{ service: { id: string } }>(servicePost(json("POST", { ...base, categoryId: topId, subcategoryId: subId, technicianIds: [] })));
     expect(created.status).toBe(201);
     const serviceId = created.body.service.id;
     const shown = async () => (await publicCatalog()).categories.flatMap((category) => category.subcategories.flatMap((sub) => sub.services)).some((service) => service.id === serviceId);
     expect(await shown()).toBe(false); // nobody does it yet
     await db.technicianService.create({ data: { technicianId: catalog.technicianAId, serviceId } });
     expect(await shown()).toBe(true);
-    const menu = (await publicCatalog()).categories.find((category) => category.id === topId)!;
-    expect(menu.subcategories[0]).toMatchObject({ id: subId, name: "IT Cat Gelish semipermanente" });
-    expect(menu.subcategories[0].services[0]).toMatchObject({ id: serviceId, priceCents: 35050, technicianIds: [catalog.technicianAId] });
-    // Hiding the category hides everything inside it.
+    // The same subcategory in Pies.
+    const feet = await call<{ service: { id: string } }>(servicePost(json("POST", { ...base, name: "IT Cat Gelish pies", categoryId: piesId, subcategoryId: subId, technicianIds: [catalog.technicianBId] })));
+    expect(feet.status).toBe(201);
+    const menu = (await publicCatalog()).categories;
+    const manos = menu.find((category) => category.id === topId)!;
+    const pies = menu.find((category) => category.id === piesId)!;
+    expect(manos.subcategories[0]).toMatchObject({ id: subId, name: "IT Cat Gelish semipermanente" });
+    expect(manos.subcategories[0].services[0]).toMatchObject({ id: serviceId, priceCents: 35050, technicianIds: [catalog.technicianAId], groupKey: topId });
+    expect(pies.subcategories[0]).toMatchObject({ id: subId, name: "IT Cat Gelish semipermanente" });
+    expect(pies.subcategories[0].services.map((service) => [service.id, service.groupKey])).toEqual([[feet.body.service.id, piesId]]);
+    // Hiding the subcategory hides its services; hiding the category hides everything in it.
+    await subPatch(json("PATCH", { id: subId, active: false }));
+    expect(await shown()).toBe(false);
+    await subPatch(json("PATCH", { id: subId, active: true }));
     await categoryPatch(json("PATCH", { id: topId, active: false }));
     expect(await shown()).toBe(false);
     await categoryPatch(json("PATCH", { id: topId, active: true }));
     expect(await shown()).toBe(true);
+    // Moving a service to another category and out of its subcategory.
+    expect((await servicePatch(json("PATCH", { id: feet.body.service.id, categoryId: topId, subcategoryId: null }))).status).toBe(200);
+    expect(await db.service.findUniqueOrThrow({ where: { id: feet.body.service.id } })).toMatchObject({ categoryId: topId, subcategoryId: null });
+    await db.service.delete({ where: { id: feet.body.service.id } });
   });
 
   it("without the storage key, photos are refused clearly and nothing is saved", async () => {
@@ -188,20 +212,32 @@ describeDb("catalog admin: categories, services and photos", () => {
     expect((await upload(service.id)).status).toBe(403);
   });
 
-  it("a category with something inside cannot be deleted; deleting a service also removes its photo files", async () => {
+  it("deleting: a subcategory leaves its services in their category; a category moves its services first; a service takes its photo files", async () => {
     const calls = storage();
-    expect((await call(categoryDelete(json("DELETE", { id: topId })))).body.code).toBe("CATEGORY_NOT_EMPTY");
     const service = await db.service.findFirstOrThrow({ where: { name: "IT Cat Gelish clásico" } });
+    // Subcategory: the service stays in Manos, without subcategory.
+    expect((await subDelete(json("DELETE", { id: subId }))).status).toBe(200);
+    expect(await db.service.findUniqueOrThrow({ where: { id: service.id } })).toMatchObject({ categoryId: topId, subcategoryId: null });
+    expect((await call(subDelete(json("DELETE", { id: subId })))).status).toBe(404);
+    // Category with a service: it asks where to move it, then moves and deletes in one step.
+    const refused = await call(categoryDelete(json("DELETE", { id: topId })));
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe("CATEGORY_NOT_EMPTY");
+    expect((await call(categoryDelete(json("DELETE", { id: topId, moveTo: topId })))).status).toBe(400);
+    expect((await categoryDelete(json("DELETE", { id: topId, moveTo: piesId }))).status).toBe(200);
+    expect(await db.serviceCategory.findUnique({ where: { id: topId } })).toBeNull();
+    expect((await db.service.findUniqueOrThrow({ where: { id: service.id } })).categoryId).toBe(piesId);
+    // Service with a photo and no bookings: deleted for good, with its file.
     await upload(service.id);
     const path = (await db.servicePhoto.findFirstOrThrow({ where: { serviceId: service.id } })).path;
-    expect((await serviceDelete(json("DELETE", { id: service.id }))).status).toBe(200);
+    const removed = await call<{ archived: boolean }>(serviceDelete(json("DELETE", { id: service.id })));
+    expect(removed).toMatchObject({ status: 200, body: { archived: false } });
     expect(JSON.parse(String(calls.at(-1)!.body))).toEqual({ prefixes: [path] });
-    expect((await categoryDelete(json("DELETE", { id: subId }))).status).toBe(200);
-    expect((await categoryDelete(json("DELETE", { id: topId }))).status).toBe(200);
+    expect((await categoryDelete(json("DELETE", { id: piesId }))).status).toBe(200);
   });
 
-  it("a service with bookings cannot be deleted, only hidden", async () => {
-    await db.appointment.create({
+  it("a service with bookings is archived when deleted: gone from the admin and the menu, kept on its appointments", async () => {
+    const appointment = await db.appointment.create({
       data: {
         reference: `BR-IT-CAT-${Date.now().toString(36).toUpperCase()}`,
         customer: { create: { name: "Clienta Catálogo", phone: "+523314699999", phoneE164: "+523314699999", email: `${prefix}-c@example.test` } },
@@ -210,14 +246,25 @@ describeDb("catalog admin: categories, services and photos", () => {
         startAt: new Date(Date.now() + 86_400_000),
         endAt: new Date(Date.now() + 90_000_000),
         bookedServiceName: "Manicure integration",
-        bookedServiceCategory: "Integración",
+        bookedServiceCategory: "Pruebas",
         bookedPriceCents: 45000,
         bookedDurationMinutes: 120,
         bookedDepositCents: 0,
       },
     });
-    expect((await call(serviceDelete(json("DELETE", { id: catalog.serviceAId })))).body.code).toBe("SERVICE_HAS_APPOINTMENTS");
+    const removed = await call<{ archived: boolean }>(serviceDelete(json("DELETE", { id: catalog.serviceAId })));
+    expect(removed).toMatchObject({ status: 200, body: { archived: true } });
+    const row = await db.service.findUniqueOrThrow({ where: { id: catalog.serviceAId } });
+    expect(row.active).toBe(false);
+    expect(row.archivedAt).toBeInstanceOf(Date);
+    const listed = await call<{ services: { id: string }[] }>(serviceGet(new Request(`${ORIGIN}/api/admin/services`)));
+    expect(listed.body.services.map((item) => item.id)).not.toContain(catalog.serviceAId);
+    expect((await publicCatalog()).categories.flatMap((category) => [...category.services, ...category.subcategories.flatMap((sub) => sub.services)]).map((service) => service.id)).not.toContain(catalog.serviceAId);
+    expect((await db.appointment.findUniqueOrThrow({ where: { id: appointment.id } })).serviceId).toBe(catalog.serviceAId);
+    expect((await call(serviceDelete(json("DELETE", { id: catalog.serviceAId })))).status).toBe(404);
+    expect((await call(servicePatch(json("PATCH", { id: catalog.serviceAId, active: true })))).status).toBe(404);
   });
+
   it("the gallery: owner and manager upload real photos (newest first), reorder and delete; clients see them in that order", async () => {
     await db.galleryPhoto.deleteMany();
     expect((await call(galleryUpload())).body.code).toBe("PHOTO_STORAGE_NOT_CONFIGURED");

@@ -9,7 +9,8 @@ const servicesData = [
   {
     id: "seed-manicure-gel",
     name: "Manicure gel",
-    categoryId: "seed-cat-gel",
+    categoryId: "seed-cat-manos",
+    subcategoryId: "seed-sub-gel",
     description: "Preparación, forma y gel semipermanente con acabado de larga duración.",
     priceCents: 45000,
     durationMinutes: 60,
@@ -19,7 +20,8 @@ const servicesData = [
   {
     id: "seed-pedicure-spa",
     name: "Pedicure spa",
-    categoryId: "seed-cat-pedicure",
+    categoryId: "seed-cat-pies",
+    subcategoryId: "seed-sub-pedicure",
     description: "Pedicure completo con exfoliación, hidratación y esmaltado.",
     priceCents: 55000,
     durationMinutes: 75,
@@ -29,7 +31,8 @@ const servicesData = [
   {
     id: "seed-acrilicas",
     name: "Uñas acrílicas",
-    categoryId: "seed-cat-extensiones",
+    categoryId: "seed-cat-manos",
+    subcategoryId: "seed-sub-extensiones",
     description: "Set completo de acrílico, limado y color liso.",
     priceCents: 75000,
     durationMinutes: 120,
@@ -39,7 +42,8 @@ const servicesData = [
   {
     id: "seed-retiro-gel",
     name: "Retiro de gel",
-    categoryId: "seed-cat-retiros",
+    categoryId: "seed-cat-manos",
+    subcategoryId: "seed-sub-retiros",
     description: "Retiro seguro de gel con cuidado de la uña natural.",
     priceCents: 18000,
     durationMinutes: 30,
@@ -48,13 +52,16 @@ const servicesData = [
   },
 ];
 
+// Categories and subcategories are two separate lists; a service picks one of each.
 const categoriesData = [
-  { id: "seed-cat-manos", name: "Manos", parentId: null, sortOrder: 10 },
-  { id: "seed-cat-pies", name: "Pies", parentId: null, sortOrder: 20 },
-  { id: "seed-cat-gel", name: "Gel", parentId: "seed-cat-manos", sortOrder: 10 },
-  { id: "seed-cat-extensiones", name: "Extensiones", parentId: "seed-cat-manos", sortOrder: 20 },
-  { id: "seed-cat-retiros", name: "Retiros", parentId: "seed-cat-manos", sortOrder: 30 },
-  { id: "seed-cat-pedicure", name: "Pedicure", parentId: "seed-cat-pies", sortOrder: 10 },
+  { id: "seed-cat-manos", name: "Manos", sortOrder: 10 },
+  { id: "seed-cat-pies", name: "Pies", sortOrder: 20 },
+];
+const subcategoriesData = [
+  { id: "seed-sub-gel", name: "Gel", sortOrder: 10 },
+  { id: "seed-sub-extensiones", name: "Extensiones", sortOrder: 20 },
+  { id: "seed-sub-retiros", name: "Retiros", sortOrder: 30 },
+  { id: "seed-sub-pedicure", name: "Pedicure", sortOrder: 40 },
 ];
 
 const techniciansData = [
@@ -84,6 +91,9 @@ async function seedCatalog() {
 
   for (const category of categoriesData) {
     await prisma.serviceCategory.upsert({ where: { id: category.id }, create: category, update: {} });
+  }
+  for (const subcategory of subcategoriesData) {
+    await prisma.serviceSubcategory.upsert({ where: { id: subcategory.id }, create: subcategory, update: {} });
   }
 
   const services: Awaited<ReturnType<typeof prisma.service.upsert>>[] = [];

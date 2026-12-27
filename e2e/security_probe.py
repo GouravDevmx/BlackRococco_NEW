@@ -111,7 +111,7 @@ check("technician can log in after changing the temporary password", changed.sta
 # the salon's time zone and hours. Changing settings is owner-only and checked below.
 # Specialists read the menu and the team (the agenda needs them) but change neither.
 closed = [("GET", "/api/admin/staff"), ("GET", "/api/admin/customers"), ("GET", "/api/admin/notifications"), ("PATCH", "/api/admin/notifications"),
-          ("PATCH", "/api/admin/settings"), ("POST", "/api/admin/categories"), ("POST", "/api/admin/services"), ("POST", "/api/admin/services/photos"),
+          ("PATCH", "/api/admin/settings"), ("POST", "/api/admin/categories"), ("DELETE", "/api/admin/categories"), ("POST", "/api/admin/subcategories"), ("PATCH", "/api/admin/subcategories"), ("DELETE", "/api/admin/subcategories"), ("POST", "/api/admin/services"), ("DELETE", "/api/admin/services"), ("POST", "/api/admin/services/photos"),
           ("POST", "/api/admin/gallery"), ("DELETE", "/api/admin/gallery"),
           ("POST", "/api/admin/bundles"), ("PATCH", "/api/admin/bundles"), ("DELETE", "/api/admin/bundles"),
           ("POST", "/api/admin/technicians"), ("POST", "/api/admin/time-off"), ("POST", "/api/admin/staff")]

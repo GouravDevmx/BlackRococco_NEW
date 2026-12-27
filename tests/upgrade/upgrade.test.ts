@@ -10,10 +10,12 @@ import { getSalonSettings } from "../../lib/settings";
  * Run by scripts/upgrade-check.sh (UPGRADE_CHECK=true) against a disposable database.
  */
 describe("upgrade from 1.4.x data", () => {
-  it("existing services sit under 'Servicios' with one subcategory per old category, and clients still see them", async () => {
-    const top = await db.serviceCategory.findMany({ where: { parentId: null } });
-    expect(top.map((category) => category.name)).toEqual(["Servicios"]);
-    const subs = await db.serviceCategory.findMany({ where: { parentId: top[0].id }, orderBy: { sortOrder: "asc" }, include: { services: { orderBy: { id: "asc" } } } });
+  it("existing services sit in 'Servicios', each old category is now a subcategory of the separate list, and clients still see them", async () => {
+    const categories = await db.serviceCategory.findMany({ include: { services: { select: { id: true } } } });
+    expect(categories.map((category) => [category.name, category.parentId, category.services.map((service) => service.id).sort()])).toEqual([
+      ["Servicios", null, ["legacy-s1", "legacy-s2", "legacy-s3"]],
+    ]);
+    const subs = await db.serviceSubcategory.findMany({ orderBy: { sortOrder: "asc" }, include: { services: { orderBy: { id: "asc" } } } });
     expect(subs.map((sub) => [sub.name, sub.services.map((service) => service.id)])).toEqual([
       ["Manicura Rusa", ["legacy-s1", "legacy-s2"]],
       ["Pedicura", ["legacy-s3"]],
@@ -52,8 +54,8 @@ describe("upgrade from 1.4.x data", () => {
 
   it("new tables are closed to the public Supabase API", async () => {
     const tables = await db.$queryRaw<{ relname: string; relrowsecurity: boolean }[]>`
-      SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('GalleryPhoto', 'ServiceBundle', 'ServiceBundleItem', 'ServiceCategory', 'ServicePhoto') ORDER BY relname`;
-    expect(tables).toEqual(["GalleryPhoto", "ServiceBundle", "ServiceBundleItem", "ServiceCategory", "ServicePhoto"].map((relname) => ({ relname, relrowsecurity: true })));
+      SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('GalleryPhoto', 'ServiceBundle', 'ServiceBundleItem', 'ServiceCategory', 'ServicePhoto', 'ServiceSubcategory') ORDER BY relname`;
+    expect(tables).toEqual(["GalleryPhoto", "ServiceBundle", "ServiceBundleItem", "ServiceCategory", "ServicePhoto", "ServiceSubcategory"].map((relname) => ({ relname, relrowsecurity: true })));
   });
 
   it("1.7 turns the old per-service deposits into one salon rule (the average share, rounded to 5 %) and starts with no bundles", async () => {

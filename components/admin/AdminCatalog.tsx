@@ -6,10 +6,11 @@ import { useLoad } from "@/lib/use-load";
 import { userMessage } from "@/lib/user-message";
 import { adminApi, money } from "./api";
 import { uploadPhotos } from "./photo-resize";
-import type { AdminBundle, AdminCategory, AdminService, AdminTechnician } from "./types";
+import type { AdminBundle, AdminCategory, AdminService, AdminSubcategory, AdminTechnician } from "./types";
 
 const MAX_PHOTOS = 6;
-type ServiceDraft = { id?: string; name: string; categoryId: string; description: string; durationMinutes: number; price: string; active: boolean };
+/** `subcategoryId` is "" for none. */
+type ServiceDraft = { id?: string; name: string; categoryId: string; subcategoryId: string; description: string; durationMinutes: number; price: string; active: boolean };
 type BundleDraft = { id?: string; name: string; description: string; price: string; serviceIds: string[]; active: boolean };
 const json = (method: string, body: unknown) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const pesos = (cents: number) => (cents / 100).toString();
@@ -20,6 +21,8 @@ const DURATIONS = Array.from({ length: 24 }, (_, index) => (index + 1) * 15);
 
 export default function AdminCatalog({ locale, currency }: { locale: string; currency: string }) {
   const [categories, setCategories] = useState<AdminCategory[]>([]);
+  const [subcategories, setSubcategories] = useState<AdminSubcategory[]>([]);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [services, setServices] = useState<AdminService[]>([]);
   const [bundles, setBundles] = useState<AdminBundle[]>([]);
   const [technicians, setTechnicians] = useState<AdminTechnician[]>([]);
@@ -33,13 +36,14 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
 
   const load = useCallback(async () => {
     try {
-      const [catalog, list, packs, team] = await Promise.all([
+      const [catalog, subs, list, packs, team] = await Promise.all([
         adminApi<{ categories: AdminCategory[] }>("/api/admin/categories"),
+        adminApi<{ subcategories: AdminSubcategory[] }>("/api/admin/subcategories"),
         adminApi<{ services: AdminService[]; photoStorageReady: boolean }>("/api/admin/services"),
         adminApi<{ bundles: AdminBundle[] }>("/api/admin/bundles"),
         adminApi<{ technicians: AdminTechnician[] }>("/api/admin/technicians"),
       ]);
-      setCategories(catalog.categories); setServices(list.services); setPhotosReady(list.photoStorageReady);
+      setCategories(catalog.categories); setSubcategories(subs.subcategories); setServices(list.services); setPhotosReady(list.photoStorageReady);
       setBundles(packs.bundles); setTechnicians(team.technicians);
     } catch (reason) {
       setError(userMessage(reason, "No se pudo cargar el menú de servicios."));
@@ -71,7 +75,7 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
   async function saveService(event: React.FormEvent) {
     event.preventDefault();
     if (!draft) return;
-    const body = { name: draft.name, categoryId: draft.categoryId, description: draft.description.trim() || null, durationMinutes: draft.durationMinutes, priceCents: cents(draft.price), active: draft.active };
+    const body = { name: draft.name, categoryId: draft.categoryId, subcategoryId: draft.subcategoryId || null, description: draft.description.trim() || null, durationMinutes: draft.durationMinutes, priceCents: cents(draft.price), active: draft.active };
     let savedId = draft.id;
     const ok = await run(async () => {
       if (draft.id) await adminApi("/api/admin/services", json("PATCH", { id: draft.id, ...body }));
@@ -115,23 +119,21 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
     void run(() => adminApi("/api/admin/services/photos", json("PATCH", { serviceId: service.id, photoIds: ids })));
   }
 
-  const tops = categories.filter((category) => !category.parentId);
-  const subsOf = (id: string) => categories.filter((category) => category.parentId === id);
   const servicesIn = (id: string) => services.filter((service) => service.categoryId === id);
-  const mainOf = (service: AdminService) => {
-    const category = categories.find((item) => item.id === service.categoryId);
-    return category?.parentId ?? category?.id ?? "";
-  };
-  const categoryName = (id: string) => {
-    const category = categories.find((item) => item.id === id);
-    const parent = category?.parentId ? categories.find((item) => item.id === category.parentId) : null;
-    return parent ? `${parent.name} › ${category?.name}` : category?.name ?? "";
+  const mainOf = (service: AdminService) => service.categoryId;
+  /** A category's services grouped by subcategory, in the subcategories' order; those without one first. */
+  const groupsOf = (categoryId: string) => {
+    const list = servicesIn(categoryId);
+    return [
+      { sub: null as AdminSubcategory | null, services: list.filter((service) => !service.subcategoryId) },
+      ...subcategories.map((sub) => ({ sub, services: list.filter((service) => service.subcategoryId === sub.id) })),
+    ].filter((group) => group.services.length);
   };
   const bookable = (id: string) => technicians.some((technician) => technician.active && technician.schedules.length && technician.services.some((item) => item.serviceId === id));
   const editing = draft?.id ? services.find((service) => service.id === draft.id) : null;
-  const newDraft = (): ServiceDraft => ({ name: "", categoryId: tops[0]?.id ?? "", description: "", durationMinutes: 60, price: "", active: true });
+  const newDraft = (categoryId = categories[0]?.id ?? ""): ServiceDraft => ({ name: "", categoryId, subcategoryId: "", description: "", durationMinutes: 60, price: "", active: true });
   const editDraft = (service: AdminService): ServiceDraft => ({
-    id: service.id, name: service.name, categoryId: service.categoryId, description: service.description || "", durationMinutes: service.durationMinutes, price: pesos(service.priceCents), active: service.active,
+    id: service.id, name: service.name, categoryId: service.categoryId, subcategoryId: service.subcategoryId ?? "", description: service.description || "", durationMinutes: service.durationMinutes, price: pesos(service.priceCents), active: service.active,
   });
   const bundleFacts = (serviceIds: string[]) => {
     const parts = serviceIds.map((id) => services.find((service) => service.id === id)).filter((service): service is AdminService => Boolean(service));
@@ -157,7 +159,7 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
           <div className="row-actions">
             <button type="button" className="icon-button" disabled={!index} onClick={() => move(list, index, -1)} aria-label={`Subir ${service.name}`}>↑</button>
             <button type="button" className="icon-button" disabled={index === list.length - 1} onClick={() => move(list, index, 1)} aria-label={`Bajar ${service.name}`}>↓</button>
-            <button type="button" className="button secondary small" onClick={() => setDraft(editDraft(service))}>Editar</button>
+            <button type="button" className="button secondary small" onClick={() => { setConfirmDelete(false); setDraft(editDraft(service)); }}>Editar</button>
           </div>
         </li>
       ))}
@@ -167,10 +169,10 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
   return (
     <div className="admin-section">
       <div className="section-toolbar">
-        <div><h2>Servicios</h2><p>Tu menú y tus paquetes. Las categorías se crean en Configuración.</p></div>
-        {tops.length ? (
+        <div><h2>Servicios</h2><p>Tu menú y tus paquetes. Las categorías y subcategorías se crean en Configuración.</p></div>
+        {categories.length ? (
           <div className="row-actions">
-            <button type="button" className="button" onClick={() => setDraft(newDraft())}>+ Nuevo servicio</button>
+            <button type="button" className="button" onClick={() => { setConfirmDelete(false); setDraft(newDraft()); }}>+ Nuevo servicio</button>
             {services.length >= 2 ? <button type="button" className="button secondary" onClick={() => setBundleDraft({ name: "", description: "", price: "", serviceIds: [], active: true })}>+ Nuevo paquete</button> : null}
           </div>
         ) : null}
@@ -182,29 +184,30 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
         <div className="notice notice-warm" key={service.id}>Nadie con horario realiza «{service.name}», así que tus clientas no lo ven. Revisa en Equipo quién lo hace y sus horarios.</div>
       ))}
 
-      {!tops.length ? (
+      {!categories.length ? (
         <div className="empty-state"><strong>Primero crea tus categorías</strong><span>Ve a Configuración › Categorías y crea, por ejemplo, «Manos» y «Pies». Después vuelve aquí para agregar servicios.</span></div>
       ) : null}
 
-      {tops.map((top) => {
-        const direct = servicesIn(top.id);
-        const subs = subsOf(top.id).filter((sub) => servicesIn(sub.id).length);
+      {categories.map((category) => {
+        const groups = groupsOf(category.id);
         return (
-          <section className={`panel catalog-category ${top.active ? "" : "muted"}`} key={top.id}>
-            <header className="catalog-head"><h3>{top.name}{top.active ? "" : " (oculta)"}</h3></header>
-            {direct.length ? serviceList(direct) : null}
-            {subs.map((sub) => (
-              <div className={`catalog-sub ${sub.active ? "" : "muted"}`} key={sub.id}>
-                <header className="catalog-head"><h4>{sub.name}{sub.active ? "" : " (oculta)"}</h4></header>
-                {serviceList(servicesIn(sub.id))}
+          <section className={`panel catalog-category ${category.active ? "" : "muted"}`} key={category.id}>
+            <header className="catalog-head">
+              <h3>{category.name}{category.active ? "" : " (oculta)"}</h3>
+              <button type="button" className="text-button small" onClick={() => { setConfirmDelete(false); setDraft(newDraft(category.id)); }}>+ Servicio en {category.name}</button>
+            </header>
+            {groups.map((group) => group.sub ? (
+              <div className={`catalog-sub ${group.sub.active ? "" : "muted"}`} key={group.sub.id}>
+                <header className="catalog-head"><h4>{group.sub.name}{group.sub.active ? "" : " (oculta)"}</h4></header>
+                {serviceList(group.services)}
               </div>
-            ))}
-            {!direct.length && !subs.length ? <p className="muted">Aún no hay servicios en {top.name}.</p> : null}
+            ) : <div key="direct">{serviceList(group.services)}</div>)}
+            {!groups.length ? <p className="muted">Aún no hay servicios en {category.name}.</p> : null}
           </section>
         );
       })}
 
-      {tops.length ? (
+      {categories.length ? (
         <section className="panel catalog-category" aria-labelledby="bundles-title">
           <header className="catalog-head"><h3 id="bundles-title">Paquetes</h3></header>
           <p className="muted">Servicios que se reservan juntos a un precio especial. Si son de categorías distintas (Manos y Pies), se hacen al mismo tiempo.</p>
@@ -236,11 +239,19 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
           <form className="panel form-stack drawer-panel" onSubmit={saveService}>
             <div className="panel-title"><h3>{draft.id ? "Editar servicio" : "Nuevo servicio"}</h3><button type="button" className="icon-button" onClick={() => setDraft(null)} aria-label="Cerrar">×</button></div>
             <label>Nombre<input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} required minLength={2} maxLength={100} placeholder="Por ejemplo, Gelish" /></label>
-            <label>Categoría
-              <select value={draft.categoryId} onChange={(event) => setDraft({ ...draft, categoryId: event.target.value })} required>
-                {tops.flatMap((top) => [top, ...subsOf(top.id)]).map((category) => <option value={category.id} key={category.id}>{categoryName(category.id)}</option>)}
-              </select>
-            </label>
+            <div className="field-grid two-columns">
+              <label>Categoría
+                <select value={draft.categoryId} onChange={(event) => setDraft({ ...draft, categoryId: event.target.value })} required>
+                  {categories.map((category) => <option value={category.id} key={category.id}>{category.name}{category.active ? "" : " (oculta)"}</option>)}
+                </select>
+              </label>
+              <label>Subcategoría
+                <select value={draft.subcategoryId} onChange={(event) => setDraft({ ...draft, subcategoryId: event.target.value })}>
+                  <option value="">Sin subcategoría</option>
+                  {subcategories.map((sub) => <option value={sub.id} key={sub.id}>{sub.name}{sub.active ? "" : " (oculta)"}</option>)}
+                </select>
+              </label>
+            </div>
             <div className="field-grid two-columns">
               <label>Precio ($)<input type="number" min={0} step="0.01" inputMode="decimal" value={draft.price} onChange={(event) => setDraft({ ...draft, price: event.target.value })} required /></label>
               <label>Duración
@@ -279,8 +290,19 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
                 ) : null}
               </section>
             ) : null}
-            {editing ? (
-              <button type="button" className="button danger-ghost small" onClick={() => void run(() => adminApi("/api/admin/services", json("DELETE", { id: editing.id })), "Servicio eliminado.").then((ok) => ok && setDraft(null))}>Eliminar servicio</button>
+            {editing && !confirmDelete ? (
+              <button type="button" className="button danger-ghost small" onClick={() => setConfirmDelete(true)}>Eliminar servicio</button>
+            ) : null}
+            {editing && confirmDelete ? (
+              <div className="confirm-row" role="group" aria-label="Confirmar eliminación">
+                <span>¿Eliminar «{editing.name}»? Las citas que ya tiene lo seguirán mostrando.</span>
+                <button type="button" className="button danger small" onClick={() => void run(async () => {
+                  const result = await adminApi<{ archived: boolean }>("/api/admin/services", json("DELETE", { id: editing.id }));
+                  setConfirmDelete(false);
+                  return result;
+                }, "Servicio eliminado.").then((ok) => ok && setDraft(null))}>Sí, eliminar</button>
+                <button type="button" className="button ghost small" onClick={() => setConfirmDelete(false)}>Cancelar</button>
+              </div>
             ) : null}
           </form>
         </div>
@@ -295,12 +317,12 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
               <label>Nombre<input value={bundleDraft.name} onChange={(event) => setBundleDraft({ ...bundleDraft, name: event.target.value })} required minLength={2} maxLength={100} placeholder="Por ejemplo, Manos y pies" /></label>
               <fieldset className="checkbox-group">
                 <legend>Servicios del paquete</legend>
-                {tops.map((top) => {
-                  const list = [top, ...subsOf(top.id)].flatMap((category) => servicesIn(category.id));
+                {categories.map((category) => {
+                  const list = groupsOf(category.id).flatMap((group) => group.services);
                   if (!list.length) return null;
                   return (
-                    <div key={top.id} className="bundle-pick">
-                      <strong>{top.name}</strong>
+                    <div key={category.id} className="bundle-pick">
+                      <strong>{category.name}</strong>
                       <div className="bundle-chips">
                         {list.map((service) => {
                           const checked = bundleDraft.serviceIds.includes(service.id);

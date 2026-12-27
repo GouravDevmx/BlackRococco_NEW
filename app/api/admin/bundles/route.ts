@@ -24,7 +24,7 @@ function invalid(message = "Revisa los datos del paquete.") {
 async function bundleServices(ids: string[]) {
   const unique = [...new Set(ids)];
   if (unique.length !== ids.length) throw invalid("Cada servicio va una sola vez en el paquete.");
-  if ((await db.service.count({ where: { id: { in: unique } } })) !== unique.length) throw invalid("Uno de los servicios ya no existe.");
+  if ((await db.service.count({ where: { id: { in: unique }, archivedAt: null } })) !== unique.length) throw invalid("Uno de los servicios ya no existe.");
   return unique;
 }
 

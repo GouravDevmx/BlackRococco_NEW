@@ -4,9 +4,10 @@ import { useCallback, useState } from "react";
 import { useLoad } from "@/lib/use-load";
 import { userMessage } from "@/lib/user-message";
 import { adminApi } from "./api";
-import type { AdminCategory, AdminService } from "./types";
+import type { AdminCategory, AdminService, AdminSubcategory } from "./types";
 
 const json = (method: string, body: unknown) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const servicesWord = (count: number) => (count === 1 ? "1 servicio" : `${count} servicios`);
 
 /** Inline rename: the name turns into a field with Guardar / Cancelar. */
 function NameEditor({ value, onSave, onCancel }: { value: string; onSave: (name: string) => void; onCancel: () => void }) {
@@ -20,25 +21,54 @@ function NameEditor({ value, onSave, onCancel }: { value: string; onSave: (name:
   );
 }
 
+type Kind = "category" | "subcategory";
+type Item = AdminCategory | AdminSubcategory;
+
+const copy = {
+  category: {
+    title: "Categorías",
+    help: "Las grandes secciones de tu menú, por ejemplo Manos y Pies. Servicios de categorías distintas se hacen al mismo tiempo, con dos especialistas.",
+    add: "+ Nueva categoría",
+    placeholder: "Por ejemplo, Manos",
+    empty: "Aún no hay categorías. Empieza con «Manos» y «Pies».",
+    created: "Categoría creada.",
+    deleted: "Categoría eliminada.",
+    endpoint: "/api/admin/categories",
+  },
+  subcategory: {
+    title: "Subcategorías",
+    help: "Opcionales. Agrupan servicios dentro de cualquier categoría, por ejemplo Gelish o Manicura rusa. Una misma subcategoría sirve en Manos y en Pies.",
+    add: "+ Nueva subcategoría",
+    placeholder: "Por ejemplo, Gelish",
+    empty: "Aún no hay subcategorías. Puedes trabajar sin ellas.",
+    created: "Subcategoría creada.",
+    deleted: "Subcategoría eliminada.",
+    endpoint: "/api/admin/subcategories",
+  },
+} as const;
+
 /**
- * The menu's structure, kept in Configuración: main categories (Manos, Pies) and,
- * if wanted, subcategories. Servicios only picks from this list.
+ * The menu's building blocks, kept in Configuración: a list of categories and a separate
+ * list of subcategories. In Servicios each service picks one category and, if wanted, one subcategory.
  */
 export default function AdminCategories() {
   const [categories, setCategories] = useState<AdminCategory[]>([]);
+  const [subcategories, setSubcategories] = useState<AdminSubcategory[]>([]);
   const [services, setServices] = useState<AdminService[]>([]);
   const [renaming, setRenaming] = useState("");
-  const [adding, setAdding] = useState<{ parentId: string | null } | null>(null);
+  const [adding, setAdding] = useState<Kind | null>(null);
+  const [deleting, setDeleting] = useState<{ kind: Kind; id: string; moveTo: string } | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const [catalog, list] = await Promise.all([
+      const [main, subs, list] = await Promise.all([
         adminApi<{ categories: AdminCategory[] }>("/api/admin/categories"),
+        adminApi<{ subcategories: AdminSubcategory[] }>("/api/admin/subcategories"),
         adminApi<{ services: AdminService[] }>("/api/admin/services"),
       ]);
-      setCategories(catalog.categories); setServices(list.services);
+      setCategories(main.categories); setSubcategories(subs.subcategories); setServices(list.services);
     } catch (reason) {
       setError(userMessage(reason, "No se pudieron cargar las categorías."));
     }
@@ -58,81 +88,108 @@ export default function AdminCategories() {
     }
   }
 
-  function move(list: AdminCategory[], index: number, direction: -1 | 1) {
+  function move(kind: Kind, list: Item[], index: number, direction: -1 | 1) {
     if (!list[index + direction]) return;
     const ordered = list.map((item, position) => ({ id: item.id, sortOrder: (position + 1) * 10 }));
     [ordered[index].sortOrder, ordered[index + direction].sortOrder] = [ordered[index + direction].sortOrder, ordered[index].sortOrder];
-    void run(() => Promise.all(ordered.map((item) => adminApi("/api/admin/categories", json("PATCH", item)))));
+    void run(() => Promise.all(ordered.map((item) => adminApi(copy[kind].endpoint, json("PATCH", item)))));
   }
 
-  const tops = categories.filter((category) => !category.parentId);
-  const subsOf = (id: string) => categories.filter((category) => category.parentId === id);
-  const direct = (id: string) => services.filter((service) => service.categoryId === id).length;
-  // A main category counts its own services and those of its subcategories.
-  const count = (id: string) => direct(id) + subsOf(id).reduce((total, sub) => total + direct(sub.id), 0);
+  const count = (kind: Kind, id: string) => services.filter((service) => (kind === "category" ? service.categoryId : service.subcategoryId) === id).length;
 
-  const row = (category: AdminCategory, list: AdminCategory[], index: number) => {
-    const isTop = !category.parentId;
-    const used = direct(category.id) + (isTop ? subsOf(category.id).length : 0);
+  function deleteRow(kind: Kind, item: Item) {
+    const used = count(kind, item.id);
+    if (!deleting || deleting.id !== item.id) return null;
+    const others = categories.filter((category) => category.id !== item.id);
+    const remove = (body: Record<string, unknown>) => void run(() => adminApi(copy[kind].endpoint, json("DELETE", body)), copy[kind].deleted).then((ok) => ok && setDeleting(null));
     return (
-      <div className={`category-row ${category.active ? "" : "muted"}`}>
-        {renaming === category.id ? (
-          <NameEditor value={category.name} onCancel={() => setRenaming("")} onSave={(name) => void run(() => adminApi("/api/admin/categories", json("PATCH", { id: category.id, name }))).then((ok) => ok && setRenaming(""))} />
+      <div className="confirm-row" role="group" aria-label={`Eliminar ${item.name}`}>
+        {kind === "subcategory" ? (
+          <>
+            <span>{used ? `Sus ${servicesWord(used)} se quedan en su categoría, sin subcategoría.` : `¿Eliminar «${item.name}»?`}</span>
+            <button type="button" className="button danger small" onClick={() => remove({ id: item.id })}>Sí, eliminar</button>
+          </>
+        ) : !used ? (
+          <>
+            <span>¿Eliminar «{item.name}»?</span>
+            <button type="button" className="button danger small" onClick={() => remove({ id: item.id })}>Sí, eliminar</button>
+          </>
+        ) : others.length ? (
+          <>
+            <label>Tiene {servicesWord(used)}. Muévelos a
+              <select value={deleting.moveTo} onChange={(event) => setDeleting({ ...deleting, moveTo: event.target.value })}>
+                {others.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}
+              </select>
+            </label>
+            <button type="button" className="button danger small" onClick={() => remove({ id: item.id, moveTo: deleting.moveTo || others[0].id })}>Mover y eliminar</button>
+          </>
         ) : (
-          <span className="category-name">
-            {isTop ? <strong>{category.name}</strong> : <span>{category.name}</span>}
-            <small>{count(category.id) === 1 ? "1 servicio" : `${count(category.id)} servicios`}{category.active ? "" : ", oculta"}</small>
-          </span>
+          <span>Tiene {servicesWord(used)}. Crea otra categoría para moverlos, o elimina esos servicios en Servicios.</span>
         )}
-        <div className="row-actions">
-          <button type="button" className="icon-button" disabled={!index} onClick={() => move(list, index, -1)} aria-label={`Subir ${category.name}`}>↑</button>
-          <button type="button" className="icon-button" disabled={index === list.length - 1} onClick={() => move(list, index, 1)} aria-label={`Bajar ${category.name}`}>↓</button>
-          <button type="button" className="button ghost small" onClick={() => setRenaming(category.id)}>Renombrar</button>
-          <button type="button" className="button ghost small" onClick={() => void run(() => adminApi("/api/admin/categories", json("PATCH", { id: category.id, active: !category.active })))}>{category.active ? "Ocultar" : "Mostrar"}</button>
-          {!used ? <button type="button" className="button danger-ghost small" onClick={() => void run(() => adminApi("/api/admin/categories", json("DELETE", { id: category.id })), "Categoría eliminada.")}>Eliminar</button> : null}
-        </div>
+        <button type="button" className="button ghost small" onClick={() => setDeleting(null)}>Cancelar</button>
       </div>
     );
-  };
+  }
+
+  function section(kind: Kind, list: Item[]) {
+    const text = copy[kind];
+    return (
+      <section className="panel form-stack" aria-labelledby={`${kind}-title`}>
+        <div className="panel-title">
+          <div>
+            <h3 id={`${kind}-title`}>{text.title}</h3>
+            <p className="muted">{text.help}</p>
+          </div>
+          <button type="button" className="button secondary" onClick={() => { setAdding(kind); setDeleting(null); }}>{text.add}</button>
+        </div>
+        {adding === kind ? (
+          <form className="inline-edit" onSubmit={(event) => {
+            event.preventDefault();
+            const name = String(new FormData(event.currentTarget).get("name") || "").trim();
+            void run(() => adminApi(text.endpoint, json("POST", { name })), text.created).then((ok) => ok && setAdding(null));
+          }}>
+            <label>{kind === "category" ? "Nueva categoría" : "Nueva subcategoría"}
+              <input name="name" minLength={2} maxLength={60} required autoFocus placeholder={text.placeholder} />
+            </label>
+            <button className="button">Crear</button>
+            <button type="button" className="button ghost" onClick={() => setAdding(null)}>Cancelar</button>
+          </form>
+        ) : null}
+        {!list.length && adding !== kind ? <p className="muted">{text.empty}</p> : null}
+        <ul className="category-list">
+          {list.map((item, index) => (
+            <li key={item.id}>
+              <div className={`category-row ${item.active ? "" : "muted"}`}>
+                {renaming === item.id ? (
+                  <NameEditor value={item.name} onCancel={() => setRenaming("")} onSave={(name) => void run(() => adminApi(text.endpoint, json("PATCH", { id: item.id, name }))).then((ok) => ok && setRenaming(""))} />
+                ) : (
+                  <span className="category-name">
+                    <strong>{item.name}</strong>
+                    <small>{servicesWord(count(kind, item.id))}{item.active ? "" : ", oculta"}</small>
+                  </span>
+                )}
+                <div className="row-actions">
+                  <button type="button" className="icon-button" disabled={!index} onClick={() => move(kind, list, index, -1)} aria-label={`Subir ${item.name}`}>↑</button>
+                  <button type="button" className="icon-button" disabled={index === list.length - 1} onClick={() => move(kind, list, index, 1)} aria-label={`Bajar ${item.name}`}>↓</button>
+                  <button type="button" className="button ghost small" onClick={() => setRenaming(item.id)}>Renombrar</button>
+                  <button type="button" className="button ghost small" onClick={() => void run(() => adminApi(text.endpoint, json("PATCH", { id: item.id, active: !item.active })))}>{item.active ? "Ocultar" : "Mostrar"}</button>
+                  <button type="button" className="button danger-ghost small" onClick={() => setDeleting({ kind, id: item.id, moveTo: categories.find((category) => category.id !== item.id)?.id ?? "" })}>Eliminar</button>
+                </div>
+              </div>
+              {deleteRow(kind, item)}
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  }
 
   return (
-    <section className="panel form-stack" aria-labelledby="categories-title">
-      <div className="panel-title">
-        <div>
-          <h3 id="categories-title">Categorías</h3>
-          <p className="muted">Tus categorías, por ejemplo Manos y Pies. Las subcategorías son opcionales. En Servicios solo eliges de esta lista. Servicios de categorías distintas se hacen al mismo tiempo, con dos especialistas.</p>
-        </div>
-        <button type="button" className="button secondary" onClick={() => setAdding({ parentId: null })}>+ Nueva categoría</button>
-      </div>
+    <div className="form-stack" id="menu-structure">
       {error ? <div className="alert error" role="alert">{error}</div> : null}
       {notice ? <div className="alert success" role="status">{notice}</div> : null}
-      {adding ? (
-        <form className="inline-edit" onSubmit={(event) => {
-          event.preventDefault();
-          const name = String(new FormData(event.currentTarget).get("name") || "").trim();
-          void run(() => adminApi("/api/admin/categories", json("POST", { name, parentId: adding.parentId })), adding.parentId ? "Subcategoría creada." : "Categoría creada.").then((ok) => ok && setAdding(null));
-        }}>
-          <label>{adding.parentId ? `Nueva subcategoría en ${categories.find((item) => item.id === adding.parentId)?.name}` : "Nueva categoría"}
-            <input name="name" minLength={2} maxLength={60} required autoFocus placeholder={adding.parentId ? "Por ejemplo, Gelish" : "Por ejemplo, Manos"} />
-          </label>
-          <button className="button">Crear</button>
-          <button type="button" className="button ghost" onClick={() => setAdding(null)}>Cancelar</button>
-        </form>
-      ) : null}
-      {!tops.length && !adding ? <p className="muted">Aún no hay categorías. Empieza con «Manos» y «Pies».</p> : null}
-      <ul className="category-list">
-        {tops.map((top, index) => (
-          <li key={top.id}>
-            {row(top, tops, index)}
-            {subsOf(top.id).length ? (
-              <ul className="category-subs">
-                {subsOf(top.id).map((sub, subIndex, subs) => <li key={sub.id}>{row(sub, subs, subIndex)}</li>)}
-              </ul>
-            ) : null}
-            <button type="button" className="text-button small" onClick={() => setAdding({ parentId: top.id })}>+ Subcategoría en {top.name}</button>
-          </li>
-        ))}
-      </ul>
-    </section>
+      {section("category", categories)}
+      {section("subcategory", subcategories)}
+    </div>
   );
 }

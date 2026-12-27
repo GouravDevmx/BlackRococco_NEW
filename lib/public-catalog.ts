@@ -16,12 +16,15 @@ export async function publicGallery(): Promise<CatalogPhoto[]> {
  * What clients can book: active categories, subcategories and services that at
  * least one active specialist with working hours offers, and bundles made only of
  * such services. Empty branches are left out, so a client never picks something that has no times.
+ * Inside each category, services are grouped by their subcategory (in the subcategories' order);
+ * services with no subcategory come first. A hidden subcategory hides its services.
  */
 export async function publicCatalog(): Promise<{ categories: CatalogCategory[]; technicians: CatalogTechnician[]; bundles: CatalogBundle[] }> {
-  const [categories, services, technicians, bundles] = await Promise.all([
+  const [categories, subcategories, services, technicians, bundles] = await Promise.all([
     db.serviceCategory.findMany({ where: { active: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
+    db.serviceSubcategory.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
     db.service.findMany({
-      where: { active: true },
+      where: { active: true, archivedAt: null },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       include: { photos: { orderBy: { sortOrder: "asc" } } },
     }),
@@ -41,15 +44,19 @@ export async function publicCatalog(): Promise<{ categories: CatalogCategory[]; 
     for (const { serviceId } of technician.services) bookableBy.set(serviceId, [...(bookableBy.get(serviceId) ?? []), technician.id]);
   }
   const activeCategory = new Map(categories.map((category) => [category.id, category]));
-  const byCategory = new Map<string, CatalogService[]>();
+  const subcategoryById = new Map(subcategories.map((sub) => [sub.id, sub]));
+  // Services by category, then by subcategory ("" = none).
+  const byCategory = new Map<string, Map<string, CatalogService[]>>();
   for (const service of services) {
     const technicianIds = bookableBy.get(service.id);
     const category = activeCategory.get(service.categoryId);
     if (!technicianIds?.length || !category) continue;
-    const root = category.parentId ? activeCategory.get(category.parentId) : category;
-    if (!root) continue;
-    byCategory.set(service.categoryId, [
-      ...(byCategory.get(service.categoryId) ?? []),
+    const sub = service.subcategoryId ? subcategoryById.get(service.subcategoryId) : undefined;
+    if (sub && !sub.active) continue;
+    const groups = byCategory.get(category.id) ?? new Map<string, CatalogService[]>();
+    const key = sub?.id ?? "";
+    groups.set(key, [
+      ...(groups.get(key) ?? []),
       {
         id: service.id,
         name: service.name,
@@ -58,21 +65,23 @@ export async function publicCatalog(): Promise<{ categories: CatalogCategory[]; 
         durationMinutes: service.durationMinutes,
         photos: service.photos.map((photo) => ({ url: photoUrl(photo.path), width: photo.width, height: photo.height })),
         technicianIds,
-        groupKey: root.id,
+        groupKey: category.id,
       },
     ]);
+    byCategory.set(category.id, groups);
   }
   const tree = categories
-    .filter((category) => !category.parentId)
-    .map((category) => ({
-      id: category.id,
-      name: category.name,
-      services: byCategory.get(category.id) ?? [],
-      subcategories: categories
-        .filter((sub) => sub.parentId === category.id)
-        .map((sub) => ({ id: sub.id, name: sub.name, services: byCategory.get(sub.id) ?? [] }))
-        .filter((sub) => sub.services.length),
-    }))
+    .map((category) => {
+      const groups = byCategory.get(category.id);
+      return {
+        id: category.id,
+        name: category.name,
+        services: groups?.get("") ?? [],
+        subcategories: subcategories
+          .filter((sub) => groups?.get(sub.id)?.length)
+          .map((sub) => ({ id: sub.id, name: sub.name, services: groups!.get(sub.id)! })),
+      };
+    })
     .filter((category) => category.services.length || category.subcategories.length);
   const offered = new Map(tree.flatMap((category) => categoryServices(category).map((service) => [service.id, service] as const)));
   const bookableBundles = bundles

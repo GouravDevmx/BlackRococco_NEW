@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { SalonSettings } from "@prisma/client";
-import { categoryLabel, categoryWithParent, mainCategory } from "../catalog";
+import { categoryLabel, mainCategory, serviceCategoryInclude } from "../catalog";
 import { db } from "../db";
 import { AppError } from "../errors";
 import { getSalonSettings } from "../settings";
@@ -159,7 +159,7 @@ export async function getAvailability(input: {
   const serviceIds = input.services.map((item) => item.serviceId);
   const serviceRows = await db.service.findMany({
     where: { id: { in: serviceIds }, active: true },
-    include: { category: categoryWithParent },
+    include: serviceCategoryInclude,
   });
   if (serviceRows.length !== serviceIds.length) {
     throw new AppError("Uno de los servicios ya no está disponible.", 400, "INVALID_SERVICE");
@@ -191,7 +191,7 @@ export async function getAvailability(input: {
     return {
       id: service.id,
       name: service.name,
-      category: categoryLabel(service.category),
+      category: categoryLabel(service),
       priceCents: priced.prices[index],
       durationMinutes: service.durationMinutes,
       depositCents: priced.deposits[index],
@@ -226,13 +226,13 @@ export async function nextOpenTime(serviceId: string, now = new Date()) {
   const cached = nextOpenCache.get(serviceId);
   if (cached && now.getTime() - cached.at < 60_000) return cached.value;
   const settings = await getSalonSettings();
-  const service = await db.service.findFirst({ where: { id: serviceId, active: true }, include: { category: categoryWithParent } });
+  const service = await db.service.findFirst({ where: { id: serviceId, active: true }, include: serviceCategoryInclude });
   let value: { serviceId: string; startAt: string } | null = null;
   if (service) {
     const planServices = [{
       id: service.id,
       name: service.name,
-      category: categoryLabel(service.category),
+      category: categoryLabel(service),
       priceCents: service.priceCents,
       durationMinutes: service.durationMinutes,
       depositCents: 0,
@@ -250,14 +250,26 @@ export async function nextOpenTime(serviceId: string, now = new Date()) {
 }
 
 /** The service clients book most (last 60 days), or the first one on the menu. */
-export async function popularServiceId(fallback: string | null) {
+/**
+ * The services clients book most (last 60 days, real visits, at least `minimum` each), most booked first.
+ * Used for the "Lo más pedido" mark; with too few bookings there is no mark at all.
+ */
+export async function popularServiceIds(limit = 2, minimum = 3) {
   const since = new Date(Date.now() - 60 * 86_400_000);
-  const [top] = await db.appointmentItem.groupBy({
-    by: ["serviceId"],
-    where: { startAt: { gte: since }, service: { active: true } },
-    _count: { serviceId: true },
-    orderBy: { _count: { serviceId: "desc" } },
-    take: 1,
-  });
-  return top?.serviceId ?? fallback;
+  const rows = await db.$queryRaw<{ serviceId: string }[]>`
+    SELECT i."serviceId"
+    FROM "AppointmentItem" i
+    JOIN "Appointment" a ON a."id" = i."appointmentId"
+    JOIN "Service" s ON s."id" = i."serviceId"
+    WHERE i."startAt" >= ${since} AND a."status" <> 'CANCELLED' AND s."active"
+    GROUP BY i."serviceId"
+    HAVING count(*) >= ${minimum}
+    ORDER BY count(*) DESC, i."serviceId" ASC
+    LIMIT ${limit}`;
+  return rows.map((row) => row.serviceId);
+}
+
+export async function popularServiceId(fallback: string | null) {
+  const [top] = await popularServiceIds(1, 1);
+  return top ?? fallback;
 }

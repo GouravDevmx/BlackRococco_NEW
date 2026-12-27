@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PhotoLightbox from "@/components/PhotoLightbox";
+import { ServiceSwatch } from "@/components/NailArt";
+import { bestBundleOffer, extraMinutes } from "@/lib/booking/upsell";
 import { sameVisit, type VisitRef } from "@/lib/booking/visit-match";
 import { depositFor, visitMinutes, type DepositRule } from "@/lib/booking/pricing";
 import { formatMoney } from "@/lib/format-money";
@@ -52,6 +54,7 @@ export default function BookingForm({
   initialServiceIds = [],
   initialBundleIds = [],
   initialDate,
+  popularIds = [],
 }: {
   categories: CatalogCategory[];
   bundles?: CatalogBundle[];
@@ -62,6 +65,8 @@ export default function BookingForm({
   initialServiceIds?: string[];
   initialBundleIds?: string[];
   initialDate?: string;
+  /** The services booked most lately (real visits): marked "Lo más pedido". */
+  popularIds?: string[];
 }) {
   const services = useMemo(() => {
     const all = new Map<string, CatalogService & { categoryId: string; categoryOrder: number }>();
@@ -102,6 +107,7 @@ export default function BookingForm({
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [lightbox, setLightbox] = useState<{ photos: CatalogPhoto[]; label: string; index: number } | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const managementToken = useRef("");
   const idempotencyKey = useRef("");
   const requestVersion = useRef(0);
@@ -372,6 +378,21 @@ export default function BookingForm({
   const category = categories.find((item) => item.id === categoryId) || categories[0];
   const tabs = [...categories.map((item) => ({ id: item.id, name: item.name, chosen: categoryServices(item).filter((service) => serviceIds.includes(service.id) && !inBundle.has(service.id)).length })),
     ...(bundles.length ? [{ id: BUNDLES_TAB, name: "Paquetes", chosen: bundleIds.length }] : [])];
+  const popular = new Set(popularIds);
+  const menuIndex = new Map([...services.keys()].map((id, index) => [id, index]));
+  // Selling more, from real menu data: the bundle that saves the most for what she chose…
+  const offer = step === "service" ? bestBundleOffer(selected.map((service) => service.id), bundleIds, bundles, services) : null;
+  // …and a category not in the visit yet with something another specialist can do meanwhile.
+  const fitsAlongside = (service: CatalogService) => lines.length > 0 && !parts.includes(service.groupKey) && extraMinutes(lineServices, service) === 0;
+  const sideCategory = lines.length ? categories.find((item) => !parts.includes(item.id) && categoryServices(item).some((service) => !inBundle.has(service.id) && fitsAlongside(service))) : undefined;
+  const savedCents = chosenBundles.reduce((total, bundle) => total + Math.max(0, bundle.regularPriceCents - bundle.priceCents), 0);
+  const bestSaving = Math.max(0, ...bundles.map((bundle) => bundle.regularPriceCents - bundle.priceCents));
+  const lowestBundle = bundles.length ? Math.min(...bundles.map((bundle) => bundle.priceCents)) : 0;
+  const nameList = (ids: string[]) => ids.map((id) => services.get(id)?.name).filter(Boolean).join(" y ");
+  function openCategory(id: string) {
+    setCategoryId(id);
+    panelRef.current?.scrollIntoView({ block: "start" });
+  }
   const serviceRow = (service: CatalogService) => {
     const chosen = serviceIds.includes(service.id) && !inBundle.has(service.id);
     const bundled = inBundle.get(service.id);
@@ -383,12 +404,18 @@ export default function BookingForm({
             <img src={cover.url} alt="" width={cover.width} height={cover.height} loading="lazy" />
             {service.photos.length > 1 ? <span>{service.photos.length}</span> : null}
           </button>
-        ) : <span className="bk-thumb empty" aria-hidden="true">{service.name.slice(0, 1)}</span>}
+        ) : <span className="bk-thumb empty" aria-hidden="true"><ServiceSwatch index={menuIndex.get(service.id) ?? 0} label="" /></span>}
         <button type="button" className="bk-pick" aria-pressed={chosen || Boolean(bundled)} disabled={Boolean(bundled)} onClick={() => toggleService(service.id)} data-service={service.id}>
           <span className="bk-pick-text">
             <strong>{service.name}</strong>
             {service.description ? <small>{service.description}</small> : null}
             <span className="bk-facts"><span>{minutes(service.durationMinutes)}</span><b>{money(service.priceCents)}</b></span>
+            {popular.has(service.id) || (!chosen && !bundled && fitsAlongside(service)) ? (
+              <span className="bk-tags">
+                {popular.has(service.id) ? <em className="bk-tag">Lo más pedido</em> : null}
+                {!chosen && !bundled && fitsAlongside(service) ? <em className="bk-tag fits">Sin tiempo extra</em> : null}
+              </span>
+            ) : null}
             {bundled ? <small className="bk-deposit-note">Incluido en tu paquete {bundled.name}</small> : null}
           </span>
           <span className="bk-check" aria-hidden="true">{chosen || bundled ? "✓" : "+"}</span>
@@ -408,7 +435,7 @@ export default function BookingForm({
             <img src={cover.url} alt="" width={cover.width} height={cover.height} loading="lazy" />
             {bundle.photos.length > 1 ? <span>{bundle.photos.length}</span> : null}
           </button>
-        ) : <span className="bk-thumb empty" aria-hidden="true">{bundle.name.slice(0, 1)}</span>}
+        ) : <span className="bk-thumb empty" aria-hidden="true"><ServiceSwatch index={services.size + bundles.indexOf(bundle)} label="" /></span>}
         <button type="button" className="bk-pick" aria-pressed={chosen} onClick={() => toggleBundle(bundle)} data-bundle={bundle.id}>
           <span className="bk-pick-text">
             <strong>{bundle.name}</strong>
@@ -443,7 +470,7 @@ export default function BookingForm({
       <div className="bk-layout">
         <div className="bk-main">
           {step === "service" ? (
-            <section className="bk-panel">
+            <section className="bk-panel" ref={panelRef}>
               <h2 className="bk-title">¿Qué te consentimos hoy?</h2>
               {tabs.length > 1 ? (
                 <div className="bk-cats" role="tablist" aria-label="Categorías">
@@ -453,6 +480,23 @@ export default function BookingForm({
                     </button>
                   ))}
                 </div>
+              ) : null}
+              <div aria-live="polite">
+                {offer ? (
+                  <div className="bk-offer">
+                    <p>
+                      <strong>{offer.kind === "switch" ? `Ahorra ${money(offer.savingCents)} con el paquete ${offer.bundle.name}` : `Agrega ${nameList(offer.missingIds)} por solo ${money(offer.extraCents)} más`}</strong>
+                      <span>{offer.kind === "switch" ? `Ya elegiste todo lo que incluye: en paquete pagas ${money(offer.bundle.priceCents)}.` : `Con el paquete ${offer.bundle.name} pagas ${money(offer.bundle.priceCents)} y ahorras ${money(offer.savingCents)}.`}</span>
+                    </p>
+                    <button type="button" className="button small" onClick={() => toggleBundle(bundleById.get(offer.bundle.id)!)}>{offer.kind === "switch" ? "Cambiar al paquete" : "Agregar con el paquete"}</button>
+                  </div>
+                ) : null}
+              </div>
+              {!offer && !lines.length && bundles.length && !showingBundles ? (
+                <button type="button" className="bk-promo" onClick={() => setCategoryId(BUNDLES_TAB)}>
+                  <span><strong>Paquetes desde {money(lowestBundle)}</strong>{bestSaving > 0 ? <> · ahorra hasta {money(bestSaving)}</> : null}</span>
+                  <span className="bk-promo-cta">Ver paquetes</span>
+                </button>
               ) : null}
               {showingBundles ? (
                 <div className="bk-sub">
@@ -607,6 +651,10 @@ export default function BookingForm({
             </div>
             {together && lines.length ? <p className="bk-bar-note">{parts.map(partName).join(" y ")} al mismo tiempo, con dos especialistas.</p> : null}
             {expectedDeposit > 0 && lines.length ? <p className="bk-bar-note">Anticipo para apartar: {money(expectedDeposit)}</p> : null}
+            {savedCents > 0 ? <p className="bk-bar-note bk-saving">Ahorras {money(savedCents)} con tu paquete.</p> : null}
+            {step === "service" && sideCategory ? (
+              <button type="button" className="bk-nudge" onClick={() => openCategory(sideCategory.id)}>+ Agrega {sideCategory.name.toLowerCase()} sin alargar tu visita</button>
+            ) : null}
             {step === "service" ? (
               <div className="bk-bar-actions">
                 <button type="button" className="button" disabled={!lines.length} onClick={() => goTo("time")}>Elegir horario</button>

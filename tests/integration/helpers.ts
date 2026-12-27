@@ -100,8 +100,8 @@ export async function resetTestScope(prefix: string) {
   if (technicianIds.length) await db.technician.deleteMany({ where: { id: { in: technicianIds } } });
   if (serviceIds.length) await db.serviceBundle.deleteMany({ where: { items: { some: { serviceId: { in: serviceIds } } } } });
   if (serviceIds.length) await db.service.deleteMany({ where: { id: { in: serviceIds } } });
-  await db.serviceCategory.deleteMany({ where: { id: { startsWith: `${prefix}-` }, parentId: { not: null } } });
   await db.serviceCategory.deleteMany({ where: { id: { startsWith: `${prefix}-` } } });
+  await db.serviceSubcategory.deleteMany({ where: { id: { startsWith: `${prefix}-` } } });
 }
 
 /** The salon-wide deposit: a fixed amount per visit, or none with 0. */
@@ -153,8 +153,7 @@ export async function createTestCatalog(prefix: string): Promise<TestCatalog> {
   const technicianAId = `${prefix}-tech-a`;
   const technicianBId = `${prefix}-tech-b`;
   const categoryId = `${prefix}-cat-sub`;
-  await db.serviceCategory.create({ data: { id: `${prefix}-cat-top`, name: "Pruebas" } });
-  await db.serviceCategory.create({ data: { id: categoryId, name: "Integración", parentId: `${prefix}-cat-top` } });
+  await db.serviceCategory.create({ data: { id: categoryId, name: "Pruebas" } });
   await db.service.createMany({
     data: [
       {

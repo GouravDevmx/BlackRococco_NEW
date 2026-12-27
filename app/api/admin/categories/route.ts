@@ -4,23 +4,21 @@ import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
 
+/**
+ * Main categories (Manos, Pies). Subcategories are their own list (/api/admin/subcategories);
+ * a service picks one of each.
+ */
 const name = z.string().trim().min(2).max(60);
-const createSchema = z.object({ name, parentId: z.string().min(1).max(100).nullable().default(null) });
+const id = z.string().min(1).max(100);
+const createSchema = z.object({ name });
 const updateSchema = z.object({
-  id: z.string().min(1).max(100),
+  id,
   name: name.optional(),
   sortOrder: z.number().int().min(-10_000).max(10_000).optional(),
   active: z.boolean().optional(),
 });
-const deleteSchema = z.object({ id: z.string().min(1).max(100) });
-
-/** A subcategory's parent must be a top-level category: the tree has exactly two levels. */
-async function assertTopLevel(parentId: string) {
-  const parent = await db.serviceCategory.findUnique({ where: { id: parentId }, select: { parentId: true } });
-  if (!parent || parent.parentId) {
-    throw new AppError("Las subcategorías van dentro de una categoría principal.", 400, "INVALID_PARENT_CATEGORY");
-  }
-}
+/** `moveTo`: the category that receives this one's services before it is deleted. */
+const deleteSchema = z.object({ id, moveTo: id.nullable().optional() });
 
 export async function GET(request: Request) {
   return apiHandler(request, async () => {
@@ -36,11 +34,8 @@ export async function POST(request: Request) {
     await requirePermission("catalog:write");
     const parsed = createSchema.safeParse(await readJson(request));
     if (!parsed.success) throw new AppError("Escribe un nombre de 2 a 60 letras.", 400, "INVALID_CATEGORY_INPUT");
-    if (parsed.data.parentId) await assertTopLevel(parsed.data.parentId);
-    const last = await db.serviceCategory.aggregate({ where: { parentId: parsed.data.parentId }, _max: { sortOrder: true } });
-    const category = await db.serviceCategory.create({
-      data: { name: parsed.data.name, parentId: parsed.data.parentId, sortOrder: (last._max.sortOrder ?? 0) + 10 },
-    });
+    const last = await db.serviceCategory.aggregate({ _max: { sortOrder: true } });
+    const category = await db.serviceCategory.create({ data: { name: parsed.data.name, sortOrder: (last._max.sortOrder ?? 0) + 10 } });
     return jsonResponse({ category }, { status: 201 });
   });
 }
@@ -51,30 +46,50 @@ export async function PATCH(request: Request) {
     await requirePermission("catalog:write");
     const parsed = updateSchema.safeParse(await readJson(request));
     if (!parsed.success) throw new AppError("Datos de categoría inválidos.", 400, "INVALID_CATEGORY_INPUT");
-    const { id, ...data } = parsed.data;
-    if (!(await db.serviceCategory.findUnique({ where: { id }, select: { id: true } }))) {
+    const { id: categoryId, ...data } = parsed.data;
+    if (!(await db.serviceCategory.findUnique({ where: { id: categoryId }, select: { id: true } }))) {
       throw new AppError("Categoría no encontrada.", 404, "CATEGORY_NOT_FOUND");
     }
-    const category = await db.serviceCategory.update({ where: { id }, data });
+    const category = await db.serviceCategory.update({ where: { id: categoryId }, data });
     return jsonResponse({ category });
   });
 }
 
+/**
+ * Deletes a category. If it still has services, they move to `moveTo` first (in the same step);
+ * without `moveTo` the answer says how many there are. Deleted services kept for history
+ * (archived) move along without being counted.
+ */
 export async function DELETE(request: Request) {
   return apiHandler(request, async () => {
     assertSameOrigin(request);
     await requirePermission("catalog:write");
     const parsed = deleteSchema.safeParse(await readJson(request));
     if (!parsed.success) throw new AppError("Categoría inválida.", 400, "INVALID_CATEGORY_INPUT");
-    const category = await db.serviceCategory.findUnique({
-      where: { id: parsed.data.id },
-      select: { _count: { select: { children: true, services: true } } },
+    const { id: categoryId, moveTo } = parsed.data;
+    await db.$transaction(async (tx) => {
+      const category = await tx.serviceCategory.findUnique({ where: { id: categoryId }, select: { id: true } });
+      if (!category) throw new AppError("Categoría no encontrada.", 404, "CATEGORY_NOT_FOUND");
+      const live = await tx.service.count({ where: { categoryId, archivedAt: null } });
+      const archived = await tx.service.count({ where: { categoryId, archivedAt: { not: null } } });
+      let target = moveTo ?? null;
+      if (target === categoryId) throw new AppError("Elige otra categoría para sus servicios.", 400, "INVALID_CATEGORY_INPUT");
+      if (live && !target) {
+        throw new AppError(live === 1 ? "Esta categoría tiene 1 servicio: elige a qué categoría moverlo." : `Esta categoría tiene ${live} servicios: elige a qué categoría moverlos.`, 409, "CATEGORY_NOT_EMPTY");
+      }
+      if (archived && !target) {
+        // Only history is left: it goes to any other category, invisible either way.
+        target = (await tx.serviceCategory.findFirst({ where: { id: { not: categoryId } }, orderBy: { sortOrder: "asc" }, select: { id: true } }))?.id ?? null;
+        if (!target) throw new AppError("Crea otra categoría antes de borrar la última.", 409, "CATEGORY_NOT_EMPTY");
+      }
+      if (target) {
+        if (!(await tx.serviceCategory.findUnique({ where: { id: target }, select: { id: true } }))) {
+          throw new AppError("La categoría de destino ya no existe.", 400, "INVALID_CATEGORY_INPUT");
+        }
+        await tx.service.updateMany({ where: { categoryId }, data: { categoryId: target } });
+      }
+      await tx.serviceCategory.delete({ where: { id: categoryId } });
     });
-    if (!category) throw new AppError("Categoría no encontrada.", 404, "CATEGORY_NOT_FOUND");
-    if (category._count.children || category._count.services) {
-      throw new AppError("Primero mueve o borra lo que hay dentro de esta categoría.", 409, "CATEGORY_NOT_EMPTY");
-    }
-    await db.serviceCategory.delete({ where: { id: parsed.data.id } });
     return jsonResponse({ ok: true });
   });
 }

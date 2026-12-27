@@ -226,33 +226,33 @@ with sync_playwright() as p:
         open_tab(owner, "Galería")
         expect(owner.locator(".notice", has_text="Las fotos aún no están conectadas")).to_be_visible(timeout=15000)
 
-    @step("Servicios starts empty and points to Configuración, where the owner builds Manos (Manicura, Gelish) and Pies (Pedicure)")
+    @step("Servicios starts empty and points to Configuración, where the owner creates the categories Manos and Pies and, apart, the subcategories Manicura, Gelish and Pedicure")
     def _():
         open_tab(owner, "Servicios")
         expect(owner.locator(".empty-state")).to_contain_text("Primero crea tus categorías", timeout=15000)
         open_tab(owner, "Configuración")
-        panel = owner.locator("section", has=owner.get_by_role("heading", name="Categorías"))
-        for top, subs in [("Manos", ["Manicura", "Gelish"]), ("Pies", ["Pedicure"])]:
-            panel.get_by_role("button", name="+ Nueva categoría").click()
-            owner.get_by_label("Nueva categoría").fill(top)
-            owner.get_by_role("button", name="Crear").click()
-            expect(panel.locator(".category-row strong", has_text=top)).to_be_visible(timeout=15000)
-            for sub in subs:
-                panel.get_by_role("button", name=f"+ Subcategoría en {top}").click()
-                owner.get_by_label(f"Nueva subcategoría en {top}").fill(sub)
-                owner.get_by_role("button", name="Crear").click()
-                expect(panel.locator(".category-subs .category-name span", has_text=sub)).to_be_visible(timeout=15000)
-        assert sql('select count(*) from "ServiceCategory" where "parentId" is null') == "2"
-        assert sql('select count(*) from "ServiceCategory" where "parentId" is not null') == "3"
+        for heading, button, label, names in [
+            ("Categorías", "+ Nueva categoría", "Nueva categoría", ["Manos", "Pies"]),
+            ("Subcategorías", "+ Nueva subcategoría", "Nueva subcategoría", ["Manicura", "Gelish", "Pedicure"]),
+        ]:
+            panel = owner.locator(f"section[aria-labelledby='{'category' if heading == 'Categorías' else 'subcategory'}-title']")
+            for name in names:
+                panel.get_by_role("button", name=button).click()
+                panel.get_by_label(label).fill(name)
+                panel.get_by_role("button", name="Crear").click()
+                expect(panel.locator(".category-row strong", has_text=name)).to_be_visible(timeout=15000)
+        assert sql('select count(*) from "ServiceCategory"') == "2"
+        assert sql('select count(*) from "ServiceSubcategory"') == "3"
 
     @step("Owner adds two services with name, category, price and time; until someone with hours performs them, she is told and clients do not see them")
     def _():
         open_tab(owner, "Servicios")
-        for category, name, minutes, price in [("Manos › Gelish", "PRUEBA Gel", "45 min", "350"), ("Manos › Manicura", "PRUEBA Rubber", "1 h", "450")]:
+        for category, sub, name, minutes, price in [("Manos", "Gelish", "PRUEBA Gel", "45 min", "350"), ("Manos", "Manicura", "PRUEBA Rubber", "1 h", "450")]:
             owner.get_by_role("button", name="+ Nuevo servicio").click()
             drawer = owner.get_by_role("dialog", name="Nuevo servicio")
             drawer.get_by_label("Nombre").fill(name)
-            drawer.get_by_label("Categoría").select_option(label=category)
+            drawer.get_by_label(re.compile(r"^Categoría")).select_option(label=category)
+            drawer.get_by_label(re.compile(r"^Subcategoría")).select_option(label=sub)
             drawer.get_by_label("Precio ($)").fill(price)
             drawer.get_by_label("Duración").select_option(label=minutes)
             drawer.get_by_role("button", name="Crear servicio").click()
@@ -447,7 +447,7 @@ with sync_playwright() as p:
     @step("Front desk is refused by the server on the menu, photos, team, settings and accounts")
     def _():
         c = state["desk_cookie"]
-        category = sql("select id from \"ServiceCategory\" where name='Gelish'")
+        category = sql("select id from \"ServiceCategory\" where name='Manos'")
         attempts = {
             "POST category": api("POST", "/api/admin/categories", {"name": "Intrusa"}, c),
             "POST services": api("POST", "/api/admin/services", {"name": "X", "categoryId": category, "description": None, "priceCents": 1, "durationMinutes": 30, "depositCents": 0, "technicianIds": []}, c),
