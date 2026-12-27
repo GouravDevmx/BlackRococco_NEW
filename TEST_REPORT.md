@@ -1,4 +1,23 @@
-# Test report — Black Rococó 1.10.1
+# Test report — Black Rococó 1.10.2
+
+1.10.2: bug hunt.
+- **Back button in booking (phones):** the Back gesture used to leave the booking page from any step, losing the chosen services and time. Each step forward now has its own history entry: Back goes Tus datos → Horario → Servicio → the previous page, and Forward returns. What she typed is kept. Going back to Servicio lets the held time go (as "Cambiar servicios" always did), so Forward then stays on Horario instead of opening an empty "Tus datos". New journey step.
+- **Ended staff session:** the live logs showed an open admin tab polling Mensajes with 401 answers after its 12-hour session ended; the panel kept showing old data and every save failed with a small error. Now the first refused call shows one notice above every section, "Tu sesión terminó… Entrar de nuevo", the count stops polling, and returning to the tab checks at once. New journey step.
+- **Agenda on phones:** in narrow columns, "Juntas con …" and "Anticipo pendiente" stay on one line and end in "…" instead of wrapping and cutting each other off.
+- **Edge days, new integration tests:**
+  - manos + pies with one of the two specialists away: no times that day, never one person on both, the next open day offered (and opened directly with "advance"); manos alone still books;
+  - a salon holiday (whole team away): no times, the next open day suggested; a morning off keeps the afternoon;
+  - a 100-character name books and is kept whole; longer is refused.
+- **Checked and fine, no change:** two clients on the same time (existing concurrency tests), bundles plus an extra service, a 100-character name on every admin screen (no sideways scroll at 390 or 1366 px), and a very slow connection (2 s per request): "Buscando horarios…", "Apartando…" and "Reservando…" show, impatient second taps are ignored, and exactly one visit is booked.
+
+Checks:
+- 42 files, 219 tests in both time zones;
+- journeys 41/41;
+- accessibility sweep 0;
+- page sweep 0;
+- acceptance 36/36.
+
+## 1.10.1
 
 1.10.1: a smoother booking on phones, and agenda tags that fit.
 - **Booking funnel measured on a 390 px phone:** home → booked takes 6 taps and 2 typed fields (Reservar, a service, "Elegir horario", a time, the policy box, the final button). Tapping a time already moves on to "Tus datos", so there was no step to remove. What changed is what each step shows first:

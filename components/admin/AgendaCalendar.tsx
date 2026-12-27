@@ -144,7 +144,7 @@ function BlockButton({ block, selected, onSelect, showTechnician, style, colors 
       {showService ? <span className="cal-service">{block.serviceName}</span> : null}
       {showShared || flag ? (
         <span className="cal-tags">
-          {showShared ? <span className="cal-shared"><i aria-hidden="true" />Juntas con {partners.map(([, name]) => name).join(" y ")}</span> : null}
+          {showShared ? <span className="cal-shared"><i aria-hidden="true" /><b>Juntas con {partners.map(([, name]) => name).join(" y ")}</b></span> : null}
           {flag ? <span className="cal-flag">{flag}</span> : null}
         </span>
       ) : null}

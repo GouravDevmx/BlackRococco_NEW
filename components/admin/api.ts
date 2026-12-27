@@ -7,9 +7,15 @@ export class AdminApiError extends Error {
   }
 }
 
+/** Fired when the staff session has ended (sessions last 12 hours), so the panel can say so once. */
+export const SESSION_EXPIRED_EVENT = "admin:session-expired";
+
 export async function adminApi<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: "no-store", ...init });
   const data = (await response.json().catch(() => ({}))) as T & { error?: string; code?: string };
+  if (response.status === 401 && data.code === "UNAUTHORIZED" && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  }
   if (!response.ok) throw new AdminApiError(data.error || "La operación no pudo completarse.", data.code);
   return data;
 }

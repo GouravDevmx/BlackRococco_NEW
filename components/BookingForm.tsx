@@ -19,6 +19,14 @@ type Plan = { id: string; startAt: string; endAt: string; visitDurationMinutes: 
 type Quote = { version: string; totalCents: number; depositCents: number; balanceCents: number; holdExpiresAt: string; items: VisitRef["items"] };
 type ApiError = { error?: string; code?: string };
 type Step = "service" | "time" | "details";
+const STEP_ORDER: Step[] = ["service", "time", "details"];
+
+/** Stores the step in the current (or a new) history entry, keeping the router's own state. */
+function remember(step: Step, how: "push" | "replace") {
+  const state = { ...(window.history.state ?? {}), bkStep: step };
+  if (how === "push") window.history.pushState(state, "");
+  else window.history.replaceState(state, "");
+}
 
 /** An error whose text came from our server and is safe to show as written. */
 class ServerMessage extends Error {}
@@ -173,6 +181,24 @@ export default function BookingForm({
     return () => window.removeEventListener("pageshow", onShow);
   }, []);
 
+  const stepRef = useRef<Step>("service");
+  useEffect(() => { stepRef.current = step; }, [step]);
+  const canShow = useRef<(target: Step) => Step>(() => "service");
+  useEffect(() => {
+    remember("service", "replace");
+    const onPop = (event: PopStateEvent) => {
+      if (window.location.pathname !== "/booking") return; // leaving the page: the router handles it
+      const wanted = (event.state?.bkStep as Step | undefined) || "service";
+      // Forward to "Tus datos" after her time was let go (going back to services lets it go):
+      // step back again so she stays where she can choose, without a duplicate history entry.
+      if (canShow.current(wanted) !== wanted) { window.history.back(); return; }
+      setError(""); setStep(wanted);
+      stepsRef.current?.scrollIntoView({ block: "start" });
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
   const releaseToken = useCallback((token: string, keepalive = false) => {
     if (!token) return;
     void fetch("/api/public/holds", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }), keepalive })
@@ -266,19 +292,42 @@ export default function BookingForm({
       const now = Date.now();
       setClock(now);
       if (now >= expiresAt) {
-        activeToken.current = ""; clearSelection(); setStep("time");
+        activeToken.current = ""; clearSelection(); showStep("time");
         setError("El tiempo para completar la reserva terminó. Elige de nuevo tu horario.");
       }
     }, 1000);
     return () => window.clearInterval(timer);
   }, [heldQuote, clearSelection]);
 
-  function goTo(next: Step) {
-    setError(""); setStep(next);
+  // Back and Forward only land on a step that still makes sense (no time held → no "Tus datos").
+  const chosenCount = lines.length;
+  useEffect(() => {
+    canShow.current = (target) => {
+      if (target === "details" && !heldQuote) return chosenCount ? "time" : "service";
+      if (target === "time" && !chosenCount) return "service";
+      return target;
+    };
+  }, [heldQuote, chosenCount]);
+
+  function scrollToSteps() {
     // Bring the step list to the top (the welcome above it was already read), not the page top.
     const steps = stepsRef.current;
     if (steps) steps.scrollIntoView({ behavior: "smooth", block: "start" });
     else window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function goTo(next: Step) {
+    // Each step forward gets its own entry in the browser history, so the phone's Back gesture
+    // returns to the previous step instead of leaving the booking (and losing her choices).
+    remember(next, STEP_ORDER.indexOf(next) > STEP_ORDER.indexOf(stepRef.current) ? "push" : "replace");
+    setError(""); setStep(next);
+    scrollToSteps();
+  }
+
+  /** A step change the form makes on its own (an expired hold, a time just taken). */
+  function showStep(next: Step) {
+    remember(next, "replace");
+    setStep(next);
   }
 
   function toggleService(id: string) {
@@ -354,7 +403,7 @@ export default function BookingForm({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!selectedPlan || !heldQuote || !heldToken) { setStep("time"); setError("Elige un horario antes de continuar."); return; }
+    if (!selectedPlan || !heldQuote || !heldToken) { showStep("time"); setError("Elige un horario antes de continuar."); return; }
     if (!policyAccepted) { setError("Acepta la política de cambios para reservar."); return; }
     setSubmitting(true); setError(""); setNotice("");
     try {
@@ -380,7 +429,7 @@ export default function BookingForm({
         return;
       }
       if (data.code && SLOT_GONE_CODES.has(data.code)) {
-        releaseHold(); clearSelection(); setStep("time"); setSubmitting(false);
+        releaseHold(); clearSelection(); showStep("time"); setSubmitting(false);
         setError(data.code === "HOLD_EXPIRED" ? "Tu horario apartado venció. Elige de nuevo; tus datos se conservan." : "Ese horario acaba de ocuparse. Elige otro; tus datos se conservan.");
         return;
       }

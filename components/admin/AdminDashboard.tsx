@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { adminApi } from "./api";
+import { adminApi, SESSION_EXPIRED_EVENT } from "./api";
 import AdminAgenda from "./AdminAgenda";
 import AdminCatalog from "./AdminCatalog";
 import AdminCustomers from "./AdminCustomers";
@@ -39,18 +39,28 @@ export default function AdminDashboard({
   const [waiting, setWaiting] = useState(0);
   // Tapping the section you are in reloads it fresh (for example the Agenda after a client cancels online).
   const [reload, setReload] = useState(0);
+  // An open panel outlives its 12-hour session: say so once and stop asking the server.
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    const onExpired = () => setExpired(true);
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
   const countMessages = useCallback(async () => {
-    if (!canMessage) return;
+    if (!canMessage || expired) return;
     try {
       setWaiting((await adminApi<{ items: MessageItem[] }>("/api/admin/notifications")).items.length);
     } catch {
       // the count is a convenience; the section itself shows any error
     }
-  }, [canMessage]);
+  }, [canMessage, expired]);
   useEffect(() => {
     const first = window.setTimeout(() => void countMessages(), 0);
     const timer = window.setInterval(() => void countMessages(), 60_000);
-    return () => { window.clearTimeout(first); window.clearInterval(timer); };
+    // Coming back to a tab left open refreshes the count right away (and finds an ended session).
+    const onVisible = () => { if (document.visibilityState === "visible") void countMessages(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { window.clearTimeout(first); window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, [countMessages]);
   const openAppointment = useCallback((item: { appointmentId: string; startAt: string }) => {
     setFocus({ id: item.appointmentId, startAt: item.startAt });
@@ -89,6 +99,12 @@ export default function AdminDashboard({
       <section className="admin-main">
         <h1 className="sr-only">{tabs.find((item) => item.id === tab)?.label || "Panel"} · {salonName}</h1>
         <header className="admin-mobile-header"><strong>{salonName}</strong><select aria-label="Sección del panel" value={tab} onChange={(event) => setTab(event.target.value as Tab)}>{tabs.filter((item) => item.visible).map((item) => <option value={item.id} key={item.id}>{item.label}{item.id === "messages" && waiting ? ` (${waiting})` : ""}</option>)}</select></header>
+        {expired ? (
+          <div className="session-ended" role="alert">
+            <p><strong>Tu sesión terminó.</strong> Por seguridad dura 12 horas. Entra de nuevo para ver la agenda al día y guardar cambios.</p>
+            <a className="button small" href="/admin/login">Entrar de nuevo</a>
+          </div>
+        ) : null}
         {tab === "agenda" ? <AdminAgenda key={reload} today={today} timezone={timezone} locale={locale} currency={currency} role={user.role} focus={focus} onFocused={() => setFocus(null)} onMessagesChanged={countMessages} /> : null}
         {tab === "messages" && canMessage ? <AdminMessages key={reload} locale={locale} timezone={timezone} today={today} onOpenAppointment={openAppointment} onCount={setWaiting} /> : null}
         {tab === "services" && canManage ? <AdminCatalog locale={locale} currency={currency} /> : null}

@@ -898,6 +898,44 @@ def main():
             assert held_at(second_start) == "1"
         _()
 
+        @step("On a phone, Back moves to the previous booking step and keeps her choices; Forward returns; Back from the first step leaves")
+        def _():
+            ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="es-MX")
+            page = ctx.new_page()
+            page.goto(f"{BASE}/")
+            page.get_by_role("link", name="Reservar").first.click()
+            page.wait_for_url(re.compile(r"/booking"))
+            first = page.locator(".bk-panel button[aria-pressed]").first
+            first.click()
+            expect(first).to_have_attribute("aria-pressed", "true")
+            page.get_by_role("button", name="Elegir horario").click()
+            when = page.get_by_role("heading", name="¿Cuándo te esperamos?")
+            expect(when).to_be_visible(timeout=15000)
+            page.locator(".visit-plan-option").first.click()
+            details = page.get_by_role("heading", name="Tus datos")
+            expect(details).to_be_visible(timeout=15000)
+            page.get_by_label("Nombre completo").fill("Ana Atrás")
+            page.go_back()
+            expect(when).to_be_visible()
+            expect(page.locator(".hold-banner")).to_be_visible()  # her time is still set aside
+            page.go_back()
+            expect(page.get_by_role("heading", name="¿Qué te consentimos hoy?")).to_be_visible()
+            expect(page.locator(".bk-panel button[aria-pressed='true']")).to_have_count(1)
+            page.go_forward()
+            expect(when).to_be_visible()
+            page.go_forward()  # her time was let go on the services step, so Forward keeps her here
+            page.wait_for_timeout(400)
+            expect(when).to_be_visible()
+            page.locator(".visit-plan-option").first.click()
+            expect(details).to_be_visible(timeout=15000)
+            expect(page.get_by_label("Nombre completo")).to_have_value("Ana Atrás")  # what she typed is kept
+            for _ in range(3):
+                page.go_back()
+            page.wait_for_url(f"{BASE}/", timeout=10000)
+            expect(page.get_by_role("link", name="Reservar").first).to_be_visible()
+            ctx.close()
+        _()
+
         @step("After booking, the browser's Back button never brings back the filled-in form")
         def _():
             open_day(friday)
@@ -1009,6 +1047,25 @@ def main():
                 page.keyboard.press("Escape")
                 expect(menu).to_have_count(0)
                 ctx.close()
+        _()
+
+        @step("A panel left open past its 12-hour session says so once, with “Entrar de nuevo”, instead of failing quietly")
+        def _():
+            ctx = browser.new_context(viewport={"width": 1366, "height": 900}, locale="es-MX")
+            page = ctx.new_page()
+            page.goto(f"{BASE}/admin/login")
+            page.get_by_label("Correo electrónico").fill(OWNER["email"])
+            page.get_by_label("Contraseña", exact=True).fill(OWNER["password"])
+            page.get_by_role("button", name="Entrar").click()
+            expect(page.locator(".admin-tabs button").first).to_have_text("Agenda", timeout=15000)
+            expect(page.locator(".session-ended")).to_have_count(0)
+            ctx.clear_cookies()  # what the browser does when the session cookie runs out
+            page.locator(".admin-tabs").get_by_role("button", name="Clientes").click()
+            notice = page.get_by_role("alert").filter(has_text="Tu sesión terminó")
+            expect(notice).to_be_visible(timeout=10000)
+            expect(notice.get_by_role("link", name="Entrar de nuevo")).to_have_attribute("href", "/admin/login")
+            expect(page.locator(".session-ended")).to_have_count(1)
+            ctx.close()
         _()
 
         slots_ctx.close()

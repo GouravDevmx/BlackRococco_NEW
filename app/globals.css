@@ -1633,3 +1633,13 @@ body { background: var(--paper); }
   .bk-chips.bk-chips-row::-webkit-scrollbar { display: none; }
   .bk-chips.bk-chips-row > button { flex: 0 0 auto; }
 }
+/* 1.10.2: an open panel whose 12-hour session ended says so, above every section. */
+.session-ended { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 0 18px; padding: 14px 18px; border: 1px solid #e3c98f; border-radius: 12px; background: #fbf3e2; color: #4a3712; }
+.session-ended p { margin: 0; max-width: 60ch; }
+@media (max-width: 820px) { .session-ended { position: static; } }
+/* Narrow phone columns: a tag stays on one line and ends in "…" instead of wrapping and pushing the next one out. */
+.cal-tags { max-width: 100%; }
+.cal-tags > .cal-shared, .cal-tags > .cal-flag { max-width: 100%; min-width: 0; white-space: nowrap; }
+.cal-tags > .cal-flag { overflow: hidden; text-overflow: ellipsis; }
+.cal-shared i { flex: 0 0 auto; }
+.cal-shared b { min-width: 0; overflow: hidden; font-weight: inherit; text-overflow: ellipsis; }
