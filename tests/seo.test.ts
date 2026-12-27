@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogCategory } from "../lib/catalog-shape";
 import { depositLine } from "../lib/deposit-copy";
-import { findServiceBySlug, hoursSummary, mapsUrl, realAddress, serviceSlugs, slugify } from "../lib/seo";
+import { findServiceBySlug, friendlyClock, hoursSummary, mapsUrl, realAddress, serviceSlugs, slugify } from "../lib/seo";
 
 const service = (id: string, name: string) => ({ id, name, description: null, priceCents: 1000, durationMinutes: 30, photos: [], technicianIds: ["t"], groupKey: "manos" });
 const categories: CatalogCategory[] = [
@@ -38,8 +38,9 @@ describe("search engine helpers", () => {
 
   it("summarises opening hours in Spanish, joining days with the same hours", () => {
     const day = (dayOfWeek: string, opens = "10:00", closes = "19:00") => ({ dayOfWeek, opens, closes });
-    expect(hoursSummary([day("Monday"), day("Tuesday"), day("Wednesday"), day("Thursday"), day("Friday"), day("Saturday", "10:00", "15:00")])).toEqual(["Lun–Vie 10:00–19:00", "Sáb 10:00–15:00"]);
-    expect(hoursSummary([day("Monday", "08:00", "12:00"), day("Monday", "13:00", "18:00"), day("Wednesday")])).toEqual(["Lun 08:00–12:00 y 13:00–18:00", "Mié 10:00–19:00"]);
+    expect(hoursSummary([day("Monday"), day("Tuesday"), day("Wednesday"), day("Thursday"), day("Friday"), day("Saturday", "10:00", "15:00")])).toEqual(["Lun–Vie 10 a.m.–7 p.m.", "Sáb 10 a.m.–3 p.m."]);
+    expect(hoursSummary([day("Monday", "08:00", "12:00"), day("Monday", "13:00", "18:00"), day("Wednesday")])).toEqual(["Lun 8 a.m.–12 p.m. y 1 p.m.–6 p.m.", "Mié 10 a.m.–7 p.m."]);
     expect(hoursSummary([])).toEqual([]);
+    expect(["00:00", "09:30", "12:00", "12:30", "23:15"].map(friendlyClock)).toEqual(["12 a.m.", "9:30 a.m.", "12 p.m.", "12:30 p.m.", "11:15 p.m."]);
   });
 });

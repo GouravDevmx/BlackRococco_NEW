@@ -836,7 +836,7 @@ def main():
             expect(slots.get_by_text("Failed to fetch")).to_have_count(0)
             expect(slots.locator(".visit-plan-option.selected")).to_have_count(0)
             expect(slots.locator(".hold-banner")).to_have_count(0)
-            expect(slots.locator(".bk-bar").get_by_role("button", name="Continuar")).to_be_disabled()
+            expect(slots.locator(".bk-bar").get_by_role("button", name="Elige un horario")).to_be_disabled()
             expect(slots.locator(f'.visit-plan-option[data-start="{second_start}"]').first).to_be_visible()  # a dropped connection does not remove the time
             slots.wait_for_timeout(800)
             assert held_at(first_start) == "0", "the earlier hold was kept after the client chose another time"
@@ -940,7 +940,9 @@ def main():
                 assert not hits, f"{width}px: the last time is covered by {hits}"
                 times.nth(2).click()
                 expect(page.locator(".hold-banner")).to_be_visible(timeout=15000)
-                page.wait_for_function("window.scrollY === 0")  # the move to her details scrolls up smoothly
+                # The move to her details scrolls smoothly until the step list sits just under the sticky header.
+                page.wait_for_function("(() => { const top = document.querySelector('.bk-steps').getBoundingClientRect().top; const header = document.querySelector('.site-header').getBoundingClientRect().bottom; return top >= header && top <= header + 30; })()")
+                page.wait_for_timeout(150)
                 page.get_by_label("Nombre completo").fill("Paula Ortiz")
                 page.get_by_label("Teléfono", exact=True).fill(f"33 5555 66{width % 100:02d}")
                 expect(page.get_by_test_id("final-total")).to_be_visible(timeout=15000)

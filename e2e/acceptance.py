@@ -329,7 +329,7 @@ with sync_playwright() as p:
     @step("The booking button stays off until a time is held and the policy is accepted; a too-short phone number is explained right under the field and nothing is booked")
     def _():
         open_booking(lucia, "PRUEBA Gel", "PRUEBA Ana", wednesday)
-        expect(lucia.locator(".bk-bar").get_by_role("button", name="Continuar")).to_be_disabled()  # no time held yet
+        expect(lucia.locator(".bk-bar").get_by_role("button", name="Elige un horario")).to_be_disabled()  # no time held yet
         lucia.locator(f'.visit-plan-option[data-start="{utc_iso(wednesday, 11)}"]').click()
         expect(lucia.locator(".hold-banner")).to_be_visible(timeout=15000)
         details(lucia, "PRUEBA Lucía", "33 4444 00")

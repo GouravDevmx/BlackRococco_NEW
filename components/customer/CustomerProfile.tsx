@@ -36,7 +36,7 @@ export default function CustomerProfile({
   const upcoming = data.appointments.filter((item) => ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_SERVICE"].includes(item.status)).reverse();
   const past = data.appointments.filter((item) => !upcoming.includes(item));
   const when = (item: PublicAppointment) =>
-    new Intl.DateTimeFormat(item.salon.locale, { timeZone: item.salon.timezone, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date(item.startAt));
+    new Intl.DateTimeFormat(item.salon.locale, { timeZone: item.salon.timezone, weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }).format(new Date(item.startAt));
   const title = (item: PublicAppointment) => item.items.map((entry) => entry.service.name).join(" + ");
 
   async function cancel(id: string) {

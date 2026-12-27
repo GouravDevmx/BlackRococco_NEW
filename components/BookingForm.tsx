@@ -102,6 +102,7 @@ export default function BookingForm({
   const [clock, setClock] = useState(nowMs);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const stepsRef = useRef<HTMLOListElement>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -124,7 +125,7 @@ export default function BookingForm({
   const activeToken = useRef("");
 
   const money = useCallback((cents: number) => formatMoney(cents, settings.locale, settings.currency), [settings.locale, settings.currency]);
-  const timeOf = (value: string) => new Intl.DateTimeFormat(settings.locale, { timeZone: settings.timezone, hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+  const timeOf = (value: string) => new Intl.DateTimeFormat(settings.locale, { timeZone: settings.timezone, hour: "numeric", minute: "2-digit" }).format(new Date(value));
   const longDay = (value: string) => new Intl.DateTimeFormat(settings.locale, { timeZone: settings.timezone, weekday: "long", day: "numeric", month: "long" }).format(new Date(value));
   const dayLabel = (local: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(settings.locale, { timeZone: "UTC", ...options }).format(new Date(`${local}T12:00:00Z`));
 
@@ -274,7 +275,10 @@ export default function BookingForm({
 
   function goTo(next: Step) {
     setError(""); setStep(next);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    // Bring the step list to the top (the welcome above it was already read), not the page top.
+    const steps = stepsRef.current;
+    if (steps) steps.scrollIntoView({ behavior: "smooth", block: "start" });
+    else window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function toggleService(id: string) {
@@ -475,7 +479,7 @@ export default function BookingForm({
 
   return (
     <form className="bk" onSubmit={submit}>
-      <ol className="bk-steps" aria-label="Pasos de tu reserva">
+      <ol className="bk-steps" aria-label="Pasos de tu reserva" ref={stepsRef}>
         {["Servicio", "Horario", "Tus datos"].map((label, index) => (
           <li key={label} aria-current={index === stepIndex ? "step" : undefined} className={index < stepIndex ? "done" : ""}>
             {index < stepIndex ? <button type="button" onClick={() => goTo((["service", "time", "details"] as const)[index])}>{label}</button> : <span>{label}</span>}
@@ -484,7 +488,7 @@ export default function BookingForm({
       </ol>
 
       {error ? <p className="alert error" role="alert">{error}{availability === "error" ? <> <button type="button" className="text-button" onClick={() => setAvailabilityRetry((value) => value + 1)}>Reintentar</button></> : null}</p> : null}
-      {notice ? <p className="notice notice-warm" role="status">{notice}</p> : null}
+      {notice && step === "time" ? <p className="notice notice-warm" role="status">{notice}</p> : null}
 
       <div className="bk-layout">
         <div className="bk-main">
@@ -543,7 +547,7 @@ export default function BookingForm({
                 <fieldset className="bk-field">
                   <legend>{together ? `Con quién (${partName(parts[0])})` : "Con quién"}</legend>
                   {together ? <p className="bk-quiet">{parts.slice(1).map(partName).join(" y ")} lo hace otra especialista al mismo tiempo.</p> : null}
-                  <div className="bk-chips">
+                  <div className="bk-chips bk-chips-row">
                     {[{ id: "", name: "Sin preferencia" }, ...specialists].map((technician) => (
                       <button type="button" key={technician.id || "any"} aria-pressed={chosenTechnician === technician.id} onClick={() => setTechnicianId(technician.id)}>{technician.name}</button>
                     ))}
@@ -685,7 +689,8 @@ export default function BookingForm({
             ) : (
               <div className="bk-bar-actions">
                 <button type="button" className="text-button" onClick={() => goTo("service")}>Cambiar servicios</button>
-                <button type="button" className="button" disabled={!heldQuote} onClick={() => goTo("details")}>Continuar</button>
+                {/* Tapping a time already moves on; until then the button says what to do. */}
+                <button type="button" className="button" disabled={!heldQuote} onClick={() => goTo("details")}>{heldQuote ? "Continuar" : "Elige un horario"}</button>
               </div>
             )}
           </aside>

@@ -31,7 +31,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
       <section className="page-hero compact-hero booking-hero">
         <div className="container">
           <h1>Reserva tu cita</h1>
-          <p>Elige tu servicio, el día y la hora. Ves el total exacto antes de confirmar.</p>
+          <p>Elige tu servicio, el día y la hora. Toma menos de dos minutos.</p>
           {/* Promises taken from the salon's real rules. */}
           <ul className="booking-promises" aria-label="Así reservas">
             <li>Precio exacto antes de confirmar</li>

@@ -1621,3 +1621,15 @@ body { background: var(--paper); }
 .cal-block.short { flex-direction: row; align-items: center; gap: 6px; }
 .bk-scarce { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 4px 12px; border-radius: 999px; background: #fbf3e3; color: #6b4a12; font-size: 0.84rem; font-weight: 600; }
 .bk-scarce::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #d9a441; }
+
+/* 1.10.1: tags in an agenda block share one row and wrap, so short visits don't cut them off. */
+.cal-tags { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-top: 2px; }
+.cal-tags > .cal-shared, .cal-tags > .cal-flag { margin-top: 0; }
+/* Booking: a step change brings the step list to the top, just under the sticky header (65–73 px), not the page top. */
+.bk-steps { scroll-margin-top: 84px; }
+/* Phones: specialists in one sideways row, so the days and times stay higher on screen. */
+@media (max-width: 640px) {
+  .bk-chips.bk-chips-row { flex-wrap: nowrap; overflow-x: auto; padding: 2px 0 6px; scrollbar-width: none; }
+  .bk-chips.bk-chips-row::-webkit-scrollbar { display: none; }
+  .bk-chips.bk-chips-row > button { flex: 0 0 auto; }
+}

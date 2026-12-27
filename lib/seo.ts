@@ -171,10 +171,17 @@ const SHORT_DAYS: Record<string, string> = { Monday: "Lun", Tuesday: "Mar", Wedn
 const WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 /** "Lun–Vie 10:00–19:00 · Sáb 10:00–15:00": consecutive days with the same hours share a line. */
+/** "19:00" → "7 p.m.", "10:30" → "10:30 a.m.": how hours are written in Guadalajara. */
+export function friendlyClock(value: string) {
+  const [h, m] = value.split(":").map(Number);
+  const hour = h % 12 === 0 ? 12 : h % 12;
+  return `${hour}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "a.m." : "p.m."}`;
+}
+
 export function hoursSummary(hours: { dayOfWeek: string; opens: string; closes: string }[]) {
   const byDay = new Map<string, string>();
   for (const day of WEEK) {
-    const windows = hours.filter((hour) => hour.dayOfWeek === day).map((hour) => `${hour.opens}–${hour.closes}`);
+    const windows = hours.filter((hour) => hour.dayOfWeek === day).map((hour) => `${friendlyClock(hour.opens)}–${friendlyClock(hour.closes)}`);
     if (windows.length) byDay.set(day, windows.join(" y "));
   }
   const lines: string[] = [];

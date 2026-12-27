@@ -59,7 +59,7 @@ export default function AppointmentDetails({
   });
   const timeFormatter = new Intl.DateTimeFormat(appointment.salon.locale, {
     timeZone: appointment.salon.timezone,
-    hour: "2-digit",
+    hour: "numeric",
     minute: "2-digit",
   });
   const salonMoney = (cents: number) => money(cents, appointment.salon.currency, appointment.salon.locale);

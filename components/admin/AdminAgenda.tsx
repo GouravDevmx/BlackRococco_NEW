@@ -34,7 +34,7 @@ function dateTime(value: string, locale: string, timezone: string) {
 function timeOnly(value: string, locale: string, timezone: string) {
   return new Intl.DateTimeFormat(locale, {
     timeZone: timezone,
-    hour: "2-digit",
+    hour: "numeric",
     minute: "2-digit",
   }).format(new Date(value));
 }

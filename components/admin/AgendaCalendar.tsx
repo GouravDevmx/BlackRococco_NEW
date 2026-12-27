@@ -119,6 +119,18 @@ function BlockButton({ block, selected, onSelect, showTechnician, style, colors 
   const shared = partners.length > 0;
   const partnerColor = shared ? colors.get(partners[0][0]) ?? own : own;
   const tint = { ["--tech-line" as string]: own.line, ["--tech-fill" as string]: own.fill, ["--partner-line" as string]: partnerColor.line, ["--partner-fill" as string]: partnerColor.fill };
+  const flag = short ? "" : appointment.paymentStatus === "PENDING" && appointment.status === "PENDING" ? "Anticipo pendiente" : appointment.paymentStatus === "REFUND_PENDING" ? "Reembolso pendiente" : "";
+  // Short blocks keep what fits: the money flag first, then the shared tag, then the service
+  // (the stripes and the dashed border still say "shared" and "deposit pending" on their own).
+  const length = block.end - block.start;
+  let showShared = shared && !short;
+  let showService = !short;
+  if (length <= 45) {
+    if (flag) showShared = false;
+    if (showShared || flag) showService = false;
+  } else if (length <= 60 && showShared && flag) {
+    showService = false;
+  }
   return (
     <button
       type="button"
@@ -129,10 +141,13 @@ function BlockButton({ block, selected, onSelect, showTechnician, style, colors 
     >
       <span className="cal-time">{clock(block.start)}–{clock(block.end)}{showTechnician ? ` · ${block.technicianName}` : ""}</span>
       <strong>{appointment.customer.name}</strong>
-      {!short ? <span className="cal-service">{block.serviceName}</span> : null}
-      {shared && !short ? <span className="cal-shared"><i aria-hidden="true" />Juntas con {partners.map(([, name]) => name).join(" y ")}</span> : null}
-      {appointment.paymentStatus === "PENDING" && appointment.status === "PENDING" && !short ? <span className="cal-flag">Anticipo pendiente</span> : null}
-      {appointment.paymentStatus === "REFUND_PENDING" && !short ? <span className="cal-flag">Reembolso pendiente</span> : null}
+      {showService ? <span className="cal-service">{block.serviceName}</span> : null}
+      {showShared || flag ? (
+        <span className="cal-tags">
+          {showShared ? <span className="cal-shared"><i aria-hidden="true" />Juntas con {partners.map(([, name]) => name).join(" y ")}</span> : null}
+          {flag ? <span className="cal-flag">{flag}</span> : null}
+        </span>
+      ) : null}
     </button>
   );
 }

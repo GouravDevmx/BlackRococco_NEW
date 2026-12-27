@@ -1,4 +1,24 @@
-# Test report — Black Rococó 1.10.0
+# Test report — Black Rococó 1.10.1
+
+1.10.1: a smoother booking on phones, and agenda tags that fit.
+- **Booking funnel measured on a 390 px phone:** home → booked takes 6 taps and 2 typed fields (Reservar, a service, "Elegir horario", a time, the policy box, the final button). Tapping a time already moves on to "Tus datos", so there was no step to remove. What changed is what each step shows first:
+  - A step change scrolls the step list to just under the sticky header, not to the page top. Before, the welcome block filled half the phone screen on "Horario" and the times sat below the fold; now the first row of times is on the first screen.
+  - On phones, "Con quién" is one sideways row, so the days and times move up.
+  - The jump notice ("Hoy ya no quedan horarios…") shows only on "Horario", not on "Tus datos".
+  - The bar button reads "Elige un horario" until a time is held, then "Continuar".
+  - The booking welcome no longer repeats "precio exacto" (the promises list says it): "Elige tu servicio, el día y la hora. Toma menos de dos minutos."
+- **Times read the Mexican way:** "1:00 p.m." instead of "01:00 p.m." in booking, the visit page, the client's account and the agenda list. Opening hours on the home page read "Lun–Vie 10 a.m.–7 p.m." instead of "10:00–19:00".
+- **Agenda:** in visits of an hour or less, tags share one row and the least useful line goes first, so "Anticipo pendiente" is never cut off (the stripes and the dashed border still say "shared" and "deposit pending").
+
+Checks:
+- 41 files, 216 tests in both time zones (new checks for the hours format);
+- journeys 39/39 (the phone step now checks the step list lands under the header);
+- accessibility sweep 0;
+- page sweep 0;
+- acceptance 36/36;
+- Lighthouse on phone settings: home 95, booking 92, servicios 94; accessibility, best practices and SEO 100.
+
+## 1.10.0
 
 1.10.0: a luxury client side, and a color per specialist in the Agenda.
 - **Headline font fixed.** Since 1.7.3, headings were showing in the body font (Inter). The font fallback list included "Bodoni 72", and the "72" voided the whole list. Headings now render in Bodoni Moda again, and a test guards the fallback names.
