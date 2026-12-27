@@ -5,8 +5,10 @@ import {
 import { AppError } from "@/lib/errors";
 import { cleanupCustomerAuthChallenges } from "@/lib/customer-auth";
 import { apiHandler, jsonResponse } from "@/lib/http";
+import { fillWaitlistGaps } from "@/lib/booking/waitlist";
 import {
   enqueueCancellationNotifications,
+  enqueueRebookReminders,
   enqueueUpcomingReminders,
   processNotificationOutbox,
 } from "@/lib/notifications/service";
@@ -50,12 +52,17 @@ async function maintenance(request: Request) {
       batches === MAX_EXPIRY_BATCHES_PER_RUN &&
       finalBatchSize === EXPIRY_CLEANUP_BATCH_SIZE;
 
-    const [expiredNotifications, reminders, rateLimits, authChallenges] = await Promise.all([
+    const [expiredNotifications, reminders, rebookReminders, rateLimits, authChallenges] = await Promise.all([
       enqueueCancellationNotifications(cancelledAppointmentIds),
       enqueueUpcomingReminders(),
+      // New in 1.14: a problem here never stops the rest of the job.
+      enqueueRebookReminders().catch((error) => { console.error("REBOOK_REMINDERS_ERROR", error); return { queued: 0 }; }),
       pruneRateLimits(),
       cleanupCustomerAuthChallenges(),
     ]);
+    // Any time that opened (cancellations, unpaid bookings let go, time off removed) is offered
+    // to waitlisted clients for that day (NAIL-503).
+    const waitlist = await fillWaitlistGaps().catch((error) => { console.error("WAITLIST_ERROR", error); return { notified: 0 }; });
     const notifications = await processNotificationOutbox(50);
     return jsonResponse({
       cleanup: {
@@ -66,6 +73,8 @@ async function maintenance(request: Request) {
       },
       expiredNotifications,
       reminders,
+      rebookReminders,
+      waitlist,
       authChallenges,
       notifications,
       rateLimits: rateLimits.count,

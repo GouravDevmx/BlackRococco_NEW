@@ -1374,7 +1374,7 @@ button.cal-col-head:hover { background: var(--ivory); }
 .cal-hours { position: relative; border-right: 1px solid var(--line); background: #fff; }
 .cal-hours span { position: absolute; right: 6px; transform: translateY(-50%); color: var(--muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
 .cal-hours span:first-child { transform: none; }
-.cal-col { position: relative; border-left: 1px solid var(--line); background-image: repeating-linear-gradient(to bottom, transparent 0 39px, rgba(17, 17, 17, 0.06) 39px 40px); }
+.cal-col { position: relative; border-left: 1px solid var(--line); background-image: repeating-linear-gradient(to bottom, transparent 0 39px, rgba(17, 17, 17, 0.06) 39px 40px), repeating-linear-gradient(to bottom, transparent 0 19px, rgba(17, 17, 17, 0.028) 19px 20px); }
 .cal-week .cal-col.open-day { background-color: #fff; }
 .cal-open { position: absolute; left: 0; right: 0; background: #fff; }
 .cal-away { position: absolute; left: 0; right: 0; z-index: 1; display: grid; place-items: center; padding: 4px; background: repeating-linear-gradient(135deg, #ece5dc 0 6px, #f4efe8 6px 12px); color: var(--muted); font-size: 0.74rem; text-align: center; }
@@ -1749,3 +1749,53 @@ body { background: var(--paper); }
   .agenda-view-toggle span { color: var(--muted); font-weight: 500; }
   .agenda-view[open] .agenda-filters { margin-top: 12px; }
 }
+
+/* 1.14 — waitlist in Mensajes */
+.msg-group.waitlist > summary { list-style: none; cursor: pointer; }
+.msg-group.waitlist > summary::-webkit-details-marker { display: none; }
+.msg-group.waitlist > summary h3 { display: inline-flex; align-items: center; gap: 6px; }
+.msg-group.waitlist > summary h3::after { content: ""; width: 7px; height: 7px; margin-left: 4px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-2px); }
+.msg-group.waitlist[open] > summary h3::after { transform: rotate(-135deg) translateY(-2px); }
+.waitlist-list { display: grid; gap: 10px; margin: 10px 0 0; padding: 0; list-style: none; }
+.waitlist-list li { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 0.9rem; }
+.waitlist-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 2px; }
+.waitlist-status { padding: 2px 9px; border-radius: 999px; background: var(--soft-2); font-size: 0.78rem; font-weight: 600; }
+.waitlist-status.st-notified { background: #ede9fe; color: #5b21b6; }
+.waitlist-status.st-booked { background: #dcfce7; color: #166534; }
+
+/* 1.14 — booking: day dots (NAIL-901), near-miss notes, waitlist (NAIL-503) */
+.bk-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: transparent; }
+.bk-days .bk-dot { margin-top: 3px; }
+.bk-dot.dot-duo { background: #7c3aed; }
+.bk-dot.dot-sequential { background: #2563eb; }
+.bk-dot.dot-open { background: var(--gold); }
+.bk-dot.dot-full, .bk-dot.dot-closed { background: #a8a29e; }
+.bk-days button.day-full:not([aria-pressed="true"]), .bk-days button.day-closed:not([aria-pressed="true"]) { color: #78716c; background: #fafaf9; }
+.bk-days button[aria-pressed="true"] .bk-dot.dot-full, .bk-days button[aria-pressed="true"] .bk-dot.dot-closed { background: #d6d3d1; }
+.bk-dots-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 0; color: var(--muted); font-size: 0.8rem; }
+.bk-dots-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.bk-near-miss { margin: 10px 0; padding: 10px 14px; border-left: 3px solid #7c3aed; border-radius: 8px; background: #f5f3ff; font-size: 0.92rem; }
+.bk-none .bk-near-miss { margin: 0; }
+.bk-near-miss .text-button { color: #5b21b6; }
+.bk-wait-open { margin-top: 14px; justify-self: start; font-size: 0.92rem; }
+.bk-wait { display: grid; gap: 10px; margin-top: 14px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--ivory); }
+.bk-wait p { margin: 0; }
+.bk-wait label { display: grid; gap: 4px; font-size: 0.88rem; font-weight: 600; }
+.bk-wait input { min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 10px; font: inherit; }
+.bk-wait-actions { display: flex; align-items: center; gap: 14px; }
+.bk-wait-done { margin-top: 14px; padding: 10px 14px; border-radius: 8px; background: #ecfdf5; color: #065f46; font-size: 0.92rem; }
+
+/* 1.14 — the salon spec's exact calendar colors (NAIL-302): blue = in the chair, gray = done,
+   green = confirmed or deposit paid, red = no-show; arrived (waiting) is cyan; duo badge royal violet. */
+.cal-block.st-checked_in { --status: #0891b2; }
+.cal-block.st-in_service { --status: #2563eb; }
+.cal-block.st-completed { --status: #94a3b8; }
+.legend-status i.st-checked_in { --status: #0891b2; }
+.legend-status i.st-in_service { --status: #2563eb; }
+.legend-status i.st-completed { --status: #94a3b8; }
+.cal-shared { background: #7c3aed; color: #fff; }
+.cal-shared svg { color: #fff; }
+.late-trims { display: grid; gap: 8px; }
+.late-trims p { margin: 0; font-size: 0.86rem; }
+.late-trims .button { justify-self: start; text-transform: none; letter-spacing: 0; }
+.cal-stations .cal-col-head.over { color: var(--red); }

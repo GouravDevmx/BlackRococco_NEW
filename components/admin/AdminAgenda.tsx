@@ -10,6 +10,7 @@ import NewVisit from "./NewVisit";
 import type {
   AdminAppointment,
   AdminService,
+  AdminSettings,
   AdminTechnician,
   AvailabilityPlan,
   Role,
@@ -263,6 +264,16 @@ export default function AdminAgenda({
 
   const [removing, setRemoving] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(true);
+  // NAIL-301: chairs and tables as columns, once the studio has set them in Configuración.
+  const [studio, setStudio] = useState<{ chairs: number | null; tables: number | null } | null>(null);
+  const [byStation, setByStation] = useState(false);
+  useEffect(() => {
+    adminApi<{ settings: AdminSettings }>("/api/admin/settings")
+      .then(({ settings }) => {
+        if (settings.pedicureChairs != null || settings.manicureTables != null) setStudio({ chairs: settings.pedicureChairs ?? null, tables: settings.manicureTables ?? null });
+      })
+      .catch(() => undefined); // without it the agenda simply has no station view
+  }, []);
   useEffect(() => {
     const phone = window.matchMedia("(max-width: 699px)");
     const follow = () => setFiltersOpen(!phone.matches);
@@ -446,6 +457,12 @@ export default function AdminAgenda({
           ) : null}
           <label className="checkbox-line"><input type="checkbox" checked={showCancelled} onChange={(event) => setShowCancelled(event.target.checked)} /><span>Ver canceladas</span></label>
           <label className="checkbox-line"><input type="checkbox" checked={showCleanup} onChange={(event) => rememberView({ colorBy, showCleanup: event.target.checked })} /><span>Ver limpieza</span></label>
+          {studio && view === "day" ? (
+            <div className="segmented color-by" role="group" aria-label="Columnas de la agenda">
+              <button type="button" aria-pressed={!byStation} onClick={() => setByStation(false)}>Especialistas</button>
+              <button type="button" aria-pressed={byStation} onClick={() => setByStation(true)}>Sillones y mesas</button>
+            </div>
+          ) : null}
           <div className="segmented color-by" role="group" aria-label="Colorear citas por">
             <button type="button" aria-pressed={colorBy === "tech"} onClick={() => rememberView({ colorBy: "tech", showCleanup })}>Por especialista</button>
             <button type="button" aria-pressed={colorBy === "service"} onClick={() => rememberView({ colorBy: "service", showCleanup })}>Por servicio</button>
@@ -513,6 +530,7 @@ export default function AdminAgenda({
           <AgendaDay date={day} timezone={timezone} technicians={technicians} appointments={calendarItems} technicianFilter={technicianFilter}
             showCancelled={showCancelled} selectedId={selectedId} canCreate={canCreate} colorBy={colorBy} showCleanup={showCleanup}
             onCheckMove={canCreate ? checkMove : undefined} onDropMove={canCreate ? (move) => setDropped(move) : undefined}
+            stations={byStation && studio ? studio : null}
             onSelect={(appointment) => { setSelectedId(appointment.id); setRescheduleOpen(false); }}
             onEmpty={(slot) => setNewVisit(slot)} />
         </div>
@@ -623,7 +641,7 @@ export default function AdminAgenda({
               ))}
             </section>
             {["PENDING", "CONFIRMED", "CHECKED_IN"].includes(selected.status) ? (
-              <LateArrival key={`late-${selected.id}`} appointment={selected} locale={locale} timezone={timezone} known={[...calendarItems, ...appointments]}
+              <LateArrival key={`late-${selected.id}`} appointment={selected} locale={locale} timezone={timezone} currency={currency} known={[...calendarItems, ...appointments]}
                 onMoved={(appointment) => { replace(appointment); showNotice("Cita movida."); onMessagesChanged?.(); }}
                 onOther={(appointment) => { replace(appointment); showNotice("La siguiente cita pasó a otra especialista."); }} />
             ) : null}
@@ -1017,6 +1035,8 @@ type MovePreview = {
   ok: boolean;
   problem: { message: string; code: string } | null;
   collisions: { appointmentId: string; itemId: string; customerName: string; serviceName: string; startAt: string; endAt: string; technicianName: string; reassignTo: { id: string; name: string } | null }[];
+  /** NAIL-703 trim: shorter services of the same category that end before the next visit. */
+  trims?: { itemId: string; serviceId: string; serviceName: string; durationMinutes: number; priceCents: number }[];
   endAt: string | null;
 };
 
@@ -1039,10 +1059,11 @@ function shifted(appointment: AdminAppointment, minutes: number) {
  * would run into for each specialist, and offers to move it, or to pass the next visit to
  * someone who is free.
  */
-function LateArrival({ appointment, locale, timezone, known, onMoved, onOther }: {
+function LateArrival({ appointment, locale, timezone, currency, known, onMoved, onOther }: {
   appointment: AdminAppointment;
   locale: string;
   timezone: string;
+  currency: string;
   known: AdminAppointment[];
   onMoved: (appointment: AdminAppointment) => void;
   onOther: (appointment: AdminAppointment) => void;
@@ -1072,6 +1093,21 @@ function LateArrival({ appointment, locale, timezone, known, onMoved, onOther }:
     } catch (reason) {
       setError(userMessage(reason, "No se pudo mover la cita."));
     } finally {
+      setBusy(false);
+    }
+  }
+  async function trim(option: NonNullable<MovePreview["trims"]>[number]) {
+    setBusy(true); setError("");
+    try {
+      const items = shifted(appointment, minutes).map((item) => {
+        const part = appointment.items.find((entry) => entry.position === item.position);
+        return part?.id === option.itemId ? { ...item, serviceId: option.serviceId } : item;
+      });
+      const data = await adminApi<{ appointment: AdminAppointment }>("/api/admin/appointments/reschedule", json("PATCH", { id: appointment.id, items, swap: { itemId: option.itemId, serviceId: option.serviceId } }));
+      setPreview(null); setMinutes(0);
+      onMoved(data.appointment);
+    } catch (reason) {
+      setError(userMessage(reason, "No se pudo cambiar el servicio."));
       setBusy(false);
     }
   }
@@ -1125,6 +1161,16 @@ function LateArrival({ appointment, locale, timezone, known, onMoved, onOther }:
                     </li>
                   ))}
                 </ul>
+              ) : null}
+              {preview.trims?.length ? (
+                <div className="late-trims">
+                  <p>O cámbialo a un servicio más corto, que termina antes de la siguiente cita:</p>
+                  {preview.trims.map((option) => (
+                    <button key={option.serviceId} type="button" className="button small secondary" onClick={() => void trim(option)} disabled={busy}>
+                      {option.serviceName} · {option.durationMinutes} min · {money(option.priceCents, locale, currency)}
+                    </button>
+                  ))}
+                </div>
               ) : null}
             </>
           )}

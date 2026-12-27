@@ -1103,7 +1103,7 @@ def main():
             owner.locator(".color-by").get_by_role("button", name="Por servicio").click()
             expect(owner.locator(".agenda-legend")).to_contain_text("Pies")
             colors = sorted(blocks.evaluate_all("els => els.map(e => getComputedStyle(e).getPropertyValue('--tech-line').trim())"))
-            assert colors == ["#0d9488", "#e11d48"], colors
+            assert colors == ["#0d9488", "#f43f5e"], colors  # the spec's Soft Rose and Ocean Teal (NAIL-302)
             shot(owner, "12a-agenda-by-service")
             owner.locator(".color-by").get_by_role("button", name="Por especialista").click()
             open_in_agenda(visit_day, "Lucía Herramientas")
@@ -1150,6 +1150,53 @@ def main():
             assert minutes(sql(start_sql)) - minutes(first_start) == 45
             # The drop didn't also open the visit panel.
             expect(owner.locator(".detail-panel")).to_have_count(0)
+        _()
+
+        @step("Booking shows a dot per day (violet both at once, blue one after the other, gray full), and “Avísame si se libera” puts her on the waitlist, which staff see in Mensajes")
+        def _():
+            ctx = browser.new_context(**phone)
+            page = ctx.new_page()
+            page.goto(f"{BASE}/booking?service=seed-manicure-gel,seed-pedicure-spa&date={next_weekday(2, after=10)}")
+            page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
+            expect(page.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
+            expect(page.locator(".bk-days .bk-dot.dot-duo").first).to_be_visible(timeout=15000)
+            expect(page.locator(".bk-days .bk-dot.dot-closed, .bk-days .bk-dot.dot-full").first).to_be_visible()  # Sunday is closed
+            expect(page.locator(".bk-dots-legend")).to_contain_text("Al mismo tiempo")
+            shot(page, "13a-booking-day-dots")
+            page.get_by_role("button", name=re.compile("Avísame si se libera")).click()
+            page.locator(".bk-wait").get_by_label("Nombre").fill("Renata Espera")
+            page.locator(".bk-wait").get_by_label("WhatsApp").fill("33 5555 6688")
+            page.locator(".bk-wait").get_by_role("button", name="Avísame").click()
+            expect(page.locator(".bk-wait-done")).to_contain_text("te escribimos por WhatsApp", timeout=15000)
+            shot(page, "13b-booking-waitlist")
+            ctx.close()
+            assert sql("select status from \"WaitlistEntry\" where \"phoneE164\"='+523355556688'") == "WAITING"
+            if owner.locator(".drawer").count():
+                owner.keyboard.press("Escape")
+            tab("Mensajes")
+            waitlist = owner.locator("details.waitlist")
+            waitlist.locator("summary").click()
+            expect(waitlist).to_contain_text("Renata Espera", timeout=15000)
+            expect(waitlist).to_contain_text("Esperando")
+        _()
+
+        @step("Configuración: “Anticipo inteligente” asks for the deposit only on long visits or two specialists at once, and booking says so")
+        def _():
+            tab("Configuración")
+            smart = owner.get_by_label(re.compile("Anticipo inteligente"))
+            smart.check()
+            expect(owner.get_by_label("Citas de más de")).to_have_value("90")
+            owner.get_by_role("button", name="Guardar configuración").click()
+            expect(owner.locator(".alert.success")).to_contain_text("Configuración guardada", timeout=15000)
+            assert sql("select \"depositSmart\"::text || ':' || \"depositSmartMinutes\" from \"SalonSettings\"") == "true:90"
+            page = owner_ctx.new_page()
+            page.goto(f"{BASE}/booking")
+            expect(page.locator(".booking-promises")).to_contain_text("solo en citas largas o con dos especialistas")
+            page.close()
+            smart.uncheck()
+            owner.get_by_role("button", name="Guardar configuración").click()
+            expect(owner.locator(".alert.success")).to_contain_text("Configuración guardada", timeout=15000)
+            assert sql("select \"depositSmart\"::text from \"SalonSettings\"") == "false"
         _()
 
         slots_ctx.close()

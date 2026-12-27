@@ -6,7 +6,7 @@ import { AppError } from "../errors";
 import { getSalonSettings } from "../settings";
 import { addLocalDays, compareLocalDates, dayOfWeekForLocalDate, isValidLocalDate, localDayBounds, localToday, zonedDateTimeToUtc } from "../timezone";
 import { loadVisitBundles } from "./bundles";
-import { priceVisit } from "./pricing";
+import { depositApplies, priceVisit, splitCents, visitShape, type DepositRule } from "./pricing";
 import { buildVisitPlans, stationUse, type PlanService, type RequestedService, type StationLimits, type VisitMode, type VisitPlan } from "./visit-plan";
 
 type AvailabilityPlanItem = {
@@ -84,7 +84,7 @@ function serializePlan(plan: VisitPlan): AvailabilityPlan {
   };
 }
 
-type DayPlans = { plans: VisitPlan[]; utilization: number };
+type DayPlans = { plans: VisitPlan[]; utilization: number; working?: boolean };
 
 async function plansForDate(input: {
   date: string;
@@ -113,7 +113,7 @@ async function plansForDate(input: {
     // The shortest service on the menu decides which leftover gaps can still be booked.
     db.service.aggregate({ where: { active: true, archivedAt: null }, _min: { durationMinutes: true } }),
   ]);
-  if (!technicians.length) return { plans: [], utilization: 0 };
+  if (!technicians.length) return { plans: [], utilization: 0, working: false };
   const technicianIds = technicians.map((technician) => technician.id);
   // Stations are shared by everyone, so with station limits every visit of the day counts.
   const whoBusy = stationsOn ? {} : { technicianId: { in: technicianIds } };
@@ -194,7 +194,82 @@ async function plansForDate(input: {
     stations,
     minBookableMinutes: shortest._min.durationMinutes ?? undefined,
   });
-  return { plans, utilization: open ? taken / open : 0 };
+  return { plans, utilization: open ? taken / open : 0, working: true };
+}
+
+/** Checks the chosen services (and a day) and prices them; shared by the day's times and the day dots. */
+async function prepareVisit(services: RequestedService[], date: string, now: Date) {
+  const settings = await getSalonSettings();
+  if (!isValidLocalDate(date)) throw new AppError("Selecciona una fecha válida.", 400, "INVALID_DATE");
+  if (!services.length || services.length > 6) {
+    throw new AppError("Selecciona entre uno y seis servicios.", 400, "INVALID_SERVICE_SELECTION");
+  }
+  if (new Set(services.map((item) => item.serviceId)).size !== services.length) {
+    throw new AppError("Cada servicio puede seleccionarse una sola vez por cita.", 400, "DUPLICATE_SERVICE_SELECTION");
+  }
+  const today = localToday(settings.timezone, now);
+  const latest = addLocalDays(today, settings.bookingHorizonDays);
+  if (compareLocalDates(date, today) < 0 || compareLocalDates(date, latest) > 0) {
+    throw new AppError("La fecha está fuera del periodo disponible para reservar.", 400, "DATE_OUT_OF_RANGE");
+  }
+
+  const serviceIds = services.map((item) => item.serviceId);
+  const serviceRows = await db.service.findMany({
+    where: { id: { in: serviceIds }, active: true },
+    include: serviceCategoryInclude,
+  });
+  if (serviceRows.length !== serviceIds.length) {
+    throw new AppError("Uno de los servicios ya no está disponible.", 400, "INVALID_SERVICE");
+  }
+  for (const request of services) {
+    if (!request.technicianId) continue;
+    const offers = await db.technicianService.findUnique({
+      where: { technicianId_serviceId: { technicianId: request.technicianId, serviceId: request.serviceId } },
+      select: { technician: { select: { active: true } } },
+    });
+    if (!offers?.technician.active) {
+      throw new AppError("La especialista elegida no ofrece este servicio.", 400, "INVALID_TECHNICIAN");
+    }
+  }
+  // Reading only: expired holds and unpaid bookings are skipped by the queries below, and
+  // cleaned up by the next hold, booking or the maintenance job. No write per page view.
+
+  const bundles = await loadVisitBundles(db, services);
+  const priced = priceVisit(
+    services.map((request) => ({
+      serviceId: request.serviceId,
+      priceCents: serviceRows.find((service) => service.id === request.serviceId)!.priceCents,
+      bundleId: request.bundleId,
+    })),
+    bundles,
+    settings,
+  );
+  const planServices = services.map((request, index) => {
+    const service = serviceRows.find((row) => row.id === request.serviceId)!;
+    return {
+      id: service.id,
+      name: service.name,
+      category: categoryLabel(service),
+      priceCents: priced.prices[index],
+      durationMinutes: service.durationMinutes,
+      depositCents: priced.deposits[index],
+      ...planFields(service),
+    };
+  });
+  return { settings, today, latest, priced, planServices };
+}
+
+/**
+ * The smart deposit (NAIL-501) depends on each time's shape: a short visit with one specialist
+ * pays nothing up front, a long one or two specialists at once pays the salon's rule.
+ */
+function smartDeposit(plan: VisitPlan, rule: DepositRule, fullDepositCents: number): VisitPlan {
+  if (!rule.depositSmart) return plan;
+  const applies = depositApplies(rule, visitShape(plan.items));
+  if (applies && plan.totalDepositCents === fullDepositCents) return plan;
+  const total = applies ? fullDepositCents : 0;
+  const deposits = splitCents(total, plan.items.map((item) => item.priceCents));
+  return { ...plan, totalDepositCents: total, items: plan.items.map((item, index) => ({ ...item, depositCents: deposits[index] })) };
 }
 
 /**
@@ -214,66 +289,10 @@ export async function getAvailability(input: {
   staff?: boolean;
 }): Promise<{ plans: AvailabilityPlan[]; timezone: string; date: string; nextDates: string[]; advancedFrom?: string; utilization: number }> {
   const now = input.now ?? new Date();
-  const settings = await getSalonSettings();
-  if (!isValidLocalDate(input.date)) throw new AppError("Selecciona una fecha válida.", 400, "INVALID_DATE");
-  if (!input.services.length || input.services.length > 6) {
-    throw new AppError("Selecciona entre uno y seis servicios.", 400, "INVALID_SERVICE_SELECTION");
-  }
-  if (new Set(input.services.map((item) => item.serviceId)).size !== input.services.length) {
-    throw new AppError("Cada servicio puede seleccionarse una sola vez por cita.", 400, "DUPLICATE_SERVICE_SELECTION");
-  }
-  const today = localToday(settings.timezone, now);
-  const latest = addLocalDays(today, settings.bookingHorizonDays);
-  if (compareLocalDates(input.date, today) < 0 || compareLocalDates(input.date, latest) > 0) {
-    throw new AppError("La fecha está fuera del periodo disponible para reservar.", 400, "DATE_OUT_OF_RANGE");
-  }
-
-  const serviceIds = input.services.map((item) => item.serviceId);
-  const serviceRows = await db.service.findMany({
-    where: { id: { in: serviceIds }, active: true },
-    include: serviceCategoryInclude,
-  });
-  if (serviceRows.length !== serviceIds.length) {
-    throw new AppError("Uno de los servicios ya no está disponible.", 400, "INVALID_SERVICE");
-  }
-  for (const request of input.services) {
-    if (!request.technicianId) continue;
-    const offers = await db.technicianService.findUnique({
-      where: { technicianId_serviceId: { technicianId: request.technicianId, serviceId: request.serviceId } },
-      select: { technician: { select: { active: true } } },
-    });
-    if (!offers?.technician.active) {
-      throw new AppError("La especialista elegida no ofrece este servicio.", 400, "INVALID_TECHNICIAN");
-    }
-  }
-  // Reading only: expired holds and unpaid bookings are skipped by the queries below, and
-  // cleaned up by the next hold, booking or the maintenance job. No write per page view.
-
-  const bundles = await loadVisitBundles(db, input.services);
-  const priced = priceVisit(
-    input.services.map((request) => ({
-      serviceId: request.serviceId,
-      priceCents: serviceRows.find((service) => service.id === request.serviceId)!.priceCents,
-      bundleId: request.bundleId,
-    })),
-    bundles,
-    settings,
-  );
-  const planServices = input.services.map((request, index) => {
-    const service = serviceRows.find((row) => row.id === request.serviceId)!;
-    return {
-      id: service.id,
-      name: service.name,
-      category: categoryLabel(service),
-      priceCents: priced.prices[index],
-      durationMinutes: service.durationMinutes,
-      depositCents: priced.deposits[index],
-      ...planFields(service),
-    };
-  });
+  const { settings, latest, priced, planServices } = await prepareVisit(input.services, input.date, now);
   const common = { services: input.services, planServices, settings, now, excludeAppointmentId: input.excludeAppointmentId, staff: input.staff };
   const day = await plansForDate({ ...common, date: input.date, limit: input.limit });
-  const plans = day.plans;
+  const plans = day.plans.map((plan) => smartDeposit(plan, settings, priced.totalDepositCents));
 
   const nextDates: string[] = [];
   if (!plans.length && input.suggestNextDates) {
@@ -285,7 +304,7 @@ export async function getAvailability(input: {
   }
   if (!plans.length && input.advance && nextDates.length) {
     const advanced = await plansForDate({ ...common, date: nextDates[0], limit: input.limit });
-    if (advanced.plans.length) return { plans: advanced.plans.map(serializePlan), timezone: settings.timezone, date: nextDates[0], nextDates: [], advancedFrom: input.date, utilization: advanced.utilization };
+    if (advanced.plans.length) return { plans: advanced.plans.map((plan) => smartDeposit(plan, settings, priced.totalDepositCents)).map(serializePlan), timezone: settings.timezone, date: nextDates[0], nextDates: [], advancedFrom: input.date, utilization: advanced.utilization };
   }
   return { plans: plans.map(serializePlan), timezone: settings.timezone, date: input.date, nextDates, utilization: day.utilization };
 }
@@ -375,4 +394,43 @@ export async function popularServiceIds(limit = 2, minimum = 3) {
 export async function popularServiceId(fallback: string | null) {
   const [top] = await popularServiceIds(1, 1);
   return top ?? fallback;
+}
+
+/**
+ * NAIL-901: what each day looks like for the chosen services, for the dots under the days in
+ * booking. duo: two specialists can work at the same time (or one joins part-way); sequential:
+ * only one after the other; open: has times (one area only, nothing to do at once); full: people
+ * work but nothing fits; closed: nobody who does these services works that day.
+ */
+export type DayKind = "duo" | "sequential" | "open" | "full" | "closed";
+const DAY_KINDS_TTL_MS = 60_000;
+const dayKindsCache = new Map<string, { at: number; value: { date: string; kind: DayKind }[] }>();
+
+export async function availabilityByDay(input: { services: RequestedService[]; from: string; days: number; now?: Date }) {
+  const now = input.now ?? new Date();
+  const key = `${JSON.stringify(input.services)}|${input.from}|${input.days}`;
+  const cached = dayKindsCache.get(key);
+  if (cached && now.getTime() - cached.at < DAY_KINDS_TTL_MS) return { days: cached.value };
+  const { settings, latest, planServices } = await prepareVisit(input.services, input.from, now);
+  const groups = new Set(planServices.map((service) => service.groupKey)).size;
+  const dates: string[] = [];
+  for (let offset = 0; offset < Math.min(input.days, 31); offset += 1) {
+    const date = addLocalDays(input.from, offset);
+    if (compareLocalDates(date, latest) > 0) break;
+    dates.push(date);
+  }
+  const common = { services: input.services, planServices, settings, now };
+  const value: { date: string; kind: DayKind }[] = [];
+  // A few days at a time: quick for the client, gentle on the database.
+  for (let index = 0; index < dates.length; index += 7) {
+    const batch = await Promise.all(dates.slice(index, index + 7).map(async (date) => {
+      const day = await plansForDate({ ...common, date });
+      const kind: DayKind = !day.working ? "closed" : !day.plans.length ? "full" : groups < 2 ? "open" : day.plans.some((plan) => plan.mode !== "sequential") ? "duo" : "sequential";
+      return { date, kind };
+    }));
+    value.push(...batch);
+  }
+  if (dayKindsCache.size > 200) dayKindsCache.clear();
+  dayKindsCache.set(key, { at: now.getTime(), value });
+  return { days: value };
 }

@@ -13,7 +13,8 @@ export type MessageItem = {
   phoneDigits: string;
   message: string;
   reference: string;
-  appointmentId: string;
+  /** None for a waitlist message: there is no visit yet. */
+  appointmentId: string | null;
   services: string;
   startAt: string;
   createdAt: string;
@@ -56,7 +57,7 @@ export function MessageCard({ item, when, onDone, onOpenAppointment, compact = f
         {item.failed ? <span className="msg-state warn">No salió automáticamente</span> : null}
       </div>
       {!compact ? (
-        <p className="msg-who"><strong>{item.clientName}</strong><span>{item.services} · {when(item.startAt)}</span></p>
+        <p className="msg-who"><strong>{item.clientName}</strong><span>{item.type === "REBOOK_REMINDER" ? "Última visita: " : item.type === "WAITLIST_OPENING" ? "Horario libre: " : ""}{item.services} · {when(item.startAt)}</span></p>
       ) : null}
       <p className={`msg-text ${expanded ? "open" : ""}`}>{item.message}</p>
       {item.message.length > 140 ? (
@@ -70,7 +71,7 @@ export function MessageCard({ item, when, onDone, onOpenAppointment, compact = f
           <button type="button" className={`button small ${opened ? "" : "secondary"}`} onClick={() => void onDone(item.id, "sent")}>Ya lo envié</button>
         ) : null}
         {waiting ? <button type="button" className="button ghost small" onClick={() => void onDone(item.id, "dismiss")}>Descartar</button> : null}
-        {onOpenAppointment ? <button type="button" className="text-button small" onClick={() => onOpenAppointment(item)}>Ver cita</button> : null}
+        {onOpenAppointment && item.appointmentId && item.type !== "REBOOK_REMINDER" ? <button type="button" className="text-button small" onClick={() => onOpenAppointment(item)}>Ver cita</button> : null}
       </div>
     </li>
   );
@@ -146,10 +147,13 @@ export default function AdminMessages({ locale, timezone, today, onOpenAppointme
       { title: "Citas de mañana", items: [] as MessageItem[] },
       { title: "Próximas citas", items: [] as MessageItem[] },
       { title: "Cancelaciones y cambios", items: [] as MessageItem[] },
+      // NAIL-502/503: clients to invite back and waitlisted clients a time opened for.
+      { title: "Lista de espera e invitaciones a volver", items: [] as MessageItem[] },
     ];
     for (const item of shown) {
       const day = dayOf(item.startAt);
-      if (item.type === "BOOKING_CANCELLED") buckets[3].items.push(item);
+      if (item.type === "WAITLIST_OPENING" || item.type === "REBOOK_REMINDER") buckets[4].items.push(item);
+      else if (item.type === "BOOKING_CANCELLED") buckets[3].items.push(item);
       else if (day <= today) buckets[0].items.push(item);
       else if (day === tomorrowDay) buckets[1].items.push(item);
       else buckets[2].items.push(item);
@@ -193,7 +197,60 @@ export default function AdminMessages({ locale, timezone, today, onOpenAppointme
           </ul>
         </section>
       ))}
+      <WaitlistList locale={locale} />
     </div>
+  );
+}
+
+type WaitlistEntry = { id: string; name: string; phone: string; phoneDigits: string; date: string; services: string; technician: string | null; status: string; statusLabel: string };
+
+/**
+ * NAIL-503: clients who asked to hear if a time opens. When one opens, their message appears
+ * above under "Lista de espera"; here is who is waiting, by day.
+ */
+function WaitlistList({ locale }: { locale: string }) {
+  const [entries, setEntries] = useState<WaitlistEntry[] | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    try {
+      setEntries((await adminApi<{ entries: WaitlistEntry[] }>("/api/admin/waitlist")).entries);
+    } catch (reason) {
+      setError(userMessage(reason, "No se pudo cargar la lista de espera."));
+    }
+  }, []);
+  useLoad(load);
+  async function remove(id: string) {
+    try {
+      await adminApi("/api/admin/waitlist", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+      setEntries((current) => (current ?? []).filter((entry) => entry.id !== id));
+    } catch (reason) {
+      setError(userMessage(reason, "No se pudo quitar."));
+    }
+  }
+  const day = (value: string) => new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "long", day: "numeric", month: "short" }).format(new Date(`${value}T12:00:00Z`));
+  const waiting = (entries ?? []).filter((entry) => entry.status !== "BOOKED").length;
+  return (
+    <details className="msg-group waitlist">
+      <summary><h3>Lista de espera <span className="muted">({waiting})</span></h3></summary>
+      <p className="muted">Clientas que pidieron aviso si se libera un horario. Cuando se libera uno que les queda, su mensaje aparece arriba listo para enviar.</p>
+      {error ? <div className="alert error" role="alert">{error}</div> : null}
+      {entries && !entries.length ? <p className="muted">Nadie en espera por ahora.</p> : null}
+      {entries?.length ? (
+        <ul className="waitlist-list">
+          {entries.map((entry) => (
+            <li key={entry.id}>
+              <div><strong>{entry.name}</strong> <span className="muted">{entry.phone}</span></div>
+              <div>{day(entry.date)} · {entry.services}{entry.technician ? ` · con ${entry.technician}` : ""}</div>
+              <div className="waitlist-actions">
+                <span className={`waitlist-status st-${entry.status.toLowerCase()}`}>{entry.statusLabel}</span>
+                <a className="text-button small" href={`https://wa.me/${entry.phoneDigits}`} target="_blank" rel="noreferrer">Abrir chat</a>
+                {entry.status !== "BOOKED" ? <button type="button" className="text-button small" onClick={() => void remove(entry.id)}>Quitar</button> : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </details>
   );
 }
 

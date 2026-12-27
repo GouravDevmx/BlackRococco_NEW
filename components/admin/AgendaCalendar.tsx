@@ -74,7 +74,7 @@ type Block = {
 export type ColorBy = "tech" | "service";
 /** Colors by service, as the salon's spec asks: manos rose, pies teal, another area violet. */
 const AREA_COLORS: Record<Block["area"], TechColor> = {
-  HANDS: { line: "#e11d48", fill: "#ffe4e6" } as TechColor,
+  HANDS: { line: "#f43f5e", fill: "#ffe4e6" } as TechColor,
   FEET: { line: "#0d9488", fill: "#ccfbf1" } as TechColor,
   OTHER: { line: "#7c3aed", fill: "#ede9fe" } as TechColor,
 };
@@ -259,7 +259,7 @@ export type DragMove = { appointment: AdminAppointment; itemId: string; technici
 export type MoveCheck = { ok: boolean; reason?: string };
 const MOVABLE = ["PENDING", "CONFIRMED", "CHECKED_IN"];
 
-export function AgendaDay({ date, timezone, technicians, appointments, technicianFilter, showCancelled, selectedId, canCreate, onSelect, onEmpty, colorBy = "tech", showCleanup = true, onCheckMove, onDropMove }: {
+export function AgendaDay({ date, timezone, technicians, appointments, technicianFilter, showCancelled, selectedId, canCreate, onSelect, onEmpty, colorBy = "tech", showCleanup = true, onCheckMove, onDropMove, stations }: {
   date: string;
   timezone: string;
   technicians: AdminTechnician[];
@@ -275,6 +275,8 @@ export function AgendaDay({ date, timezone, technicians, appointments, technicia
   /** Desktop drag-and-drop: checked while dragging (green or red), confirmed after the drop. */
   onCheckMove?: (move: DragMove) => Promise<MoveCheck>;
   onDropMove?: (move: DragMove) => void;
+  /** NAIL-301: show the studio's chairs and tables as the columns instead of the specialists. */
+  stations?: { chairs: number | null; tables: number | null } | null;
 }) {
   const now = useNowMinutes(timezone);
   const colors = technicianColors(technicians);
@@ -346,6 +348,9 @@ export function AgendaDay({ date, timezone, technicians, appointments, technicia
   const fullness = dayFullness(columns, weekday, blocks);
   const duos = new Set(blocks.filter((block) => block.partners.length && block.appointment.status !== "CANCELLED").map((block) => block.appointment.id)).size;
   const areaOf = (appointmentId: string, technicianId: string) => blocks.find((block) => block.appointment.id === appointmentId && block.technicianId !== technicianId)?.area;
+  if (stations) {
+    return <StationDay blocks={blocks.filter((block) => block.appointment.status !== "CANCELLED")} range={range} stations={stations} colors={colors} colorBy={colorBy} showCleanup={showCleanup} selectedId={selectedId} onSelect={onSelect} now={now && now.day === date ? now.minutes : null} fullness={fullness} />;
+  }
   return (
     <div className={`cal ${drag?.active ? "dragging" : ""}`} style={{ ["--cal-cols" as string]: columns.length }}
       onPointerMove={drag ? moveDrag : undefined} onPointerUp={drag ? endDrag : undefined} onPointerCancel={drag ? () => { setDrag(null); setCheck(null); } : undefined}
@@ -397,6 +402,87 @@ export function AgendaDay({ date, timezone, technicians, appointments, technicia
                 </div>
               ) : null}
               {now && now.day === date && now.minutes >= range.start && now.minutes <= range.end ? <span className="cal-now" style={{ top: (now.minutes - range.start) * SCALE }} aria-hidden="true" /> : null}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * NAIL-301 station view: which chair or table each service of the day uses. Pedicures take a
+ * chair; a manicure done during the same client's pedicure stays in that chair (portable kit);
+ * other manicures take a table; other areas get their own column. When more run at once than
+ * the studio has (limits set after the bookings), an extra column says so.
+ */
+function stationLayout(blocks: Block[], chairs: number | null, tables: number | null) {
+  const sorted = [...blocks].sort((a, b) => a.start - b.start || a.end - b.end);
+  const where = new Map<string, string>();
+  const lanesOf = (kind: "chair" | "table", limit: number | null) => {
+    const ends: number[] = [];
+    return (block: Block) => {
+      let index = ends.findIndex((end) => end <= block.start);
+      if (index === -1) { index = ends.length; ends.push(0); }
+      ends[index] = block.end + block.cleanup;
+      return `${kind}-${index}${limit != null && index >= limit ? "-extra" : ""}`;
+    };
+  };
+  const chair = lanesOf("chair", chairs);
+  const table = lanesOf("table", tables);
+  for (const block of sorted) if (block.area === "FEET") where.set(block.itemId, chair(block));
+  for (const block of sorted) {
+    if (block.area === "FEET") continue;
+    const feet = block.area === "HANDS" ? sorted.find((other) => other.appointment.id === block.appointment.id && other.area === "FEET" && other.start <= block.start && other.end >= block.end) : undefined;
+    if (feet) where.set(block.itemId, where.get(feet.itemId)!);
+    else if (block.area === "HANDS") where.set(block.itemId, table(block));
+    else where.set(block.itemId, "other");
+  }
+  const used = new Set(where.values());
+  const columns: { id: string; name: string }[] = [];
+  const add = (kind: "chair" | "table", limit: number | null, label: string) => {
+    const count = Math.max(limit ?? 0, ...[...used].filter((id) => id.startsWith(`${kind}-`)).map((id) => Number(id.split("-")[1]) + 1));
+    for (let index = 0; index < count; index += 1) {
+      const extra = limit != null && index >= limit;
+      columns.push({ id: `${kind}-${index}${extra ? "-extra" : ""}`, name: extra ? `${label} extra` : `${label} ${index + 1}` });
+    }
+  };
+  add("chair", chairs, "Sillón");
+  add("table", tables, "Mesa");
+  if (used.has("other")) columns.push({ id: "other", name: "Otra zona" });
+  return { columns, where };
+}
+
+function StationDay({ blocks, range, stations, colors, colorBy, showCleanup, selectedId, onSelect, now, fullness }: {
+  blocks: Block[]; range: { start: number; end: number }; stations: { chairs: number | null; tables: number | null };
+  colors: Map<string, TechColor>; colorBy: ColorBy; showCleanup: boolean; selectedId: string | null;
+  onSelect: (appointment: AdminAppointment) => void; now: number | null; fullness: number;
+}) {
+  const { columns, where } = stationLayout(blocks, stations.chairs, stations.tables);
+  const height = (range.end - range.start) * SCALE;
+  if (!columns.length) return <div className="empty-state"><strong>Sin sillones ni mesas</strong><span>Escribe cuántos tienes en Configuración → Tu estudio.</span></div>;
+  return (
+    <div className="cal cal-stations" style={{ ["--cal-cols" as string]: columns.length }}>
+      <p className="cal-kpis"><span className="cal-kpi"><b>{fullness}%</b> ocupado</span></p>
+      <div className="cal-head">
+        <span className="cal-corner" />
+        {columns.map((column) => <div key={column.id} className={`cal-col-head ${column.id.endsWith("extra") ? "over" : ""}`}>{column.name}</div>)}
+      </div>
+      <div className="cal-body">
+        <HourLabels start={range.start} end={range.end} />
+        {columns.map((column) => {
+          const mine = blocks.filter((block) => where.get(block.itemId) === column.id);
+          const { lane, count } = lanes(mine);
+          return (
+            <div key={column.id} className="cal-col" style={{ height }} role="group" aria-label={column.name}>
+              {showCleanup ? mine.filter((block) => block.cleanup > 0).map((block) => (
+                <span key={`${block.itemId}-cleanup`} className="cal-cleanup" style={{ top: (block.end - range.start) * SCALE, height: Math.max(8, block.cleanup * SCALE - 1) }} title={`Limpieza ${block.cleanup} min`} />
+              )) : null}
+              {mine.map((block) => (
+                <BlockButton key={block.itemId} block={block} colors={colors} colorBy={colorBy} showTechnician selected={selectedId === block.appointment.id} onSelect={onSelect}
+                  style={{ top: (block.start - range.start) * SCALE + 1, height: Math.max(22, (block.end - block.start) * SCALE - 2), left: `calc(${(100 / count) * lane.get(block.itemId)!}% + 1px)`, width: `calc(${100 / count}% - 2px)` }} />
+              ))}
+              {now != null && now >= range.start && now <= range.end ? <span className="cal-now" style={{ top: (now - range.start) * SCALE }} aria-hidden="true" /> : null}
             </div>
           );
         })}
@@ -497,6 +583,7 @@ export function AgendaLegend({ technicians, colorBy = "tech", showCleanup = true
       <span className="legend-status"><i className="st-confirmed" aria-hidden="true" />Confirmada</span>
       <span className="legend-status"><i className="st-checked_in" aria-hidden="true" />Llegó</span>
       <span className="legend-status"><i className="st-in_service" aria-hidden="true" />En servicio</span>
+      <span className="legend-status"><i className="st-completed" aria-hidden="true" />Terminada</span>
       <span className="legend-status"><i className="st-no_show" aria-hidden="true" />No asistió</span>
       {showCleanup ? <span className="legend-cleanup"><i aria-hidden="true" />Limpieza</span> : null}
     </div>

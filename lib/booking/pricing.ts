@@ -8,14 +8,35 @@ export type DepositRule = {
   depositMode: string;
   depositPercent: number;
   depositFixedCents: number;
+  /** 1.14 (NAIL-501): only long visits, or visits with two specialists at once, pay a deposit. */
+  depositSmart?: boolean;
+  depositSmartMinutes?: number;
 };
+
+/** What the smart deposit looks at: how long the visit lasts and whether two specialists work at once. */
+export type VisitShape = { minutes: number; together: boolean };
+
+/** The shape of a visit from its timed parts. */
+export function visitShape(items: { technicianId: string; startAt: Date | string; endAt: Date | string }[]): VisitShape {
+  if (!items.length) return { minutes: 0, together: false };
+  const times = items.map((item) => ({ technicianId: item.technicianId, start: new Date(item.startAt).getTime(), end: new Date(item.endAt).getTime() }));
+  const minutes = Math.round((Math.max(...times.map((item) => item.end)) - Math.min(...times.map((item) => item.start))) / 60_000);
+  const together = times.some((left, index) => times.some((right, other) => other > index && right.technicianId !== left.technicianId && right.start < left.end && left.start < right.end));
+  return { minutes, together };
+}
+
+/** Whether the deposit rule asks for anything on this visit (always, unless the smart deposit is on). */
+export function depositApplies(rule: DepositRule, visit?: VisitShape | null) {
+  if (!rule.depositSmart || !visit) return true;
+  return visit.minutes > (rule.depositSmartMinutes ?? 90) || visit.together;
+}
 
 export type PricedLine = { serviceId: string; priceCents: number; bundleId?: string | null };
 export type BundlePrice = { id: string; priceCents: number };
 
 /** Deposit for a visit total: a share rounded up to whole tens of pesos, or a fixed amount; never above the total. */
-export function depositFor(totalCents: number, rule: DepositRule) {
-  if (totalCents <= 0) return 0;
+export function depositFor(totalCents: number, rule: DepositRule, visit?: VisitShape | null) {
+  if (totalCents <= 0 || !depositApplies(rule, visit)) return 0;
   if (rule.depositMode === "PERCENT" && rule.depositPercent > 0) {
     const raw = (totalCents * Math.min(rule.depositPercent, 100)) / 100;
     return Math.min(totalCents, Math.ceil(raw / 1000) * 1000);
@@ -44,7 +65,7 @@ export function splitCents(total: number, weights: number[]) {
  * Prices each line of a visit (same order as given) and the deposit of the whole visit,
  * shared out across the lines. Lines that name a bundle share that bundle's price.
  */
-export function priceVisit(lines: PricedLine[], bundles: BundlePrice[], rule: DepositRule) {
+export function priceVisit(lines: PricedLine[], bundles: BundlePrice[], rule: DepositRule, visit?: VisitShape | null) {
   const prices = lines.map((line) => line.priceCents);
   const bundleById = new Map(bundles.map((bundle) => [bundle.id, bundle]));
   const bundleIds = [...new Set(lines.map((line) => line.bundleId).filter((id): id is string => Boolean(id)))];
@@ -56,7 +77,7 @@ export function priceVisit(lines: PricedLine[], bundles: BundlePrice[], rule: De
     indexes.forEach((index, part) => { prices[index] = parts[part]; });
   }
   const totalPriceCents = prices.reduce((acc, price) => acc + price, 0);
-  const totalDepositCents = depositFor(totalPriceCents, rule);
+  const totalDepositCents = depositFor(totalPriceCents, rule, visit);
   const deposits = splitCents(totalDepositCents, prices);
   return { prices, deposits, totalPriceCents, totalDepositCents };
 }

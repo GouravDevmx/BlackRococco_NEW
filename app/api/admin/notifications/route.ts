@@ -5,6 +5,8 @@ import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
 import { MAX_NOTIFICATION_ATTEMPTS, NEEDS_STAFF, type FailureKind } from "@/lib/notifications/failures";
 import { notificationMode } from "@/lib/notifications/service";
+import { getSalonSettings } from "@/lib/settings";
+import { localToday } from "@/lib/timezone";
 
 const LABELS = {
   BOOKING_RECEIVED: "Reserva recibida",
@@ -14,18 +16,26 @@ const LABELS = {
   REMINDER: "Recordatorio",
   BOOKING_CANCELLED: "Cita cancelada",
   CUSTOMER_LOGIN_CODE: "Código de acceso",
+  REBOOK_REMINDER: "Invitar a volver",
+  WAITLIST_OPENING: "Se liberó un horario",
 } as const;
 
 const updateSchema = z.object({ id: z.string().min(1).max(100), action: z.enum(["sent", "dismiss"]) });
 
 /** A message stops mattering once its visit has passed or moved on to another state. */
-function stillRelevant(type: keyof typeof LABELS, appointment: { status: string; startAt: Date } | null, now: Date) {
+function stillRelevant(type: keyof typeof LABELS, appointment: { status: string; startAt: Date } | null, now: Date, payload?: WaitlistPayload | null, today?: string) {
+  // A waitlist opening matters until its day passes; "invitar a volver" for 14 days (the query's window).
+  if (type === "WAITLIST_OPENING") return Boolean(payload?.date && today && payload.date >= today);
+  if (type === "REBOOK_REMINDER") return Boolean(appointment);
   if (!appointment) return false;
   if (type === "BOOKING_CANCELLED") return appointment.status === "CANCELLED";
   if (appointment.startAt <= now || ["CANCELLED", "NO_SHOW", "COMPLETED"].includes(appointment.status)) return false;
   if (type === "BOOKING_RECEIVED") return appointment.status === "PENDING";
   return true;
 }
+
+type WaitlistPayload = { clientName?: string; date?: string; startAt?: string; services?: string; waitlistEntryId?: string };
+const waitlistPayload = (payload: unknown): WaitlistPayload | null => (payload && typeof payload === "object" ? (payload as WaitlistPayload) : null);
 
 const waitingForStaff = [
   { channel: "MANUAL" as const, status: "PENDING" as const },
@@ -57,27 +67,33 @@ export async function GET(request: Request) {
       take: 100,
       include: { appointment: { select: { id: true, reference: true, status: true, startAt: true, bookedServiceName: true, customer: { select: { name: true } } } } },
     });
+    const settings = await getSalonSettings();
+    const today = localToday(settings.timezone, now);
     const waiting = (row: (typeof rows)[number]) =>
       (row.channel === "MANUAL" && row.status === "PENDING") ||
       (row.channel === "WHATSAPP" && row.status === "FAILED" && (row.attempts >= MAX_NOTIFICATION_ATTEMPTS || (row.failureKind !== null && NEEDS_STAFF.has(row.failureKind as FailureKind))));
     const items = rows
-      .filter((row) => row.appointment && (appointmentId || view === "sent" || stillRelevant(row.type, row.appointment, now)))
-      .map((row) => ({
-        id: row.id,
-        type: row.type,
-        label: LABELS[row.type],
-        clientName: row.appointment!.customer.name,
-        phoneDigits: row.recipient.replace(/\D/g, ""),
-        message: row.message,
-        reference: row.appointment!.reference,
-        appointmentId: row.appointment!.id,
-        services: row.appointment!.bookedServiceName,
-        startAt: row.appointment!.startAt.toISOString(),
-        createdAt: row.createdAt.toISOString(),
-        failed: row.channel === "WHATSAPP" && row.status === "FAILED",
-        state: waiting(row) ? (stillRelevant(row.type, row.appointment, now) ? "pending" : "outdated") : row.status === "SENT" ? (row.lastError === "Descartado por el personal." ? "dismissed" : "sent") : "queued",
-        sentAt: row.sentAt?.toISOString() ?? null,
-      }));
+      .filter((row) => (row.appointment || row.type === "WAITLIST_OPENING") && (appointmentId || view === "sent" || stillRelevant(row.type, row.appointment, now, waitlistPayload(row.payload), today)))
+      .map((row) => {
+        // A waitlist message has no visit yet: who and when come from the request.
+        const extra = row.appointment ? null : waitlistPayload(row.payload);
+        return {
+          id: row.id,
+          type: row.type,
+          label: LABELS[row.type],
+          clientName: row.appointment?.customer.name ?? extra?.clientName ?? "",
+          phoneDigits: row.recipient.replace(/\D/g, ""),
+          message: row.message,
+          reference: row.appointment?.reference ?? "",
+          appointmentId: row.appointment?.id ?? null,
+          services: row.appointment?.bookedServiceName ?? extra?.services ?? "",
+          startAt: row.appointment?.startAt.toISOString() ?? extra?.startAt ?? row.createdAt.toISOString(),
+          createdAt: row.createdAt.toISOString(),
+          failed: row.channel === "WHATSAPP" && row.status === "FAILED",
+          state: waiting(row) ? (stillRelevant(row.type, row.appointment, now, waitlistPayload(row.payload), today) ? "pending" : "outdated") : row.status === "SENT" ? (row.lastError === "Descartado por el personal." ? "dismissed" : "sent") : "queued",
+          sentAt: row.sentAt?.toISOString() ?? null,
+        };
+      });
     return jsonResponse({ mode: notificationMode(), items });
   });
 }

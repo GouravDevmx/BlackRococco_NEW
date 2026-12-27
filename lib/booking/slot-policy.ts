@@ -13,7 +13,7 @@ import {
 } from "../timezone";
 import { lockSalonConfigurationShared, lockTechnicianDay } from "../transaction";
 import { loadVisitBundles } from "./bundles";
-import { priceVisit } from "./pricing";
+import { priceVisit, visitShape } from "./pricing";
 import { areaOfGroup, cleanupMinutes, fitsCapacity, partsAreContinuous, serviceStage, stationUse, visitGroups } from "./visit-plan";
 
 export type BookingDb = PrismaClient | Prisma.TransactionClient;
@@ -490,6 +490,8 @@ export async function assertBookableVisitPlan(
     validated.map((item) => ({ serviceId: item.service.id, priceCents: item.service.priceCents, bundleId: item.bundleId })),
     bundles,
     settings,
+    // The smart deposit (NAIL-501) looks at the visit as booked: its length and two specialists at once.
+    visitShape(validated.map((item) => ({ technicianId: item.technician.id, startAt: item.startAt, endAt: item.endAt }))),
   );
   validated.forEach((item, index) => {
     item.priceCents = priced.prices[index];

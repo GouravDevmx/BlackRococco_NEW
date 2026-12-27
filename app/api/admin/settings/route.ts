@@ -36,6 +36,9 @@ const schema = z.object({
   depositMode: z.enum(["NONE", "PERCENT", "FIXED"]).optional(),
   depositPercent: z.number().int().min(0).max(100).optional(),
   depositFixedCents: z.number().int().min(0).max(10_000_000).optional(),
+  /** 1.14 (NAIL-501): the deposit only for long visits or two specialists at once. */
+  depositSmart: z.boolean().optional(),
+  depositSmartMinutes: z.number().int().min(30).max(480).optional(),
 });
 
 function assertTimezone(timezone: string) {

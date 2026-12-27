@@ -62,7 +62,8 @@ export default function AdminDashboard({
     document.addEventListener("visibilitychange", onVisible);
     return () => { window.clearTimeout(first); window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, [countMessages]);
-  const openAppointment = useCallback((item: { appointmentId: string; startAt: string }) => {
+  const openAppointment = useCallback((item: { appointmentId: string | null; startAt: string }) => {
+    if (!item.appointmentId) return;
     setFocus({ id: item.appointmentId, startAt: item.startAt });
     setTab("agenda");
   }, []);

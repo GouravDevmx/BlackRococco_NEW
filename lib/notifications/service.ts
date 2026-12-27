@@ -9,6 +9,7 @@ import type {
   Technician,
 } from "@prisma/client";
 import { appOrigin } from "../app-url";
+import { createAppointmentAccessToken } from "../auth";
 import { db } from "../db";
 import { AppError } from "../errors";
 import { utcTimestamp } from "../sql-time";
@@ -54,7 +55,18 @@ type NotificationCopy = { message: string; parameters: string[] };
  * Message text and the WhatsApp template parameters, in order. Templates on
  * Meta must use the same parameters: see DEPLOY.md, "WhatsApp templates".
  */
-function copyFor(type: NotificationType, appointment: NotificationAppointment, settings: SalonSettings, link: string | null): NotificationCopy {
+type RebookInfo = { serviceId: string; serviceName: string; days: number };
+
+/** The public address for links in messages, or null when it isn't configured (the text goes without a link). */
+function originOrNull() {
+  try {
+    return appOrigin();
+  } catch {
+    return null;
+  }
+}
+
+function copyFor(type: NotificationType, appointment: NotificationAppointment, settings: SalonSettings, link: string | null, rebook?: RebookInfo): NotificationCopy {
   const name = appointment.customer.name.split(" ")[0];
   const date = formatInTimeZone(appointment.startAt, settings.timezone, settings.locale, { dateStyle: "full", timeStyle: "short" });
   // "12:00 p.m." already ends in a period: never write "p.m..".
@@ -85,10 +97,22 @@ function copyFor(type: NotificationType, appointment: NotificationAppointment, s
         parameters: [name, reference, service, technician, date],
       };
     case "REMINDER":
+      // NAIL-502: confirm by replying, change by writing back, cancel from her own page.
       return {
-        message: `Hola ${name}, te recordamos tu cita en ${settings.name} mañana: ${service} con ${technician}, ${dateEnd} ¡Te esperamos!`,
-        parameters: [name, service, technician, date],
+        message: `Hola ${name}, te recordamos tu cita en ${settings.name} mañana: ${service} con ${technician}, ${dateEnd} Responde «Sí» para confirmar. Si necesitas cambiar el horario, respóndenos por aquí.${link ? ` Para ver o cancelar tu cita: ${link}` : ""}`,
+        parameters: [name, service, technician, date, ...(link ? [link] : [])],
       };
+    case "REBOOK_REMINDER": {
+      // NAIL-502: "time for your next appointment", with the service already chosen in the link.
+      const weeks = rebook && rebook.days % 7 === 0 ? `${rebook.days / 7} semanas` : `${rebook?.days ?? 21} días`;
+      const what = (rebook?.serviceName ?? service).toLowerCase();
+      const origin = originOrNull();
+      const bookingLink = origin ? `${origin}/booking${rebook ? `?service=${encodeURIComponent(rebook.serviceId)}` : ""}` : "";
+      return {
+        message: `Hola ${name}, ya pasaron ${weeks} desde tu ${what} en ${settings.name}. ¿Te apartamos tu próxima cita?${bookingLink ? ` Elige tu horario aquí: ${bookingLink}` : " Respóndenos por aquí y te buscamos un horario."}`,
+        parameters: [name, weeks, what, ...(bookingLink ? [bookingLink] : [])],
+      };
+    }
     case "BOOKING_CANCELLED":
       return {
         message: `Hola ${name}, tu cita ${reference} (${service}, ${date}) quedó cancelada.`,
@@ -103,7 +127,7 @@ export async function enqueueAppointmentNotification(
   type: NotificationType,
   appointment: NotificationAppointment,
   settings: SalonSettings,
-  options: { managementToken?: string } = {},
+  options: { managementToken?: string; accessToken?: string; rebook?: RebookInfo } = {},
 ) {
   const channel = channelFor(type);
   const recipient = appointment.customer.phoneE164 || appointment.customer.phone;
@@ -115,8 +139,14 @@ export async function enqueueAppointmentNotification(
     } catch {
       link = null; // No public address configured: the message goes without the link.
     }
+  } else if (options.accessToken) {
+    try {
+      link = `${appOrigin()}/appointment/manage#${encodeURIComponent(`a:${options.accessToken}`)}`;
+    } catch {
+      link = null;
+    }
   }
-  const copy = copyFor(type, appointment, settings, link);
+  const copy = copyFor(type, appointment, settings, link, options.rebook);
   const version = ["BOOKING_RESCHEDULED", "REMINDER"].includes(type) ? `:${appointment.startAt.toISOString()}` : "";
   const dedupeKey = `${type}:${appointment.id}${version}`;
   return db.notificationOutbox.upsert({
@@ -164,6 +194,8 @@ function templateFor(type: NotificationType): string {
     PAYMENT_RECEIVED: process.env.WHATSAPP_TEMPLATE_PAYMENT_RECEIVED,
     REMINDER: process.env.WHATSAPP_TEMPLATE_REMINDER,
     CUSTOMER_LOGIN_CODE: process.env.WHATSAPP_TEMPLATE_CUSTOMER_LOGIN_CODE,
+    REBOOK_REMINDER: process.env.WHATSAPP_TEMPLATE_REBOOK_REMINDER,
+    WAITLIST_OPENING: process.env.WHATSAPP_TEMPLATE_WAITLIST_OPENING,
   };
   const name = names[type];
   if (!name) throw new AppError(`Falta la plantilla de WhatsApp para ${type}.`, 500, "WHATSAPP_TEMPLATE_REQUIRED");
@@ -309,10 +341,91 @@ async function enqueueFor(where: Prisma.AppointmentWhereInput, type: Notificatio
   return { queued };
 }
 
-export function enqueueUpcomingReminders(now = new Date()) {
+export async function enqueueUpcomingReminders(now = new Date()) {
   const start = new Date(now.getTime() + 23 * 60 * 60 * 1000);
   const end = new Date(now.getTime() + 25 * 60 * 60 * 1000);
-  return enqueueFor({ status: "CONFIRMED", startAt: { gte: start, lt: end } }, "REMINDER");
+  const settings = await db.salonSettings.findUnique({ where: { id: "primary" } });
+  if (!settings) return { queued: 0 };
+  const appointments = await db.appointment.findMany({ where: { status: "CONFIRMED", startAt: { gte: start, lt: end } }, include: { customer: true, technician: true } });
+  let queued = 0;
+  for (const appointment of appointments) {
+    // A link to her own visit that works until the appointment (a day at most), without an account.
+    const seconds = Math.round((appointment.startAt.getTime() - now.getTime()) / 1000) + 2 * 60 * 60;
+    const accessToken = await createAppointmentAccessToken(appointment.id, seconds);
+    if (await enqueueAppointmentNotification("REMINDER", appointment, settings, { accessToken })) queued += 1;
+  }
+  return { queued };
+}
+
+/**
+ * NAIL-502: "time for your next appointment". A finished visit with a service that suggests
+ * coming back (Service.rebookDays, 21 days for gel) queues one message for the studio to send,
+ * unless the client already has another visit booked. Looks back three days past the date, so a
+ * missed run still catches up; each visit is reminded once.
+ */
+export async function enqueueRebookReminders(now = new Date()) {
+  const settings = await db.salonSettings.findUnique({ where: { id: "primary" } });
+  if (!settings) return { queued: 0 };
+  const services = await db.service.findMany({ where: { rebookDays: { not: null } }, select: { id: true, name: true, rebookDays: true } });
+  let queued = 0;
+  const day = 24 * 60 * 60 * 1000;
+  for (const days of [...new Set(services.map((service) => service.rebookDays!))]) {
+    const ids = services.filter((service) => service.rebookDays === days).map((service) => service.id);
+    const visits = await db.appointment.findMany({
+      where: {
+        status: "COMPLETED",
+        endAt: { lte: new Date(now.getTime() - days * day), gt: new Date(now.getTime() - (days + 3) * day) },
+        items: { some: { serviceId: { in: ids } } },
+      },
+      include: { customer: true, technician: true, items: { orderBy: { position: "asc" }, select: { serviceId: true, bookedServiceName: true } } },
+    });
+    for (const visit of visits) {
+      const later = await db.appointment.count({
+        where: { customerId: visit.customerId, id: { not: visit.id }, startAt: { gt: visit.startAt }, status: { notIn: ["CANCELLED", "NO_SHOW"] } },
+      });
+      if (later) continue;
+      const item = visit.items.find((entry) => ids.includes(entry.serviceId))!;
+      const service = services.find((entry) => entry.id === item.serviceId)!;
+      if (await enqueueAppointmentNotification("REBOOK_REMINDER", visit, settings, { rebook: { serviceId: service.id, serviceName: item.bookedServiceName, days } })) queued += 1;
+    }
+  }
+  return { queued };
+}
+
+/** NAIL-503: a time opened on a day a waitlisted client asked for; the studio sends it with one tap. */
+export async function enqueueWaitlistOpening(input: {
+  entryId: string;
+  name: string;
+  recipient: string;
+  date: string;
+  startAt: Date;
+  serviceIds: string[];
+  serviceNames: string[];
+  settings: SalonSettings;
+}) {
+  const channel = channelFor("WAITLIST_OPENING");
+  if (!channel) return null;
+  const first = input.name.split(" ")[0];
+  const day = formatInTimeZone(input.startAt, input.settings.timezone, input.settings.locale, { weekday: "long", day: "numeric", month: "long" });
+  const time = formatInTimeZone(input.startAt, input.settings.timezone, input.settings.locale, { hour: "numeric", minute: "2-digit" });
+  const services = input.serviceNames.join(" y ").toLowerCase();
+  const origin = originOrNull();
+  const link = origin ? `${origin}/booking?service=${input.serviceIds.map(encodeURIComponent).join(",")}&date=${input.date}` : "";
+  const message = `Hola ${first}, se liberó un horario el ${day} a las ${time} en ${input.settings.name} para ${services}.${link ? ` Resérvalo aquí antes de que lo tome alguien más: ${link}` : " Respóndenos por aquí y te lo apartamos."}`;
+  const dedupeKey = `WAITLIST_OPENING:${input.entryId}:${input.startAt.toISOString()}`;
+  return db.notificationOutbox.upsert({
+    where: { dedupeKey },
+    create: {
+      dedupeKey,
+      type: "WAITLIST_OPENING",
+      channel,
+      recipient: input.recipient,
+      message,
+      payload: { parameters: [first, day, time, services, link], waitlistEntryId: input.entryId, clientName: input.name, date: input.date, startAt: input.startAt.toISOString(), services },
+      nextAttemptAt: new Date(),
+    },
+    update: {},
+  });
 }
 
 export function enqueueCancellationNotifications(appointmentIds: string[]) {

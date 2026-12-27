@@ -15,6 +15,8 @@ type ServiceDraft = {
   id?: string; name: string; categoryId: string; subcategoryId: string; description: string; durationMinutes: number; price: string; active: boolean;
   /** 1.12: cleanup after, order in the visit, can share the visit with another area, specialists' own times. */
   bufferMinutes: number; stage: number; parallelOk: boolean; technicianDurations: Record<string, string>;
+  /** 1.14: days to invite the client back ("" = never). */
+  rebookDays: string;
 };
 type BundleDraft = { id?: string; name: string; description: string; price: string; serviceIds: string[]; active: boolean };
 const json = (method: string, body: unknown) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -85,6 +87,7 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
       name: draft.name, categoryId: draft.categoryId, subcategoryId: draft.subcategoryId || null, description: draft.description.trim() || null,
       durationMinutes: draft.durationMinutes, priceCents: cents(draft.price), active: draft.active,
       bufferMinutes: draft.bufferMinutes, stage: draft.stage, parallelOk: draft.parallelOk, technicianDurations,
+      rebookDays: draft.rebookDays ? Number(draft.rebookDays) : null,
     };
     let savedId = draft.id;
     const ok = await run(async () => {
@@ -145,10 +148,11 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
   };
   const bookable = (id: string) => technicians.some((technician) => technician.active && technician.schedules.length && technician.services.some((item) => item.serviceId === id));
   const editing = draft?.id ? services.find((service) => service.id === draft.id) : null;
-  const newDraft = (categoryId = categories[0]?.id ?? ""): ServiceDraft => ({ name: "", categoryId, subcategoryId: "", description: "", durationMinutes: 60, price: "", active: true, bufferMinutes: 0, stage: 2, parallelOk: true, technicianDurations: {} });
+  const newDraft = (categoryId = categories[0]?.id ?? ""): ServiceDraft => ({ name: "", categoryId, subcategoryId: "", description: "", durationMinutes: 60, price: "", active: true, bufferMinutes: 0, stage: 2, parallelOk: true, technicianDurations: {}, rebookDays: "" });
   const editDraft = (service: AdminService): ServiceDraft => ({
     id: service.id, name: service.name, categoryId: service.categoryId, subcategoryId: service.subcategoryId ?? "", description: service.description || "", durationMinutes: service.durationMinutes, price: pesos(service.priceCents), active: service.active,
     bufferMinutes: service.bufferMinutes ?? 0, stage: service.stage ?? 2, parallelOk: service.parallelOk ?? true,
+    rebookDays: service.rebookDays ? String(service.rebookDays) : "",
     technicianDurations: Object.fromEntries(Object.entries(service.technicianDurations ?? {}).map(([id, minutes]) => [id, String(minutes)])),
   });
   const bundleFacts = (serviceIds: string[]) => {
@@ -278,7 +282,7 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
             </div>
             <label>Descripción corta (opcional)<textarea value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} maxLength={500} rows={2} placeholder="Qué incluye, en una frase" /></label>
             <label className="checkbox-row"><input type="checkbox" checked={draft.active} onChange={(event) => setDraft({ ...draft, active: event.target.checked })} /><span>Visible para clientas</span></label>
-            <details className="service-smart" open={draft.bufferMinutes > 0 || draft.stage !== 2 || !draft.parallelOk || Object.values(draft.technicianDurations).some(Boolean)}>
+            <details className="service-smart" open={draft.bufferMinutes > 0 || draft.stage !== 2 || !draft.parallelOk || Boolean(draft.rebookDays) || Object.values(draft.technicianDurations).some(Boolean)}>
               <summary>Cómo se agenda</summary>
               <div className="field-grid two-columns">
                 <label>Limpieza después
@@ -295,6 +299,13 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
                 </label>
               </div>
               <p className="muted">La limpieza no se le muestra a la clienta: solo aparta a la especialista después del servicio.</p>
+              <label>Invitar a volver
+                <select value={draft.rebookDays} onChange={(event) => setDraft({ ...draft, rebookDays: event.target.value })}>
+                  <option value="">No invitar</option>
+                  {[14, 21, 28, 35, 42, 56].map((days) => <option value={days} key={days}>{days % 7 === 0 ? `A las ${days / 7} semanas` : `A los ${days} días`}</option>)}
+                </select>
+              </label>
+              <p className="muted">Ese día aparece en Mensajes un WhatsApp listo para invitarla a reservar de nuevo, si aún no tiene otra cita.</p>
               <label className="checkbox-row"><input type="checkbox" checked={draft.parallelOk} onChange={(event) => setDraft({ ...draft, parallelOk: event.target.checked })} /><span>Se puede hacer al mismo tiempo que otra zona (por ejemplo, manos mientras le hacen pies)</span></label>
               {technicians.filter((technician) => technician.active).length ? (
                 <fieldset className="tech-durations">

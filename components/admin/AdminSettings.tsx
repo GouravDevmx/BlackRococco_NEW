@@ -86,6 +86,19 @@ export default function AdminSettingsPanel() {
           {settings.depositMode === "FIXED" ? (
             <label className="deposit-value">Monto ($)<input type="number" min={1} step="1" value={settings.depositFixedCents / 100} onChange={(event) => update("depositFixedCents", Math.round(Number(event.target.value) * 100))} required /></label>
           ) : null}
+          {settings.depositMode !== "NONE" ? (
+            <div className="deposit-smart">
+              <label className="checkbox-row"><input type="checkbox" checked={settings.depositSmart ?? false} onChange={(event) => update("depositSmart", event.target.checked)} /><span>Anticipo inteligente: pedirlo solo en citas largas o con dos especialistas al mismo tiempo</span></label>
+              {settings.depositSmart ? (
+                <label className="deposit-value">Citas de más de
+                  <select value={settings.depositSmartMinutes ?? 90} onChange={(event) => update("depositSmartMinutes", Number(event.target.value))}>
+                    {[60, 90, 120, 150, 180].map((minutes) => <option key={minutes} value={minutes}>{minutes % 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes / 60} h`}</option>)}
+                  </select>
+                </label>
+              ) : null}
+              <p className="muted">Las citas cortas con una sola especialista quedan confirmadas al reservar, sin anticipo.</p>
+            </div>
+          ) : null}
         </fieldset>
         <button className="button" disabled={saving}>{saving ? "Guardando…" : "Guardar configuración"}</button>
       </form>

@@ -268,7 +268,8 @@ export default function NewVisit({ services, technicians, today, timezone, local
           ) : null}
         </fieldset>
 
-        {canPay && depositRule ? (
+        {/* With the smart deposit a short visit with one specialist asks for nothing (NAIL-501). */}
+        {canPay && depositRule && (!plan || plan.totalDepositCents > 0) ? (
           <fieldset className="nv-step">
             <legend>Anticipo</legend>
             <div className="nv-deposit">

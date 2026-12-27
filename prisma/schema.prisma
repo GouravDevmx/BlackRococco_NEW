@@ -62,6 +62,17 @@ enum NotificationType {
   PAYMENT_RECEIVED
   REMINDER
   CUSTOMER_LOGIN_CODE
+  /// 1.14: "time for your next appointment", some days after a visit (NAIL-502).
+  REBOOK_REMINDER
+  /// 1.14: a time opened on a day a waitlisted client asked for (NAIL-503).
+  WAITLIST_OPENING
+}
+
+enum WaitlistStatus {
+  WAITING
+  NOTIFIED
+  BOOKED
+  CLOSED
 }
 
 enum NotificationChannel {
@@ -102,6 +113,10 @@ model SalonSettings {
   /// 1.12: how many pedicure chairs / manicure tables the studio has (null = no limit).
   pedicureChairs             Int?
   manicureTables             Int?
+  /// 1.14 (NAIL-501): the deposit rule applies only to visits longer than depositSmartMinutes
+  /// or with two specialists at the same time.
+  depositSmart               Boolean  @default(false)
+  depositSmartMinutes        Int      @default(90)
   createdAt                  DateTime @default(now())
   updatedAt                  DateTime @default(now()) @updatedAt
 }
@@ -186,6 +201,8 @@ model Service {
   parallelOk       Boolean             @default(true)
   /// 1.12: order inside its body area: 1 first (removals), 2 the service, 3 at the end (art, extras).
   stage            Int                 @default(2)
+  /// 1.14 (NAIL-502): days after a visit to suggest coming back (null = no reminder).
+  rebookDays       Int?
   sortOrder        Int                 @default(0)
   active           Boolean             @default(true)
   /// Set when a service with booking history is deleted: kept for history, gone from the admin and the menu.
@@ -266,6 +283,7 @@ model Technician {
   services         TechnicianService[]
   schedules        WorkSchedule[]
   timeOff          TimeOff[]
+  waitlist         WaitlistEntry[]
   appointments     Appointment[]
   appointmentItems AppointmentItem[]
   bookingHolds     BookingHold[]
@@ -327,6 +345,7 @@ model Customer {
   sessionsRevokedAt   DateTime?
   phoneVerifiedAt     DateTime?
   appointments        Appointment[]
+  waitlist            WaitlistEntry[]
   authChallenges      CustomerAuthChallenge[]
   createdAt           DateTime                @default(now())
   updatedAt           DateTime                @default(now()) @updatedAt
@@ -533,3 +552,26 @@ model RateLimitBucket {
   windowStart DateTime
   updatedAt   DateTime @default(now()) @updatedAt
 }
+
+/// 1.14 (NAIL-503): a client asks to hear when a time opens on a day for her services.
+model WaitlistEntry {
+  id           String         @id @default(cuid())
+  customerId   String?
+  name         String
+  phone        String
+  phoneE164    String
+  /// The salon's local day, YYYY-MM-DD.
+  date         String
+  serviceIds   String[]
+  technicianId String?
+  status       WaitlistStatus @default(WAITING)
+  notifiedAt   DateTime?
+  customer     Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  technician   Technician?    @relation(fields: [technicianId], references: [id], onDelete: SetNull)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @default(now()) @updatedAt
+
+  @@unique([phoneE164, date])
+  @@index([date, status])
+}
+

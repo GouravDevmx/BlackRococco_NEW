@@ -1,4 +1,28 @@
-# Test report — Black Rococó 1.13.0
+# Test report — Black Rococó 1.14.0
+
+1.14.0: the rest of the salon's reservation spec (GS, 27 Dec, 16:35: "run all the pending tasks").
+- **NAIL-501 smart deposit** (Configuración → Anticipo, off by default): the deposit rule applies only to visits longer than 1 h 30 min (60–180 to choose) or with two specialists at the same time. The times on screen, the held quote, the booking and Nueva cita agree; the booking page and the FAQ say "solo en citas largas o con dos especialistas".
+- **NAIL-502 WhatsApp:** the 24 h reminder asks to reply «Sí» to confirm, to write back to change the time, and links to her own visit (a link valid until the appointment). "Invitar a volver": a service can invite the client back after 2–8 weeks (Servicios → Cómo se agenda); the gel services were set to 3 weeks by the migration, removals and other services to none. The maintenance job queues one message per visit (the booking link has the service chosen), never when she already has another visit. Queued in Mensajes for the team to send, like every message.
+- **NAIL-503 waitlist:** "Avísame si se libera un horario" on the booking time step (name and WhatsApp). When a time opens that day (a cancellation, an unpaid booking let go, a removed service, a moved visit, time off removed), a "Se liberó un horario" WhatsApp with a ready booking link waits in Mensajes, for the oldest 3 requests per day; booking that day closes her request. Mensajes → "Lista de espera" shows who is waiting.
+- **NAIL-901:** a dot under each day in booking (violet both at once, blue one after the other only, gold open for one area, gray full or closed), read in one request for the 3-week strip and kept for a minute. Near miss: "Este día solo cabe uno después de otro… hay lugar el …" with the next day for both at once, and "Con otra especialista sí hay N horarios" when the chosen specialist has none.
+- **NAIL-301:** quarter-hour lines in the day view; "Sillones y mesas" columns when the studio's chairs and tables are set (a manicure during the same client's pedicure stays in her chair; more at once than the studio has shows an "extra" column).
+- **NAIL-302:** the spec's exact colors: hands #F43F5E / #FFE4E6, feet #0D9488 / #CCFBF1, the shared-visit badge royal violet with the link icon; status strip green confirmed, cyan arrived, blue in the chair, gray done, red no-show.
+- **NAIL-703 trim:** when a late client would run into the next visit, "Llegó tarde" also offers a shorter service of the same category offered by the same specialist that ends in time (for example Gelish → Express); applying it moves the visit, charges the new service's menu price, caps an unpaid deposit and records the change. Not for services in a bundle.
+- Safety: message links fall back to text if the public address is missing, and the new jobs can't stop the rest of the maintenance job.
+- Tests: 3 unit tests (smart deposit), 6 integration tests through the routes and the database (smart deposit for short, long and two-at-once visits; reminder text and link; invitar a volver once, not when already booked, listed in Mensajes; waitlist join → cancellation → message → booked; day dots duo/full/closed/open; trim offered and applied), 2 journeys (dots and "Avísame" on a phone, then Mensajes → Lista de espera; the smart deposit setting and its booking text).
+- Migration 202701010001_growth rehearsed on a copy of the live menu: gel services → 3 weeks, nothing else changes; smart deposit off.
+
+Checks:
+- 46 files, 261 tests in both time zones;
+- journeys 44/44;
+- accessibility sweep 0, plus the booking dots and the waitlist group: 0;
+- page sweep 0;
+- security probe 41/41;
+- acceptance 36/36;
+- upgrade 1.4 → 1.14 8/8;
+- lint: 0 errors.
+
+## 1.13.0
 
 1.13.0: the agenda part of the salon's reservation spec (GS, 27 Dec), and Round 6 admin polish.
 - **NAIL-303 calendar:** a status strip on each visit (pending, confirmed, arrived, in service, no-show); "Por especialista / Por servicio" switch (manos rose, pies teal, other violet), remembered on the device; the other part of a two-specialist visit lights up when one is pointed at or focused; "Ver limpieza" shows each specialist's cleanup as a hatched tail; "X% ocupado" and "N citas con dos especialistas" for the day.

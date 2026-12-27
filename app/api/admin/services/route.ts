@@ -24,6 +24,8 @@ const fields = {
   stage: z.number().int().min(1).max(3),
   /** 1.12: a specialist's own minutes for this service (null = the menu's). */
   technicianDurations: z.record(z.string().min(1).max(100), z.number().int().min(5).max(600).nullable()),
+  /** 1.14 (NAIL-502): days after the visit to invite the client back (null = never). */
+  rebookDays: z.number().int().min(7).max(120).nullable(),
 };
 const createSchema = z.object({
   ...fields,
@@ -35,6 +37,7 @@ const createSchema = z.object({
   parallelOk: fields.parallelOk.default(true),
   stage: fields.stage.optional(),
   technicianDurations: fields.technicianDurations.optional(),
+  rebookDays: fields.rebookDays.optional(),
 });
 const updateSchema = z.object({ id: z.string().min(1).max(100) }).extend(z.object(fields).partial().shape);
 const deleteSchema = z.object({ id: z.string().min(1).max(100) });
@@ -92,7 +95,7 @@ export async function POST(request: Request) {
     await requirePermission("catalog:write");
     const parsed = createSchema.safeParse(await readJson(request));
     if (!parsed.success) throw invalid();
-    const { technicianIds, sortOrder, technicianDurations, stage, ...data } = parsed.data;
+    const { technicianIds, sortOrder, technicianDurations, stage, rebookDays, ...data } = parsed.data;
     await assertCategory(data.categoryId);
     await assertSubcategory(data.subcategoryId);
     // A new service is offered by the whole team; a specialist can be taken off it in Equipo.
@@ -107,6 +110,8 @@ export async function POST(request: Request) {
         sortOrder: sortOrder ?? (last._max.sortOrder ?? 0) + 10,
         // A removal goes first in its area unless staff say otherwise.
         stage: stage ?? (isRemovalService(data.name) ? 1 : 2),
+        // Gel lasts about three weeks: a new gel service invites back at 21 days unless set.
+        rebookDays: rebookDays !== undefined ? rebookDays : /\bgel/i.test(data.name) && !isRemovalService(data.name) ? 21 : null,
         technicians: { create: ids.map((technicianId) => ({ technicianId, durationMinutes: technicianDurations?.[technicianId] ?? null })) },
       },
     });

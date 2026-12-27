@@ -36,8 +36,8 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
           <ul className="booking-promises" aria-label="Así reservas">
             <li>Precio exacto antes de confirmar</li>
             <li>{settings.cancellationCutoffHours > 0 ? `Cancela en línea hasta ${settings.cancellationCutoffHours} h antes` : "Cancela en línea"}</li>
-            {settings.depositMode === "PERCENT" && settings.depositPercent > 0 ? <li>Anticipo del {settings.depositPercent}%, se descuenta del total</li> : null}
-            {settings.depositMode === "FIXED" && settings.depositFixedCents > 0 ? <li>Anticipo de {formatMoney(settings.depositFixedCents, settings.locale, settings.currency)}, se descuenta del total</li> : null}
+            {settings.depositMode === "PERCENT" && settings.depositPercent > 0 ? <li>{settings.depositSmart ? `Anticipo del ${settings.depositPercent}% solo en citas largas o con dos especialistas` : `Anticipo del ${settings.depositPercent}%, se descuenta del total`}</li> : null}
+            {settings.depositMode === "FIXED" && settings.depositFixedCents > 0 ? <li>{settings.depositSmart ? `Anticipo de ${formatMoney(settings.depositFixedCents, settings.locale, settings.currency)} solo en citas largas o con dos especialistas` : `Anticipo de ${formatMoney(settings.depositFixedCents, settings.locale, settings.currency)}, se descuenta del total`}</li> : null}
             <li>Atención solo con cita</li>
           </ul>
           {help.kind !== "none" ? (
@@ -56,11 +56,11 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
             currency: settings.currency,
             cancellationCutoffHours: settings.cancellationCutoffHours,
             paymentHoldMinutes: settings.paymentHoldMinutes,
-            deposit: { depositMode: settings.depositMode, depositPercent: settings.depositPercent, depositFixedCents: settings.depositFixedCents },
+            deposit: { depositMode: settings.depositMode, depositPercent: settings.depositPercent, depositFixedCents: settings.depositFixedCents, depositSmart: settings.depositSmart, depositSmartMinutes: settings.depositSmartMinutes },
           }}
           today={today}
           maxDate={maxDate}
-          initialServiceIds={query.service ? [query.service] : []}
+          initialServiceIds={query.service ? query.service.split(",").map((id) => id.trim()).filter(Boolean).slice(0, 6) : []}
           initialBundleIds={query.paquete ? [query.paquete] : []}
           initialDate={initialDate}
           popularIds={popular}

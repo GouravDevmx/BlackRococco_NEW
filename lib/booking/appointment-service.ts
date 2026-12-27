@@ -18,6 +18,8 @@ import {
 import { withSerializableRetry } from "../transaction";
 import { assertBookableVisitPlan, type VisitPlanRequestItem } from "./slot-policy";
 import { partsAreContinuous } from "./visit-plan";
+import { fillWaitlistGaps } from "./waitlist";
+import { localToday } from "../timezone";
 
 async function appointmentByAccess(input: { managementToken?: string; accessToken?: string }) {
   let appointmentId: string | null = null;
@@ -149,7 +151,8 @@ async function cancelCore(input: {
   await enqueueAppointmentNotification("BOOKING_CANCELLED", appointment, settings).catch((error) =>
     console.error("NOTIFICATION_QUEUE_ERROR", { appointmentId: appointment.id, error }),
   );
-  await afterResponse(() => processNotificationOutbox(5));
+  // The freed time may be what a waitlisted client asked for (NAIL-503).
+  await afterResponse(() => fillWaitlistGaps([localToday(settings.timezone, appointment.startAt)]).finally(() => processNotificationOutbox(5)));
   const refundPending = appointment.paymentStatus === "REFUND_PENDING";
   return { appointment: publicAppointmentDto(appointment, settings), refundPending };
 }
@@ -360,6 +363,7 @@ export async function rescheduleAppointment(input: {
   items: VisitPlanRequestItem[];
   actor: StaffActor;
 }) {
+  const before = await db.appointment.findUnique({ where: { id: input.appointmentId }, select: { startAt: true } });
   const updated = await (async () => {
     try {
       return await withSerializableRetry(async (tx) => {
@@ -464,7 +468,9 @@ export async function rescheduleAppointment(input: {
   await enqueueAppointmentNotification("BOOKING_RESCHEDULED", updated, settings).catch((error) =>
     console.error("NOTIFICATION_QUEUE_ERROR", { appointmentId: updated.id, error }),
   );
-  await afterResponse(() => processNotificationOutbox(5));
+  // The time it left may suit a waitlisted client (NAIL-503).
+  const leftDays = before ? [localToday(settings.timezone, before.startAt)] : [];
+  await afterResponse(() => fillWaitlistGaps(leftDays).finally(() => processNotificationOutbox(5)));
   return updated;
 }
 
@@ -538,6 +544,7 @@ export async function removeAppointmentItem(input: { appointmentId: string; item
   await enqueueAppointmentNotification("BOOKING_RESCHEDULED", updated, settings).catch((error) =>
     console.error("NOTIFICATION_QUEUE_ERROR", { appointmentId: updated.id, error }),
   );
+  await afterResponse(() => fillWaitlistGaps([localToday(settings.timezone, updated.startAt)]));
   return updated;
 }
 
@@ -619,10 +626,130 @@ export async function previewAppointmentMove(input: { appointmentId: string; ite
       });
     }
   }
+  // NAIL-703 "Trim": a shorter service of the same category that would end before the next visit.
+  const trims: { itemId: string; serviceId: string; serviceName: string; durationMinutes: number; priceCents: number }[] = [];
+  if (collisions.length) {
+    for (const item of input.items) {
+      const own = current.items.find((existing) => existing.serviceId === item.serviceId);
+      if (!own || own.bookedBundleName) continue;
+      const startAt = new Date(item.startAt).getTime();
+      const next = await db.appointmentItem.findFirst({
+        where: { technicianId: item.technicianId, blocksSchedule: true, appointmentId: { not: current.id }, startAt: { gt: new Date(startAt) } },
+        orderBy: { startAt: "asc" },
+        select: { startAt: true },
+      });
+      const hit = collisions.some((collision) => next && collision.startAt === next.startAt.toISOString());
+      if (!next || !hit) continue;
+      const room = Math.floor((next.startAt.getTime() - startAt) / 60_000);
+      const category = await db.service.findUnique({ where: { id: item.serviceId }, select: { categoryId: true } });
+      const options = await db.service.findMany({
+        where: { categoryId: category?.categoryId, active: true, archivedAt: null, id: { not: item.serviceId }, technicians: { some: { technicianId: item.technicianId } } },
+        include: { technicians: { where: { technicianId: item.technicianId }, select: { durationMinutes: true } } },
+      });
+      const fitting = options
+        .map((service) => ({ service, minutes: service.technicians[0]?.durationMinutes ?? service.durationMinutes }))
+        .filter(({ service, minutes }) => minutes < own.bookedDurationMinutes && minutes + service.bufferMinutes <= room)
+        .sort((left, right) => right.minutes - left.minutes)
+        .slice(0, 2);
+      for (const { service, minutes } of fitting) trims.push({ itemId: own.id, serviceId: service.id, serviceName: service.name, durationMinutes: minutes, priceCents: service.priceCents });
+    }
+  }
   return {
     ok: !problem && !collisions.length,
     problem: problem && collisions.length && problem.code === "SLOT_TAKEN" ? null : problem,
     collisions,
+    trims,
     endAt: plan ? plan.endAt.toISOString() : null,
   };
+}
+
+/**
+ * NAIL-703 "Trim": a late client's service changes to a shorter one of the same category (for
+ * example Spa → Express) so the visit ends before the next one, and the visit moves. Only for a
+ * service not booked in a bundle; the new service is charged at its menu price.
+ */
+export async function swapServiceAndMove(input: { appointmentId: string; itemId: string; serviceId: string; items: VisitPlanRequestItem[]; actor: StaffActor }) {
+  const updated = await (async () => {
+    try {
+      return await withSerializableRetry(async (tx) => {
+        const current = await tx.appointment.findUnique({ where: { id: input.appointmentId }, include: appointmentInclude });
+        if (!current) throw new AppError("Cita no encontrada.", 404, "APPOINTMENT_NOT_FOUND");
+        if (!["PENDING", "CONFIRMED", "CHECKED_IN"].includes(current.status)) {
+          throw new AppError("Solo se pueden cambiar citas pendientes, confirmadas o recién llegadas.", 409, "RESCHEDULE_NOT_ALLOWED");
+        }
+        const target = current.items.find((item) => item.id === input.itemId);
+        if (!target) throw new AppError("Ese servicio ya no está en la cita.", 404, "ITEM_NOT_FOUND");
+        if (target.bookedBundleName) throw new AppError("Ese servicio es parte de un paquete: no se puede cambiar aquí.", 409, "SWAP_BUNDLE");
+        const [from, to] = await Promise.all([
+          tx.service.findUnique({ where: { id: target.serviceId }, select: { categoryId: true } }),
+          tx.service.findUnique({ where: { id: input.serviceId }, select: { id: true, name: true, categoryId: true, priceCents: true, active: true, archivedAt: true } }),
+        ]);
+        if (!to || !to.active || to.archivedAt || to.categoryId !== from?.categoryId) {
+          throw new AppError("Elige un servicio de la misma categoría.", 400, "SWAP_INVALID_SERVICE");
+        }
+        const requested = [...input.items].sort((a, b) => a.position - b.position);
+        const existing = [...current.items].sort((a, b) => a.position - b.position);
+        const others = existing.filter((item) => item.id !== target.id);
+        const sameOthers = requested.length === existing.length && others.every((item) => requested.find((entry) => entry.position === item.position)?.serviceId === item.serviceId);
+        const swapped = requested.find((entry) => entry.position === target.position);
+        if (!sameOthers || swapped?.serviceId !== to.id) throw new AppError("Solo puede cambiar el servicio elegido.", 409, "RESCHEDULE_SERVICE_CHANGE_NOT_ALLOWED");
+        const plan = await assertBookableVisitPlan(tx, { items: requested, excludeAppointmentId: current.id, allowInactiveService: true, lock: true, staff: true });
+        const byPosition = new Map(existing.map((item) => [item.position, item]));
+        const rows = plan.items.map((item) => {
+          const snapshot = byPosition.get(item.position)!;
+          const isSwap = item.position === target.position;
+          return {
+            position: item.position,
+            serviceId: item.service.id,
+            technicianId: item.technician.id,
+            startAt: item.startAt,
+            endAt: item.endAt,
+            bookedServiceName: isSwap ? to.name : snapshot.bookedServiceName,
+            bookedServiceCategory: isSwap ? item.categoryName : snapshot.bookedServiceCategory,
+            bookedBundleName: snapshot.bookedBundleName,
+            bookedPriceCents: isSwap ? to.priceCents : snapshot.bookedPriceCents,
+            bookedDurationMinutes: item.durationMinutes,
+            bookedDepositCents: isSwap ? Math.min(snapshot.bookedDepositCents, to.priceCents) : snapshot.bookedDepositCents,
+            bufferMinutes: item.bufferMinutes,
+            blocksSchedule: true,
+          };
+        });
+        const total = rows.reduce((sum, row) => sum + row.bookedPriceCents, 0);
+        await tx.payment.updateMany({ where: { appointmentId: current.id, status: "PENDING", amountCents: { gt: total } }, data: { amountCents: total } });
+        const primary = plan.items[0];
+        return tx.appointment.update({
+          where: { id: current.id },
+          data: {
+            serviceId: primary.service.id,
+            technicianId: primary.technician.id,
+            startAt: plan.startAt,
+            endAt: plan.endAt,
+            bookedDurationMinutes: plan.visitDurationMinutes,
+            bookedServiceName: bookedVisitName(rows),
+            bookedPriceCents: total,
+            bookedDepositCents: Math.min(current.bookedDepositCents, total),
+            items: { deleteMany: {}, create: rows },
+            statusHistory: {
+              create: {
+                fromStatus: current.status,
+                toStatus: current.status,
+                actorStaffId: input.actor.id,
+                reason: `Llegó tarde: ${target.bookedServiceName} cambió a ${to.name}.`,
+              },
+            },
+          },
+          include: appointmentInclude,
+        });
+      });
+    } catch (error) {
+      if (isAppointmentOverlapError(error)) throw new AppError("Ese horario acaba de ocuparse. Selecciona otro.", 409, "SLOT_TAKEN");
+      throw error;
+    }
+  })();
+  const settings = await getSalonSettings();
+  await enqueueAppointmentNotification("BOOKING_RESCHEDULED", updated, settings).catch((error) =>
+    console.error("NOTIFICATION_QUEUE_ERROR", { appointmentId: updated.id, error }),
+  );
+  await afterResponse(() => processNotificationOutbox(5));
+  return updated;
 }

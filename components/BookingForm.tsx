@@ -23,6 +23,8 @@ type Plan = {
 };
 type Quote = { version: string; totalCents: number; depositCents: number; balanceCents: number; holdExpiresAt: string; items: VisitRef["items"] };
 type ApiError = { error?: string; code?: string };
+type DayKind = "duo" | "sequential" | "open" | "full" | "closed";
+const DAY_KIND_LABELS: Record<DayKind, string> = { duo: "al mismo tiempo", sequential: "uno después de otro", open: "con horario", full: "lleno", closed: "cerrado" };
 type Step = "service" | "time" | "details";
 const STEP_ORDER: Step[] = ["service", "time", "details"];
 
@@ -107,6 +109,15 @@ export default function BookingForm({
   const setDate = useCallback((day: string) => { dateChosen.current = true; setDateValue(day); }, []);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [nextDates, setNextDates] = useState<string[]>([]);
+  // NAIL-901: what each day looks like for these services (the dots under the days).
+  const [dayKinds, setDayKinds] = useState<{ key: string; kinds: Record<string, DayKind> }>({ key: "", kinds: {} });
+  // NAIL-901 near miss: with the chosen specialist nothing fits, but with anyone it does.
+  const [otherTimes, setOtherTimes] = useState<{ key: string; count: number }>({ key: "", count: 0 });
+  // NAIL-503: "Avísame si se libera" for the day on screen.
+  const [waitOpen, setWaitOpen] = useState(false);
+  const [waitDone, setWaitDone] = useState<string[]>([]);
+  const [waitError, setWaitError] = useState("");
+  const [waitSending, setWaitSending] = useState(false);
   const [availability, setAvailability] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [availabilityRetry, setAvailabilityRetry] = useState(0);
   const [selectedPlanId, setSelectedPlanId] = useState("");
@@ -172,7 +183,9 @@ export default function BookingForm({
   const phoneIncomplete = phoneDigits.length > 0 && phoneDigits.length < 10;
   const listedTotal = chosenBundles.reduce((total, bundle) => total + bundle.priceCents, 0) + selected.reduce((total, service) => total + service.priceCents, 0);
   const listedMinutes = visitMinutes(lineServices);
-  const expectedDeposit = depositFor(listedTotal, settings.deposit);
+  // With the smart deposit (NAIL-501) the time decides; before one is chosen the bar shows the
+  // likely case (two areas usually go together), and the held quote has the exact amount.
+  const expectedDeposit = depositFor(listedTotal, settings.deposit, { minutes: listedMinutes, together: parts.length > 1 });
   // The specialist chosen does the first part (for example Manos); another one does the rest at the same time.
   const firstPart = lineServices.filter((service) => service.groupKey === parts[0]).map((service) => service.id);
   const specialists = technicians.filter((technician) => firstPart.length && firstPart.every((id) => technician.serviceIds.includes(id)));
@@ -302,6 +315,71 @@ export default function BookingForm({
     });
     return () => controller.abort();
   }, [requestKey, releaseHold, clearSelection, availabilityRetry, services, settings.locale, today]);
+
+  // The same services and specialist for any day: what each day of the strip looks like.
+  const dotsKey = requestKey ? requestKey.split("|").filter((_, index) => index !== 2).join("|") : "";
+  const requestServices = useCallback((encoded: string, technician: string, firstGroup: string, withTechnician = true) => encoded.split(",").map((pair) => {
+    const [serviceId, bundleId] = pair.split(":");
+    const first = services.get(serviceId)?.groupKey === firstGroup;
+    return { serviceId, bundleId: bundleId || null, technicianId: withTechnician && first && technician ? technician : null };
+  }), [services]);
+  useEffect(() => {
+    if (!dotsKey) return;
+    const controller = new AbortController();
+    const [encoded, technician, firstGroup] = dotsKey.split("|");
+    fetch("/api/public/availability/days", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ services: requestServices(encoded, technician, firstGroup), from: today, days: 21 }),
+      signal: controller.signal,
+      cache: "no-store",
+    }).then(async (response) => {
+      if (!response.ok) return;
+      const data = await response.json() as { days?: { date: string; kind: DayKind }[] };
+      setDayKinds({ key: dotsKey, kinds: Object.fromEntries((data.days ?? []).map((day) => [day.date, day.kind])) });
+    }).catch(() => undefined); // the dots are a help: without them the strip still works
+    return () => controller.abort();
+  }, [dotsKey, today, requestServices]);
+  // Near miss: no time with the chosen specialist this day; does anyone else have one?
+  const nearMissKey = availability === "ready" && !plans.length && chosenTechnician ? requestKey : "";
+  useEffect(() => {
+    if (!nearMissKey) return;
+    const controller = new AbortController();
+    const [encoded, technician, day, firstGroup] = nearMissKey.split("|");
+    fetch("/api/public/availability", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ services: requestServices(encoded, technician, firstGroup, false), date: day }),
+      signal: controller.signal,
+      cache: "no-store",
+    }).then(async (response) => {
+      if (!response.ok) return;
+      const data = await response.json() as { plans?: Plan[] };
+      setOtherTimes({ key: nearMissKey, count: new Set((data.plans ?? []).map((plan) => plan.startAt)).size });
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [nearMissKey, requestServices]);
+
+  // A group inside the booking form, not a form of its own (forms can't nest): its own button sends it.
+  async function joinWaitlist() {
+    if (waitSending || phone.replace(/\D/g, "").length < 10 || name.trim().length < 2) return;
+    setWaitError(""); setWaitSending(true);
+    try {
+      const response = await fetch("/api/public/waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name.trim(), phone, date, serviceIds: lines.map((line) => line.serviceId), technicianId: chosenTechnician || null }),
+      });
+      const data = await responseJson<ApiError>(response);
+      if (!response.ok) throw new ServerMessage(data.error || "No pudimos apuntarte. Intenta de nuevo.");
+      setWaitDone((current) => [...current, date]);
+      setWaitOpen(false);
+    } catch (reason) {
+      setWaitError(reason instanceof ServerMessage ? reason.message : "No pudimos apuntarte. Revisa tu conexión e intenta de nuevo.");
+    } finally {
+      setWaitSending(false);
+    }
+  }
 
   useEffect(() => {
     const tokens = ownTokens.current;
@@ -629,14 +707,25 @@ export default function BookingForm({
               <fieldset className="bk-field">
                 <legend>Qué día</legend>
                 <div className="bk-days">
-                  {days.map((day) => (
-                    <button type="button" key={day} aria-pressed={date === day} onClick={() => setDate(day)}>
-                      <small>{dayLabel(day, { weekday: "short" }).replace(".", "")}</small>
-                      {/* The spoken name starts with the visible text ("sáb 26"), so voice control finds it, then adds the month. */}
-                      <strong>{dayLabel(day, { day: "numeric" })}</strong><span className="sr-only"> de {dayLabel(day, { month: "long" })}</span>
-                    </button>
-                  ))}
+                  {days.map((day) => {
+                    const kind = dayKinds.key === dotsKey ? dayKinds.kinds[day] : undefined;
+                    return (
+                      <button type="button" key={day} aria-pressed={date === day} onClick={() => setDate(day)} className={kind ? `day-${kind}` : undefined}>
+                        <small>{dayLabel(day, { weekday: "short" }).replace(".", "")}</small>
+                        {/* The spoken name starts with the visible text ("sáb 26"), so voice control finds it, then adds the month. */}
+                        <strong>{dayLabel(day, { day: "numeric" })}</strong><span className="sr-only"> de {dayLabel(day, { month: "long" })}{kind ? `, ${DAY_KIND_LABELS[kind]}` : ""}</span>
+                        {/* NAIL-901: violet two at once, blue one after the other, gray full or closed. */}
+                        <i className={`bk-dot ${kind ? `dot-${kind}` : "dot-unknown"}`} aria-hidden="true" />
+                      </button>
+                    );
+                  })}
                 </div>
+                {dayKinds.key === dotsKey && Object.keys(dayKinds.kinds).length ? (
+                  <p className="bk-dots-legend" aria-hidden="true">
+                    {parts.length > 1 ? <><span><i className="bk-dot dot-duo" />Al mismo tiempo</span><span><i className="bk-dot dot-sequential" />Uno después de otro</span></> : <span><i className="bk-dot dot-open" />Con horario</span>}
+                    <span><i className="bk-dot dot-full" />Lleno o cerrado</span>
+                  </p>
+                ) : null}
                 <label className="bk-other-date">Otra fecha<input type="date" min={today} max={maxDate} value={date} onChange={(event) => event.target.value && setDate(event.target.value)} /></label>
               </fieldset>
               <div className="bk-field" aria-live="polite">
@@ -646,9 +735,27 @@ export default function BookingForm({
                   <p className="bk-scarce">{shownPlans.length === 1 ? "Solo queda 1 horario este día" : `Solo quedan ${shownPlans.length} horarios este día`}</p>
                 ) : null}
                 {availability === "loading" ? <p className="bk-quiet"><span className="spinner" /> Buscando horarios…</p> : null}
+                {(() => {
+                  // NAIL-901 near miss: this day only fits one after the other; another day both at once.
+                  if (availability !== "ready" || parts.length < 2 || dayKinds.key !== dotsKey || dayKinds.kinds[date] !== "sequential") return null;
+                  const duoDay = days.find((day) => day > date && dayKinds.kinds[day] === "duo");
+                  if (!duoDay) return null;
+                  return (
+                    <p className="bk-near-miss" role="note">
+                      Este día solo cabe uno después de otro. Para hacerlo todo al mismo tiempo, en menos tiempo, hay lugar el{" "}
+                      <button type="button" className="text-button" onClick={() => setDate(duoDay)}>{dayLabel(duoDay, { weekday: "long", day: "numeric", month: "short" })}</button>.
+                    </p>
+                  );
+                })()}
                 {availability === "ready" && !plans.length ? (
                   <div className="bk-none">
                     <p>No quedan horarios este día{chosenTechnician ? ` con ${specialists.find((item) => item.id === chosenTechnician)?.name}` : ""}.</p>
+                    {chosenTechnician && otherTimes.key === requestKey && otherTimes.count > 0 ? (
+                      <p className="bk-near-miss">
+                        Con otra especialista sí {otherTimes.count === 1 ? "hay 1 horario" : `hay ${otherTimes.count} horarios`} este día.{" "}
+                        <button type="button" className="text-button" onClick={() => setTechnicianId("")}>Ver sin preferencia</button>
+                      </p>
+                    ) : null}
                     {nextDates.length ? (
                       <>
                         <p className="bk-quiet">Próximos días con horario:</p>
@@ -680,6 +787,28 @@ export default function BookingForm({
                 })}
                 {hidingGaps ? (
                   <button type="button" className="text-button more-times" onClick={() => setAllTimes(true)}>Más horarios ({shownPlans.length - tightPlans.length})</button>
+                ) : null}
+                {/* NAIL-503: if a time opens this day, the studio writes to her on WhatsApp. */}
+                {availability === "ready" && lines.length ? (
+                  waitDone.includes(date) ? (
+                    <p className="bk-wait-done" role="status">Listo: si se libera un horario el {dayLabel(date, { weekday: "long", day: "numeric" })}, te escribimos por WhatsApp.</p>
+                  ) : waitOpen ? (
+                    <div className="bk-wait" role="group" aria-label="Avisarme si se libera un horario"
+                      onKeyDown={(event) => { if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") { event.preventDefault(); void joinWaitlist(); } }}>
+                      <p><strong>Te avisamos si se libera un horario</strong> el {dayLabel(date, { weekday: "long", day: "numeric", month: "long" })}.</p>
+                      <label>Nombre<input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" minLength={2} maxLength={120} /></label>
+                      <label>WhatsApp<input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" autoComplete="tel" placeholder="33 1234 5678" /></label>
+                      {waitError ? <p className="form-error" role="alert">{waitError}</p> : null}
+                      <div className="bk-wait-actions">
+                        <button type="button" className="button small" onClick={() => void joinWaitlist()} disabled={waitSending || phone.replace(/\D/g, "").length < 10 || name.trim().length < 2}>{waitSending ? "Guardando…" : "Avísame"}</button>
+                        <button type="button" className="text-button" onClick={() => setWaitOpen(false)}>Ahora no</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button type="button" className="text-button bk-wait-open" onClick={() => setWaitOpen(true)}>
+                      {plans.length ? "¿No ves la hora que quieres? Avísame si se libera otra" : "Avísame si se libera un horario este día"}
+                    </button>
+                  )
                 ) : null}
               </div>
               {heldQuote ? <p className="hold-banner" role="status">Apartamos este horario para ti por {Math.floor(holdSeconds / 60)}:{String(holdSeconds % 60).padStart(2, "0")} min.</p> : null}

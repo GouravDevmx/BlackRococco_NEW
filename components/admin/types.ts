@@ -18,6 +18,8 @@ export type AdminSettings = {
   manualPaymentInstructions: string | null;
   instagram: string | null;
   depositMode: "NONE" | "PERCENT" | "FIXED";
+  depositSmart?: boolean;
+  depositSmartMinutes?: number;
   depositPercent: number;
   depositFixedCents: number;
   /** 1.12: cleanup must fit before a specialist's hours end; studio chairs and tables (null = no limit). */
@@ -59,6 +61,7 @@ export type AdminService = {
   parallelOk?: boolean;
   /** 1.12: 1 first (removal), 2 the service, 3 at the end (art). */
   stage?: number;
+  rebookDays?: number | null;
   /** 1.12: specialists' own minutes for it, when they differ from the menu. */
   technicianDurations?: Record<string, number>;
 };

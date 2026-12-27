@@ -26,7 +26,9 @@ Messages go out automatically through the WhatsApp Cloud API, and "Mi cuenta" ap
 | `WHATSAPP_TEMPLATE_BOOKING_CONFIRMED` | Cita confirmada | {{1}} first name, {{2}} reference, {{3}} services, {{4}} specialist, {{5}} date and time, {{6}} link to the booking |
 | `WHATSAPP_TEMPLATE_PAYMENT_RECEIVED` | Anticipo recibido | {{1}} first name, {{2}} reference, {{3}} services, {{4}} date and time |
 | `WHATSAPP_TEMPLATE_BOOKING_RESCHEDULED` | Cita cambiada | {{1}} first name, {{2}} reference, {{3}} services, {{4}} specialist, {{5}} date and time |
-| `WHATSAPP_TEMPLATE_REMINDER` | Recordatorio | {{1}} first name, {{2}} services, {{3}} specialist, {{4}} date and time |
+| `WHATSAPP_TEMPLATE_REMINDER` | Recordatorio (asks to reply «Sí»; 1.14) | {{1}} first name, {{2}} services, {{3}} specialist, {{4}} date and time, {{5}} link to the booking |
+| `WHATSAPP_TEMPLATE_REBOOK_REMINDER` | Invitar a volver (1.14) | {{1}} first name, {{2}} time since the visit ("3 semanas"), {{3}} service, {{4}} booking link with the service chosen |
+| `WHATSAPP_TEMPLATE_WAITLIST_OPENING` | Se liberó un horario (1.14) | {{1}} first name, {{2}} day, {{3}} time, {{4}} services, {{5}} booking link for that day |
 | `WHATSAPP_TEMPLATE_BOOKING_CANCELLED` | Cita cancelada | {{1}} first name, {{2}} reference, {{3}} services, {{4}} date and time |
 | `WHATSAPP_TEMPLATE_CUSTOMER_LOGIN_CODE` | Código de acceso | Meta "authentication" template: {{1}} the code, plus the copy-code button (`WHATSAPP_LOGIN_CODE_BUTTON=true`) |
 

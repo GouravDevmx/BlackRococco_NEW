@@ -2,6 +2,8 @@ import { db } from "../db";
 import { appointmentInclude, publicAppointmentDto } from "../dto";
 import { AppError, isAppointmentOverlapError } from "../errors";
 import { afterResponse } from "../after-response";
+import { markWaitlistBooked } from "./waitlist";
+import { localToday } from "../timezone";
 import { enqueueAppointmentNotification, processNotificationOutbox } from "../notifications/service";
 import { normalizePhone } from "../phone";
 import { hashToken } from "../security";
@@ -181,6 +183,10 @@ export async function createBooking(input: CreateBookingInput) {
     );
     // The client sees her confirmation without waiting for the message to go out.
     await afterResponse(() => processNotificationOutbox(5));
+    // She was on the waitlist for that day: her request is done (NAIL-503).
+    if (appointment.customer.phoneE164) {
+      await markWaitlistBooked(appointment.customer.phoneE164, localToday(settings.timezone, appointment.startAt)).catch(() => undefined);
+    }
   }
   return {
     appointment: publicAppointmentDto(appointment, settings),

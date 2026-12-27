@@ -10,6 +10,8 @@ export function fallbackSettings(): SalonSettings {
     id: "primary",
     ...salonEnvironmentDefaults(),
     bufferBeforeClose: true,
+    depositSmart: false,
+    depositSmartMinutes: 90,
     pedicureChairs: null,
     manicureTables: null,
     createdAt: now,
