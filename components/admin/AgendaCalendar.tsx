@@ -35,6 +35,29 @@ export function weekStart(day: string) {
 }
 
 const weekdayOf = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay();
+
+/** One color per specialist (strong line + soft fill), easy to tell apart and readable with dark text. */
+const PALETTE = [
+  { line: "#b8487a", fill: "#fbe9f1" }, // rosa
+  { line: "#2f6f8f", fill: "#e5f0f6" }, // azul petróleo
+  { line: "#4f8a5b", fill: "#e8f3ea" }, // salvia
+  { line: "#b0761a", fill: "#fbf0dc" }, // ámbar
+  { line: "#7656a8", fill: "#efe9f8" }, // violeta
+  { line: "#c4553f", fill: "#fbe8e3" }, // coral
+  { line: "#23877c", fill: "#e1f3f1" }, // turquesa
+  { line: "#56607a", fill: "#eceff4" }, // pizarra
+];
+export type TechColor = (typeof PALETTE)[number];
+
+/**
+ * Colors follow the order specialists were added (ids grow with time), so someone new gets the
+ * next color and nobody else's changes.
+ */
+export function technicianColors(technicians: { id: string }[]) {
+  const map = new Map<string, TechColor>();
+  [...technicians].sort((a, b) => a.id.localeCompare(b.id)).forEach((technician, index) => map.set(technician.id, PALETTE[index % PALETTE.length]));
+  return map;
+}
 const clock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 type Block = { appointment: AdminAppointment; itemId: string; technicianId: string; technicianName: string; serviceName: string; start: number; end: number; day: string };
@@ -86,21 +109,28 @@ function useNowMinutes(timezone: string) {
   return now;
 }
 
-function BlockButton({ block, selected, onSelect, showTechnician, style }: { block: Block; selected: boolean; onSelect: (appointment: AdminAppointment) => void; showTechnician?: boolean; style: React.CSSProperties }) {
+function BlockButton({ block, selected, onSelect, showTechnician, style, colors }: { block: Block; selected: boolean; onSelect: (appointment: AdminAppointment) => void; showTechnician?: boolean; style: React.CSSProperties; colors: Map<string, TechColor> }) {
   const { appointment } = block;
   const status = appointment.status.toLowerCase();
   const short = block.end - block.start <= 30;
+  const own = colors.get(block.technicianId) ?? PALETTE[PALETTE.length - 1];
+  // A visit shared by two specialists (for example manos and pies at the same time) shows both colors.
+  const partners = [...new Map(appointment.items.filter((item) => item.technician.id !== block.technicianId).map((item) => [item.technician.id, item.technician.name])).entries()];
+  const shared = partners.length > 0;
+  const partnerColor = shared ? colors.get(partners[0][0]) ?? own : own;
+  const tint = { ["--tech-line" as string]: own.line, ["--tech-fill" as string]: own.fill, ["--partner-line" as string]: partnerColor.line, ["--partner-fill" as string]: partnerColor.fill };
   return (
     <button
       type="button"
-      className={`cal-block st-${status} ${selected ? "selected" : ""} ${short ? "short" : ""}`}
-      style={style}
+      className={`cal-block st-${status} ${shared ? "shared" : ""} ${selected ? "selected" : ""} ${short ? "short" : ""}`}
+      style={{ ...style, ...tint }}
       onClick={(event) => { event.stopPropagation(); onSelect(appointment); }}
-      aria-label={`${clock(block.start)} a ${clock(block.end)}, ${appointment.customer.name}, ${block.serviceName}, ${block.technicianName}, ${statusLabels[appointment.status] || appointment.status}`}
+      aria-label={`${clock(block.start)} a ${clock(block.end)}, ${appointment.customer.name}, ${block.serviceName}, ${block.technicianName}${shared ? `, cita compartida con ${partners.map(([, name]) => name).join(" y ")}` : ""}, ${statusLabels[appointment.status] || appointment.status}`}
     >
       <span className="cal-time">{clock(block.start)}–{clock(block.end)}{showTechnician ? ` · ${block.technicianName}` : ""}</span>
       <strong>{appointment.customer.name}</strong>
       {!short ? <span className="cal-service">{block.serviceName}</span> : null}
+      {shared && !short ? <span className="cal-shared"><i aria-hidden="true" />Juntas con {partners.map(([, name]) => name).join(" y ")}</span> : null}
       {appointment.paymentStatus === "PENDING" && appointment.status === "PENDING" && !short ? <span className="cal-flag">Anticipo pendiente</span> : null}
       {appointment.paymentStatus === "REFUND_PENDING" && !short ? <span className="cal-flag">Reembolso pendiente</span> : null}
     </button>
@@ -153,6 +183,7 @@ export function AgendaDay({ date, timezone, technicians, appointments, technicia
   onEmpty: (slot: EmptySlot) => void;
 }) {
   const now = useNowMinutes(timezone);
+  const colors = technicianColors(technicians);
   const blocks = blocksOf(appointments, timezone, showCancelled).filter((block) => block.day === date);
   const weekday = weekdayOf(date);
   const columns = technicians.filter((technician) =>
@@ -167,7 +198,11 @@ export function AgendaDay({ date, timezone, technicians, appointments, technicia
     <div className="cal" style={{ ["--cal-cols" as string]: columns.length }}>
       <div className="cal-head">
         <span className="cal-corner" />
-        {columns.map((technician) => <div key={technician.id} className="cal-col-head">{technician.name}</div>)}
+        {columns.map((technician) => (
+          <div key={technician.id} className="cal-col-head" style={{ ["--tech-line" as string]: colors.get(technician.id)?.line }}>
+            <i className="tech-dot" aria-hidden="true" />{technician.name}
+          </div>
+        ))}
       </div>
       <div className="cal-body">
         <HourLabels start={range.start} end={range.end} />
@@ -175,7 +210,7 @@ export function AgendaDay({ date, timezone, technicians, appointments, technicia
           const windows = technician.schedules.filter((window) => window.dayOfWeek === weekday);
           const away = technician.timeOff.filter((off) => off.active && localDay(off.startAt, timezone) <= date && localDay(off.endAt, timezone) >= date);
           return (
-            <div key={technician.id} className="cal-col" style={{ height }} aria-label={`Agenda de ${technician.name}`}>
+            <div key={technician.id} className="cal-col" style={{ height }} role="group" aria-label={`Agenda de ${technician.name}`}>
               {windows.map((window, index) => (
                 <span key={index} className="cal-open" style={{ top: (Math.max(window.startMinutes, range.start) - range.start) * SCALE, height: (Math.min(window.endMinutes, range.end) - Math.max(window.startMinutes, range.start)) * SCALE }} />
               ))}
@@ -186,7 +221,7 @@ export function AgendaDay({ date, timezone, technicians, appointments, technicia
               })}
               {canCreate ? <SlotTargets start={range.start} end={range.end} label={(minute) => `Nueva cita con ${technician.name} a las ${clock(minute)}`} onPick={(minutes) => onEmpty({ date, minutes, technicianId: technician.id })} /> : null}
               {blocks.filter((block) => block.technicianId === technician.id).map((block) => (
-                <BlockButton key={block.itemId} block={block} selected={selectedId === block.appointment.id} onSelect={onSelect}
+                <BlockButton key={block.itemId} block={block} colors={colors} selected={selectedId === block.appointment.id} onSelect={onSelect}
                   style={{ top: (block.start - range.start) * SCALE + 1, height: Math.max(22, (block.end - block.start) * SCALE - 2) }} />
               ))}
               {now && now.day === date && now.minutes >= range.start && now.minutes <= range.end ? <span className="cal-now" style={{ top: (now.minutes - range.start) * SCALE }} aria-hidden="true" /> : null}
@@ -227,6 +262,7 @@ export function AgendaWeek({ start, timezone, locale, technicians, appointments,
   onOpenDay: (day: string) => void;
 }) {
   const now = useNowMinutes(timezone);
+  const colors = technicianColors(technicians);
   const days = Array.from({ length: 7 }, (_, index) => addDays(start, index));
   const blocks = blocksOf(appointments, timezone, showCancelled).filter((block) => !technicianFilter || block.technicianId === technicianFilter);
   const shownTechnicians = technicians.filter((technician) => technician.active && (!technicianFilter || technician.id === technicianFilter));
@@ -253,7 +289,7 @@ export function AgendaWeek({ start, timezone, locale, technicians, appointments,
             <div key={day} className={`cal-col ${open ? "open-day" : "closed-day"}`} style={{ height }}>
               {canCreate ? <SlotTargets start={range.start} end={range.end} label={(minute) => `Nueva cita el ${title(day)} a las ${clock(minute)}`} onPick={(minutes) => onEmpty({ date: day, minutes, technicianId: technicianFilter || null })} /> : null}
               {dayBlocks.map((block) => (
-                <BlockButton key={block.itemId} block={block} showTechnician selected={selectedId === block.appointment.id} onSelect={onSelect}
+                <BlockButton key={block.itemId} block={block} colors={colors} showTechnician selected={selectedId === block.appointment.id} onSelect={onSelect}
                   style={{ top: (block.start - range.start) * SCALE + 1, height: Math.max(22, (block.end - block.start) * SCALE - 2), left: `calc(${(100 / count) * lane.get(block.itemId)!}% + 1px)`, width: `calc(${100 / count}% - 2px)` }} />
               ))}
               {now && now.day === day && now.minutes >= range.start && now.minutes <= range.end ? <span className="cal-now" style={{ top: (now.minutes - range.start) * SCALE }} aria-hidden="true" /> : null}
@@ -261,6 +297,24 @@ export function AgendaWeek({ start, timezone, locale, technicians, appointments,
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/** Who is who: each specialist's color, and how a shared visit looks. */
+export function AgendaLegend({ technicians }: { technicians: AdminTechnician[] }) {
+  const colors = technicianColors(technicians);
+  const active = technicians.filter((technician) => technician.active);
+  if (!active.length) return null;
+  return (
+    <div className="agenda-legend" role="group" aria-label="Colores de la agenda">
+      {active.map((technician) => (
+        <span key={technician.id} className="legend-tech" style={{ ["--tech-line" as string]: colors.get(technician.id)?.line, ["--tech-fill" as string]: colors.get(technician.id)?.fill }}>
+          <i aria-hidden="true" />{technician.name}
+        </span>
+      ))}
+      {active.length > 1 ? <span className="legend-shared"><i aria-hidden="true" />Cita compartida</span> : null}
+      <span className="legend-pending"><i aria-hidden="true" />Anticipo pendiente</span>
     </div>
   );
 }

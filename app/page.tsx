@@ -6,7 +6,8 @@ import { brand, faqItems, googleReviewsUrl } from "@/lib/brand";
 import { depositLine } from "@/lib/deposit-copy";
 import { whatsappLink } from "@/lib/contact";
 import { categoryServices, publicCatalog, publicGallery } from "@/lib/public-catalog";
-import { nextOpenTime, popularServiceId } from "@/lib/booking/availability-service";
+import { openings, popularServiceId } from "@/lib/booking/availability-service";
+import { CornerFlourish, Ornament } from "@/components/Ornament";
 import { hoursSummary, mapsUrl, openingHours, realAddress, salonJsonLd, serviceSlugs, siteUrl } from "@/lib/seo";
 import { addLocalDays, localToday } from "@/lib/timezone";
 import { getSalonSettings } from "@/lib/settings";
@@ -49,7 +50,8 @@ export default async function HomePage() {
   // A real, bookable next time for the service clients book most: reassurance at first glance.
   const popular = await safe(popularServiceId(services[0]?.id ?? null), services[0]?.id ?? null);
   const featured = services.find((service) => service.id === popular) ?? services[0] ?? null;
-  const nextOpen = featured ? await safe(nextOpenTime(featured.id), null) : null;
+  const open = featured ? await safe(openings(featured.id), null) : null;
+  const nextOpen = open?.next ?? null;
 
   const locale = settings?.locale || "es-MX";
   const currency = settings?.currency || "MXN";
@@ -66,6 +68,15 @@ export default async function HomePage() {
   const nextTime = nextOpen ? new Intl.DateTimeFormat(locale, { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(new Date(nextOpen.startAt)) : "";
   const nextDay = nextDate === today ? "hoy" : nextDate === addLocalDays(today, 1) ? "mañana" : nextOpen ? new Intl.DateTimeFormat(locale, { timeZone: timezone, weekday: "long", day: "numeric" }).format(new Date(nextOpen.startAt)) : "";
   const nextLabel = `${nextDay}, ${nextTime}`;
+  // Real availability, never invented: how many free start times are left today or tomorrow.
+  const few = (count: number) => count <= 4;
+  const liveNote = !featured || !open
+    ? null
+    : open.today > 0
+      ? `${featured.name}: ${few(open.today) ? `solo quedan ${open.today}` : `${open.today}`} horario${open.today === 1 ? "" : "s"} hoy`
+      : open.tomorrow > 0
+        ? `Hoy ya no hay horarios · mañana ${few(open.tomorrow) ? "solo " : ""}quedan ${open.tomorrow}`
+        : null;
   const schedule = hoursSummary(hours);
   const realStreet = realAddress(settings);
   const [heroImage, whyImage] = photos;
@@ -98,8 +109,9 @@ export default async function HomePage() {
       <section className="hx-hero">
         <div className="container hx-hero-grid">
           <div className="hx-hero-copy">
-            <span className="hx-badge"><i aria-hidden="true" />{brand.hero.badge}</span>
+            <span className={`hx-badge ${liveNote ? "live" : ""}`}><i aria-hidden="true" />{liveNote ?? brand.hero.badge}</span>
             <span className="eyebrow">{brand.hero.eyebrow}</span>
+            <Ornament className="hx-ornament" />
             <h1>
               {brand.hero.titleStart} <em>{brand.hero.titleAccent}</em>
             </h1>
@@ -123,7 +135,10 @@ export default async function HomePage() {
               </p>
             ) : null}
           </div>
-          <div className="hx-arch">
+          <div className="hx-arch hx-arch-framed">
+            <span className="hx-frame" aria-hidden="true">
+              <CornerFlourish className="tl" /><CornerFlourish className="tr" /><CornerFlourish className="bl" /><CornerFlourish className="br" />
+            </span>
             {heroImage ? <img src={heroImage.url} alt={heroImage.label} fetchPriority="high" /> : <HeroNailArt />}
             <div className="hx-arch-card">
               <Icon name="sparkle" />
@@ -157,6 +172,7 @@ export default async function HomePage() {
           <header className="hx-heading reveal">
             <div>
               <span className="eyebrow">{brand.services.eyebrow}</span>
+              <Ornament />
               <h2>{brand.services.title}</h2>
             </div>
             <p>{brand.services.lede}</p>
@@ -197,6 +213,7 @@ export default async function HomePage() {
                 {catalog.bundles.map((bundle) => (
                   <li key={bundle.id}>
                     <a href={`/booking?paquete=${encodeURIComponent(bundle.id)}`}>
+                      {bundle.regularPriceCents > bundle.priceCents ? <span className="hx-bundle-save">Ahorras {money(bundle.regularPriceCents - bundle.priceCents, locale, currency)}</span> : null}
                       <span className="hx-bundle-name">{bundle.name}</span>
                       <span className="hx-bundle-meta">{duration(bundle.durationMinutes)}{bundle.regularPriceCents > bundle.priceCents ? <> · <s>{money(bundle.regularPriceCents, locale, currency)}</s></> : null}</span>
                       <strong>{money(bundle.priceCents, locale, currency)}</strong>
@@ -215,6 +232,7 @@ export default async function HomePage() {
         <div className="container">
           <header className="hx-heading center reveal">
             <span className="eyebrow">{brand.steps.eyebrow}</span>
+            <Ornament />
             <h2>{brand.steps.title}</h2>
           </header>
           <ol className="hx-steps reveal">
@@ -357,6 +375,7 @@ export default async function HomePage() {
       <section className="hx-final">
         <div className="container hx-final-inner reveal">
           <span className="eyebrow">{brand.finalCta.eyebrow}</span>
+          <Ornament />
           <h2>
             {brand.finalCta.titleStart} <em>{brand.finalCta.titleAccent}</em>
           </h2>

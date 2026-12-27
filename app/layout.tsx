@@ -14,7 +14,8 @@ const displayFace = localFont({
   weight: "400 900",
   variable: "--font-display-face",
   display: "swap",
-  fallback: ["Didot", "Bodoni 72", "Georgia", "serif"],
+  // Every name must be valid CSS unquoted: "Bodoni 72" (a number) would void the whole list.
+  fallback: ["Didot", "Georgia", "serif"],
 });
 // The italic is only for a few accent words: it loads when used, not ahead of the first screen.
 const displayItalicFace = localFont({
@@ -24,7 +25,8 @@ const displayItalicFace = localFont({
   variable: "--font-display-italic-face",
   display: "swap",
   preload: false,
-  fallback: ["Didot", "Bodoni 72", "Georgia", "serif"],
+  // Every name must be valid CSS unquoted: "Bodoni 72" (a number) would void the whole list.
+  fallback: ["Didot", "Georgia", "serif"],
 });
 const bodyFace = localFont({
   src: "../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",

@@ -1,4 +1,29 @@
-# Test report — Black Rococó 1.9.0
+# Test report — Black Rococó 1.10.0
+
+1.10.0: a luxury client side, and a color per specialist in the Agenda.
+- **Headline font fixed.** Since 1.7.3, headings were showing in the body font (Inter). The font fallback list included "Bodoni 72", and the "72" voided the whole list. Headings now render in Bodoni Moda again, and a test guards the fallback names.
+- **"Noir rococó" identity:**
+  - Noir header and hero, with champagne-gold buttons and the gold italic accent.
+  - A blush arch framed by gold rococo corner flourishes, and an original gold flourish under section titles.
+  - A noir promises band, gold prices, a noir bundles card with "Ahorras $X", and gold step numbers.
+  - The booking page has a noir welcome with real promises from settings: exact price, the cancellation window, the deposit rule, and "solo con cita".
+- **Truthful urgency, from real availability only:**
+  - The hero chip says "{servicio}: solo quedan N horarios hoy", or "Hoy ya no hay horarios · mañana quedan M". It is cached for one minute.
+  - Days with four or fewer free times say "Solo quedan N horarios este día".
+- **Agenda:**
+  - Each specialist has her own color (column header, dot and blocks).
+  - A visit shared by two specialists shows both colors in stripes, plus "Juntas con {nombre}".
+  - The legend names each specialist's color. Status is shown by dashed (deposit pending), faded (done) or struck-through (cancelled) blocks.
+
+Checks:
+- 41 files, 216 tests in both time zones;
+- journeys 39/39;
+- accessibility sweep 0 on 50 screens;
+- page sweep 0;
+- acceptance 36/36;
+- Lighthouse on phone settings: home 94, booking 93, servicios 95; accessibility, best practices and SEO 100.
+
+## 1.9.0
 
 1.9.0: faster reservations, a Mensajes section, and a calendar Agenda.
 - **Speed:** the database is in another region from the app, so each database round trip costs about 45 ms on the live site. Fewer trips:

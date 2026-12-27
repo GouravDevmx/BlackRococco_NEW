@@ -565,6 +565,10 @@ export default function BookingForm({
               </fieldset>
               <div className="bk-field" aria-live="polite">
                 <p className="bk-legend">{dayLabel(date, { weekday: "long", day: "numeric", month: "long" })}</p>
+                {/* Real count of the times on screen: a short list is worth saying. */}
+                {availability === "ready" && shownPlans.length > 0 && shownPlans.length <= 4 ? (
+                  <p className="bk-scarce">{shownPlans.length === 1 ? "Solo queda 1 horario este día" : `Solo quedan ${shownPlans.length} horarios este día`}</p>
+                ) : null}
                 {availability === "loading" ? <p className="bk-quiet"><span className="spinner" /> Buscando horarios…</p> : null}
                 {availability === "ready" && !plans.length ? (
                   <div className="bk-none">

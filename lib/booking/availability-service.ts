@@ -223,19 +223,32 @@ export async function getAvailability(input: {
 
 /** Days looked at for the home page's "next free time". */
 const NEXT_OPEN_SCAN_DAYS = 7;
-const nextOpenCache = new Map<string, { at: number; value: { serviceId: string; startAt: string } | null }>();
 
 /**
  * The next free start time for one service (for the home page). It reads only
  * (no clean-up of expired holds) and is kept for one minute, so a busy home
  * page never adds load to booking. Null when nothing is free in the next week.
  */
-export async function nextOpenTime(serviceId: string, now = new Date()) {
-  const cached = nextOpenCache.get(serviceId);
+export type Openings = {
+  /** The next free start (any day in the next week), or null. */
+  next: { serviceId: string; startAt: string } | null;
+  /** Free start times left today and tomorrow (real availability, for "quedan N horarios"). */
+  today: number;
+  tomorrow: number;
+};
+const openingsCache = new Map<string, { at: number; value: Openings }>();
+
+/**
+ * Real availability for one service, for the home page: the next free time and how many free
+ * start times are left today and tomorrow. Read-only and kept for one minute, so a busy home
+ * page never adds load to booking.
+ */
+export async function openings(serviceId: string, now = new Date()): Promise<Openings> {
+  const cached = openingsCache.get(serviceId);
   if (cached && now.getTime() - cached.at < 60_000) return cached.value;
   const settings = await getSalonSettings();
   const service = await db.service.findFirst({ where: { id: serviceId, active: true }, include: serviceCategoryInclude });
-  let value: { serviceId: string; startAt: string } | null = null;
+  const value: Openings = { next: null, today: 0, tomorrow: 0 };
   if (service) {
     const planServices = [{
       id: service.id,
@@ -246,15 +259,27 @@ export async function nextOpenTime(serviceId: string, now = new Date()) {
       depositCents: 0,
       ...mainCategory(service.category),
     }];
+    const common = { services: [{ serviceId }], planServices, settings, now };
+    const starts = (plans: { startAt: Date }[]) => [...new Set(plans.map((plan) => plan.startAt.toISOString()))].sort();
     const today = localToday(settings.timezone, now);
-    for (let offset = 0; offset < Math.min(NEXT_OPEN_SCAN_DAYS, settings.bookingHorizonDays + 1); offset += 1) {
+    const days = Math.min(NEXT_OPEN_SCAN_DAYS, settings.bookingHorizonDays + 1);
+    for (let offset = 0; offset < days; offset += 1) {
       const date = addLocalDays(today, offset);
-      const [plan] = await plansForDate({ date, services: [{ serviceId }], planServices, settings, now, limit: 1 });
-      if (plan) { value = { serviceId, startAt: plan.startAt.toISOString() }; break; }
+      // Today and tomorrow are counted in full; later days only need to know if anything is free.
+      const found = starts(await plansForDate({ ...common, date, limit: offset < 2 ? 200 : 1 }));
+      if (offset === 0) value.today = found.length;
+      if (offset === 1) value.tomorrow = found.length;
+      if (!value.next && found[0]) value.next = { serviceId, startAt: found[0] };
+      if (value.next && offset >= 1) break;
     }
   }
-  nextOpenCache.set(serviceId, { at: now.getTime(), value });
+  openingsCache.set(serviceId, { at: now.getTime(), value });
   return value;
+}
+
+/** The next free start time for one service (see `openings`). */
+export async function nextOpenTime(serviceId: string, now = new Date()) {
+  return (await openings(serviceId, now)).next;
 }
 
 /** The service clients book most (last 60 days), or the first one on the menu. */

@@ -5,7 +5,7 @@ import { useLoad } from "@/lib/use-load";
 import { adminApi, money, paymentLabels, statusLabels } from "./api";
 import AdminClientCare from "./AdminClientCare";
 import { AppointmentMessages } from "./AdminMessages";
-import { AgendaDay, AgendaWeek, addDays, localDay, weekStart } from "./AgendaCalendar";
+import { AgendaDay, AgendaLegend, AgendaWeek, addDays, localDay, technicianColors, weekStart } from "./AgendaCalendar";
 import NewVisit from "./NewVisit";
 import type {
   AdminAppointment,
@@ -386,9 +386,7 @@ export default function AdminAgenda({
             </label>
           ) : null}
           <label className="checkbox-line"><input type="checkbox" checked={showCancelled} onChange={(event) => setShowCancelled(event.target.checked)} /><span>Ver canceladas</span></label>
-          <span className="agenda-legend" aria-hidden="true">
-            <i className="st-pending" />Anticipo pendiente <i className="st-confirmed" />Confirmada <i className="st-in_service" />En servicio <i className="st-completed" />Terminada
-          </span>
+          <AgendaLegend technicians={technicians} />
         </div>
       ) : (
         <div className="filter-bar">
@@ -533,8 +531,8 @@ export default function AdminAgenda({
             <section className="visit-segments">
               <h4>Servicios de la visita</h4>
               {selected.items.map((item) => (
-                <article key={item.id} className="visit-segment">
-                  <div><strong>{item.service.name}</strong><span>{item.technician.name}</span></div>
+                <article key={item.id} className="visit-segment" style={{ ["--tech-line" as string]: technicianColors(technicians).get(item.technician.id)?.line }}>
+                  <div><strong>{item.service.name}</strong><span><i className="tech-dot" aria-hidden="true" />{item.technician.name}</span></div>
                   <div><time>{timeOnly(item.startAt, locale, timezone)}–{timeOnly(item.endAt, locale, timezone)}</time><span>{money(item.service.priceCents, locale, currency)}</span></div>
                 </article>
               ))}
