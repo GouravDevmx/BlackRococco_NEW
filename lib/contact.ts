@@ -7,10 +7,23 @@ export function whatsappLink(raw: string | null | undefined, message = "Hola, me
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
-/** WhatsApp needs a full international number: 10 to 15 digits. */
+/**
+ * WhatsApp needs a full international number. A 10-digit number is a Mexican number written
+ * without its country code (33 1234 5678): it gets 52 in front. Before 1.11.1 it was used as is,
+ * so wa.me read "33…" as a number in France and the salon's WhatsApp buttons opened the wrong chat.
+ */
 export function validWhatsappDigits(raw: string | null | undefined) {
   const digits = raw?.replace(/\D/g, "") ?? "";
-  return digits.length >= 10 && digits.length <= 15 ? digits : null;
+  if (digits.length === 10) return `52${digits}`;
+  return digits.length >= 11 && digits.length <= 15 ? digits : null;
+}
+
+/** "+52 33 1234 5678": how a saved WhatsApp number is shown and stored. */
+export function formatWhatsapp(raw: string | null | undefined) {
+  const digits = validWhatsappDigits(raw);
+  if (!digits) return null;
+  if (digits.startsWith("52") && digits.length === 12) return `+52 ${digits.slice(2, 4)} ${digits.slice(4, 8)} ${digits.slice(8)}`;
+  return `+${digits}`;
 }
 
 /** "@blackrococo.gdl", "instagram.com/blackrococo.gdl/" or "blackrococo.gdl" → "blackrococo.gdl"; anything else → null. */

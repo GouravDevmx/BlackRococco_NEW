@@ -42,6 +42,9 @@ describeDb("salon settings", () => {
     expect(bad.status).toBe(400);
     expect(bad.body.code).toBe("INVALID_WHATSAPP");
     expect((await save({ whatsapp: "+52 33 1234 5678" })).body.settings?.whatsapp).toBe("+52 33 1234 5678");
+    // Written the way people do in Guadalajara, without +52: saved with it, so the button reaches Mexico.
+    expect((await save({ whatsapp: "33 1234 5678" })).body.settings?.whatsapp).toBe("+52 33 1234 5678");
+    expect((await save({ whatsapp: "+1 (415) 555-0101" })).body.settings?.whatsapp).toBe("+14155550101");
     expect((await save({ whatsapp: "" })).body.settings?.whatsapp).toBeNull();
   });
 });

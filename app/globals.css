@@ -1647,3 +1647,8 @@ body { background: var(--paper); }
 .area-select { display: inline-flex; align-items: center; gap: 8px; margin: 0 12px 0 auto; font-size: 0.82rem; color: var(--muted, #6f6259); }
 .area-select select { min-height: 36px; padding: 4px 28px 4px 10px; font-size: 0.86rem; }
 @media (max-width: 640px) { .area-select { margin: 6px 0 0; width: 100%; } .area-select select { flex: 1; } }
+/* 1.11.1: questions on each service page. */
+.svc-faq dl { display: grid; gap: 14px; margin: 0; }
+.svc-faq dl > div { padding: 14px 18px; border: 1px solid var(--line, #e6dccf); border-radius: 12px; background: #fff; }
+.svc-faq dt { font-weight: 600; margin-bottom: 4px; }
+.svc-faq dd { margin: 0; color: var(--muted, #6f6259); }

@@ -1,4 +1,21 @@
-# Test report — Black Rococó 1.11.0
+# Test report — Black Rococó 1.11.1
+
+1.11.1: local search content, and the salon's WhatsApp buttons.
+- **Bug (live): every WhatsApp button opened the wrong chat.** The salon's WhatsApp is saved as 10 digits without +52 ("33…"), and wa.me read it as a number in France. A 10-digit number is now a Mexican number: the links get 52 in front, and saving settings stores it as "+52 33 1234 5678". Checked on a copy of the live menu: the buttons now open wa.me/5233….
+- **Service pages:** the title says what the service is ("gelish" in Pies → "Gelish para pies en Guadalajara"; names get a capital); the description reads as a sentence; the share card on WhatsApp and social networks names the service (it showed the home page's) and keeps the picture; "Agrega pies / manos en la misma visita" lists only services of the other body area; a "Preguntas frecuentes" block answers price and length, appointments, cancelling and manos + pies, all from the real settings, with matching FAQPage data.
+- **Menu page:** its summary and description name what the menu really has ("manicura rusa, gelish, uñas acrílicas, pedicura spa y paquetes de manos y pies"), so they never promise a service that's gone; its share card names the page.
+- **Salon data:** the phone in the NailSalon data falls back to the WhatsApp number (with +52) when there is no phone.
+- **Sitemap:** no "last modified: now" on every page (Google ignores dates that always say now).
+- Audited on a copy of the live menu: every page's structured data parses (NailSalon + FAQPage on home; NailSalon + BreadcrumbList on the menu; Service + FAQPage + BreadcrumbList on each service), canonical links point to the live address, robots.txt keeps admin, API and private client pages out and lists the sitemap; the sitemap lists home, menu, booking and the 10 visible services.
+
+Checks:
+- 42 files, 228 tests in both time zones;
+- journeys 41/41;
+- accessibility sweep 0;
+- page sweep 0;
+- acceptance 36/36.
+
+## 1.11.0
 
 1.11.0: what a visit does at the same time comes from the body area, not the category.
 - **Bug (live, 26 Dec 18:20):** "Manicura rusa con gelish" (Paola) and "Retiro de gel" (Rebeca) were booked both at 13:00 on 31 Dec: two people on the same hands. The planner ran any two different categories at the same time, and at that moment the two services sat in different categories. The new "Additional" category (Retiro De color) would have done the same once shown.

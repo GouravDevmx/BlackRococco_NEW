@@ -7,7 +7,8 @@ import { brand } from "@/lib/brand";
 import { categoryServices, publicCatalog } from "@/lib/public-catalog";
 import { depositLine } from "@/lib/deposit-copy";
 import { formatMoney } from "@/lib/format-money";
-import { breadcrumbJsonLd, findServiceBySlug, siteUrl } from "@/lib/seo";
+import { cancellationPolicyText } from "@/lib/policy-copy";
+import { asSentence, breadcrumbJsonLd, findServiceBySlug, serviceTitle, siteUrl } from "@/lib/seo";
 import { getSalonSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
@@ -28,11 +29,19 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   if (!found) return { title: "Servicio no encontrado", robots: { index: false } };
   const { service } = found;
   const price = formatMoney(service.priceCents, settings.locale, settings.currency);
+  const title = `${serviceTitle(service.name, service.groupKey)} en Guadalajara`;
+  const description = `${service.description ? `${asSentence(service.description)} ` : ""}${duration(service.durationMinutes)}, ${price}. Reserva en línea en ${settings.name}, estudio de uñas en Guadalajara.`;
   return {
-    title: `${service.name} en Guadalajara`,
-    description: `${service.description ? `${service.description.replace(/\.?$/, ".")} ` : ""}${duration(service.durationMinutes)}, ${price}. Reserva en línea en ${settings.name}, estudio de uñas en Guadalajara.`,
+    title,
+    description,
     alternates: { canonical: `/servicios/${slug}` },
-    ...(service.photos[0] ? { openGraph: { images: [{ url: service.photos[0].url, width: service.photos[0].width, height: service.photos[0].height }] } } : {}),
+    // Shared on WhatsApp or social networks, the card names this service, not the home page.
+    openGraph: {
+      title: `${title} · ${settings.name}`,
+      description,
+      url: `/servicios/${slug}`,
+      images: service.photos[0] ? [{ url: service.photos[0].url, width: service.photos[0].width, height: service.photos[0].height }] : [{ url: "/opengraph-image", width: 1200, height: 630 }],
+    },
   };
 }
 
@@ -46,7 +55,9 @@ export default async function ServicePage({ params }: Params) {
   const money = (cents: number) => formatMoney(cents, settings.locale, settings.currency);
   const team = catalog.technicians.filter((technician) => service.technicianIds.includes(technician.id)).map((technician) => technician.name);
   const related = categoryServices(category).filter((item) => item.id !== service.id).slice(0, 4);
-  const otherParts = catalog.categories.filter((item) => item.id !== category.id);
+  // Services done at the same time as this one: another body area (pies for a manos service, and the reverse).
+  const alongside = catalog.categories.flatMap(categoryServices).filter((item) => item.groupKey !== service.groupKey);
+  const feet = service.groupKey === "area:FEET";
   const bundles = catalog.bundles.filter((bundle) => bundle.serviceIds.includes(service.id));
   const deposit = depositLine(settings, settings.locale, settings.currency);
   const base = siteUrl() ?? "";
@@ -54,16 +65,29 @@ export default async function ServicePage({ params }: Params) {
     "@context": "https://schema.org",
     "@type": "Service",
     name: service.name,
-    serviceType: category.name,
+    serviceType: feet ? "Pedicura" : service.groupKey === "area:HANDS" ? "Manicura y uñas" : category.name,
     ...(service.description ? { description: service.description } : {}),
     ...(service.photos.length ? { image: service.photos.map((photo) => photo.url) } : {}),
     areaServed: { "@type": "City", name: "Guadalajara" },
     provider: { "@type": "NailSalon", name: settings.name, ...(base ? { "@id": `${base}/#salon`, url: base } : {}) },
     offers: { "@type": "Offer", price: (service.priceCents / 100).toFixed(2), priceCurrency: settings.currency, availability: "https://schema.org/InStock", ...(base ? { url: `${base}/booking?service=${service.id}` } : {}) },
   };
+  // Questions people ask before booking, answered only with this salon's real data.
+  const faq: [string, string][] = [
+    [`¿Cuánto cuesta ${service.name.toLowerCase()} en ${settings.name}?`, `${money(service.priceCents)} y dura ${duration(service.durationMinutes)}.${deposit ? ` ${deposit}` : ""}`],
+    ["¿Necesito cita?", "Sí, atendemos solo con cita. Reservas en línea en menos de dos minutos: eliges el servicio, el día y la hora, y ves el total antes de confirmar."],
+    ...(settings.cancellationCutoffHours != null ? [["¿Puedo cancelar?", cancellationPolicyText(settings.cancellationCutoffHours)] as [string, string]] : []),
+    ...(alongside.length ? [[feet ? "¿Puedo hacerme también las manos?" : "¿Puedo hacerme también los pies?", "Sí, en la misma visita. Dos especialistas trabajan al mismo tiempo, así que tu cita dura lo que el servicio más largo, no la suma."] as [string, string]] : []),
+  ];
+  const faqSchema = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: faq.map(([question, answer]) => ({ "@type": "Question", name: question, acceptedAnswer: { "@type": "Answer", text: answer } })),
+  };
   return (
     <main>
       <StructuredData data={serviceSchema} />
+      <StructuredData data={faqSchema} />
       <StructuredData data={breadcrumbJsonLd([["Inicio", "/"], ["Servicios y precios", "/servicios"], [service.name, `/servicios/${slug}`]])} />
       <section className="page-hero compact-hero">
         <div className="container">
@@ -94,12 +118,12 @@ export default async function ServicePage({ params }: Params) {
             <GalleryGrid photos={service.photos} salonName={settings.name} />
           </section>
         ) : null}
-        {otherParts.length ? (
+        {alongside.length ? (
           <section className="svc-together" aria-labelledby="juntos">
-            <h2 id="juntos">Combínalo en la misma visita</h2>
-            <p>Si eliges servicios de manos y pies en la misma visita, dos especialistas trabajan al mismo tiempo: tu cita dura lo que el servicio más largo, no la suma.</p>
+            <h2 id="juntos">{feet ? "Agrega manos en la misma visita" : "Agrega pies en la misma visita"}</h2>
+            <p>Dos especialistas trabajan al mismo tiempo: tu cita dura lo que el servicio más largo, no la suma.</p>
             <ul className="svc-links">
-              {otherParts.flatMap(categoryServices).slice(0, 6).map((item) => (
+              {alongside.slice(0, 6).map((item) => (
                 <li key={item.id}><Link href={`/servicios/${slugs.get(item.id)}`}>{item.name}</Link> <span>{money(item.priceCents)}</span></li>
               ))}
             </ul>
@@ -125,6 +149,14 @@ export default async function ServicePage({ params }: Params) {
             </ul>
           </section>
         ) : null}
+        <section className="svc-faq" aria-labelledby="preguntas">
+          <h2 id="preguntas">Preguntas frecuentes</h2>
+          <dl>
+            {faq.map(([question, answer]) => (
+              <div key={question}><dt>{question}</dt><dd>{answer}</dd></div>
+            ))}
+          </dl>
+        </section>
         <div className="lux-center"><Link className="button large" href={`/booking?service=${encodeURIComponent(service.id)}`}>Reservar mi cita</Link></div>
       </div>
     </main>

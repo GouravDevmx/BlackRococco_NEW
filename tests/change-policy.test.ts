@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contactChannel, instagramHandle, validTelNumber, validWhatsappDigits, whatsappLink } from "../lib/contact";
+import { contactChannel, formatWhatsapp, instagramHandle, validTelNumber, validWhatsappDigits, whatsappLink } from "../lib/contact";
 import { cancellationPolicyText, cancellationWindow, CHANGE_POLICY } from "../lib/policy-copy";
 import { assertCustomerCancellationAllowed, canCustomerCancel } from "../lib/status-policy";
 import { faqItems, brand } from "../lib/brand";
@@ -61,6 +61,17 @@ describe("contact channel for a change request", () => {
     expect(contactChannel({ whatsapp: "+52 33 1234 5678", phone: "33 1111 2222", message }).kind).toBe("whatsapp");
     expect(contactChannel({ whatsapp: null, phone: "33 1111 2222", message })).toEqual({ kind: "phone", href: "tel:3311112222", label: "Llamar al estudio" });
     expect(contactChannel({ whatsapp: "", phone: "", message })).toEqual({ kind: "none" });
+  });
+
+  it("a Mexican number saved without +52 still opens the right chat (live bug until 1.11.1)", () => {
+    expect(validWhatsappDigits("3312345678")).toBe("523312345678");
+    expect(validWhatsappDigits("33 1234 5678")).toBe("523312345678");
+    expect(whatsappLink("33 1234 5678")).toMatch(/^https:\/\/wa\.me\/523312345678\?/);
+    expect(validWhatsappDigits("+52 33 1234 5678")).toBe("523312345678");
+    expect(validWhatsappDigits("+1 415 555 0101")).toBe("14155550101");
+    expect(formatWhatsapp("3312345678")).toBe("+52 33 1234 5678");
+    expect(formatWhatsapp("+1 415 555 0101")).toBe("+14155550101");
+    expect(formatWhatsapp("123")).toBeNull();
   });
 
   it("never builds a dead link from an invalid number", () => {

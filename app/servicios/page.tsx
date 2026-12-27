@@ -7,15 +7,24 @@ import { brand } from "@/lib/brand";
 import { depositLine } from "@/lib/deposit-copy";
 import { formatMoney } from "@/lib/format-money";
 import { categoryServices, publicCatalog, publicGallery } from "@/lib/public-catalog";
-import { breadcrumbJsonLd, openingHours, salonJsonLd, serviceSlugs, siteUrl } from "@/lib/seo";
+import { breadcrumbJsonLd, menuHighlights, openingHours, salonJsonLd, serviceSlugs, siteUrl } from "@/lib/seo";
 import { getSalonSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = {
-  title: "Servicios y precios de uñas en Guadalajara",
-  description: "Manicura rusa, gelish, uñas acrílicas, pedicura spa y paquetes de manos y pies en Guadalajara. Precio y duración de cada servicio, y reserva en línea en 2 minutos.",
-  alternates: { canonical: "/servicios" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const [catalog, settings] = await Promise.all([publicCatalog(), getSalonSettings()]);
+  const title = "Servicios y precios de uñas en Guadalajara";
+  // Named from the real menu, so it never promises a service the salon no longer offers.
+  const highlights = menuHighlights(catalog.categories.flatMap(categoryServices), catalog.bundles.length ? "paquetes de manos y pies" : undefined);
+  const description = `${highlights.charAt(0).toUpperCase()}${highlights.slice(1)} en Guadalajara. Precio y duración de cada servicio, y reserva en línea en 2 minutos.`;
+  return {
+    title,
+    description,
+    alternates: { canonical: "/servicios" },
+    // Setting the card here drops the site-wide picture, so it is named again.
+    openGraph: { title: `${title} · ${settings.name}`, description, url: "/servicios", images: [{ url: "/opengraph-image", width: 1200, height: 630 }] },
+  };
+}
 
 function duration(minutes: number) {
   if (minutes < 60) return `${minutes} min`;
@@ -39,7 +48,7 @@ export default async function ServicesPage() {
         <div className="container">
           <nav className="crumbs" aria-label="Ruta"><Link href="/">Inicio</Link><span aria-hidden="true">/</span><span aria-current="page">Servicios</span></nav>
           <h1>Servicios y precios</h1>
-          <p>Manicura rusa, gelish, uñas acrílicas y pedicura en Guadalajara. Precio y duración a la vista, y si eliges manos y pies se hacen al mismo tiempo con dos especialistas.</p>
+          <p>{`${menuHighlights(services).charAt(0).toUpperCase()}${menuHighlights(services).slice(1)}`} en Guadalajara. Precio y duración a la vista, y si eliges manos y pies se hacen al mismo tiempo con dos especialistas.</p>
           {deposit ? <p className="menu-note">{deposit}</p> : null}
         </div>
       </section>

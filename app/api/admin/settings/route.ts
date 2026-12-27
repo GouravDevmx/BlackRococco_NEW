@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { instagramHandle, validWhatsappDigits } from "@/lib/contact";
+import { formatWhatsapp, instagramHandle, validWhatsappDigits } from "@/lib/contact";
 import { isSupportedCurrency } from "@/lib/format-money";
 import { requirePermission, requireStaff } from "@/lib/auth";
 import { AppError } from "@/lib/errors";
@@ -113,14 +113,14 @@ export async function PATCH(request: Request) {
           id: "primary",
           ...parsed.data,
           phone: parsed.data.phone || null,
-          whatsapp: parsed.data.whatsapp || null,
+          whatsapp: formatWhatsapp(parsed.data.whatsapp),
           manualPaymentInstructions: parsed.data.manualPaymentInstructions || null,
           instagram,
         },
         update: {
           ...parsed.data,
           phone: parsed.data.phone || null,
-          whatsapp: parsed.data.whatsapp || null,
+          whatsapp: formatWhatsapp(parsed.data.whatsapp),
           manualPaymentInstructions: parsed.data.manualPaymentInstructions || null,
           instagram,
         },

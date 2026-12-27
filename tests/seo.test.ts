@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogCategory } from "../lib/catalog-shape";
 import { depositLine } from "../lib/deposit-copy";
-import { findServiceBySlug, friendlyClock, hoursSummary, mapsUrl, realAddress, serviceSlugs, slugify } from "../lib/seo";
+import { asSentence, findServiceBySlug, friendlyClock, hoursSummary, menuHighlights, salonJsonLd, serviceTitle, mapsUrl, realAddress, serviceSlugs, slugify } from "../lib/seo";
 
 const service = (id: string, name: string) => ({ id, name, description: null, priceCents: 1000, durationMinutes: 30, photos: [], technicianIds: ["t"], groupKey: "manos" });
 const categories: CatalogCategory[] = [
@@ -44,3 +44,31 @@ describe("search engine helpers", () => {
     expect(["00:00", "09:30", "12:00", "12:30", "23:15"].map(friendlyClock)).toEqual(["12 a.m.", "9:30 a.m.", "12 p.m.", "12:30 p.m.", "11:15 p.m."]);
   });
 });
+
+describe("local search content from real data (1.11.1)", () => {
+  it("names the menu the way people search, only with services it really has", () => {
+    const live = ["Manicura rusa con gelish", "Manicura rusa en seco", "gelish", "Gelish con diseño", "Retiro de gel", "Uñas acrílicas", "Pedicura spa", "Pedicura con gelish"].map((name) => ({ name }));
+    expect(menuHighlights(live)).toBe("manicura rusa, gelish, uñas acrílicas y pedicura spa");
+    expect(menuHighlights([{ name: "Pedicura clásica" }, { name: "Manicura spa con parafina" }])).toBe("pedicura y manicura spa");
+    expect(menuHighlights([{ name: "Corte" }])).toBe("manicura y pedicura");
+    expect(menuHighlights(live, "paquetes de manos y pies")).toBe("manicura rusa, gelish, uñas acrílicas, pedicura spa y paquetes de manos y pies");
+  });
+
+  it("titles a pies service whose name doesn't say so, and capitalizes staff names", () => {
+    expect(serviceTitle("gelish", "area:FEET")).toBe("Gelish para pies");
+    expect(serviceTitle("Pedicura spa", "area:FEET")).toBe("Pedicura spa");
+    expect(serviceTitle("gelish", "area:HANDS")).toBe("Gelish");
+    expect(asSentence("aplicacion de color")).toBe("Aplicacion de color.");
+    expect(asSentence("Listo.")).toBe("Listo.");
+  });
+
+  it("gives the salon a phone: the phone, or the WhatsApp number when there is no phone", () => {
+    const base = { settings: null, description: "x", services: [], photos: [], hours: [] };
+    const withWhatsapp = salonJsonLd({ ...base, settings: { name: "Black Rococó", phone: null, whatsapp: "+523312345678", address: "", currency: "MXN", instagram: null } as never });
+    expect(withWhatsapp).toMatchObject({ telephone: "+523312345678" });
+    const withPhone = salonJsonLd({ ...base, settings: { name: "Black Rococó", phone: "+523300000000", whatsapp: "+523312345678", address: "", currency: "MXN", instagram: null } as never });
+    expect(withPhone).toMatchObject({ telephone: "+523300000000" });
+    expect(salonJsonLd(base)).not.toHaveProperty("telephone");
+  });
+});
+

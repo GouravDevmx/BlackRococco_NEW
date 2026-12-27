@@ -1,3 +1,4 @@
+import { validWhatsappDigits } from "./contact";
 import type { SalonSettings } from "@prisma/client";
 import { configuredAppUrl } from "./app-url";
 import type { CatalogBundle, CatalogCategory, CatalogPhoto, CatalogService } from "./catalog-shape";
@@ -109,6 +110,8 @@ export function salonJsonLd(input: {
   const name = input.settings?.name || "Black Rococó";
   const address = realAddress(input.settings);
   const currency = input.settings?.currency || "MXN";
+  const whatsappDigits = validWhatsappDigits(input.settings?.whatsapp);
+  const telephone = input.settings?.phone || (whatsappDigits ? `+${whatsappDigits}` : null);
   const prices = [...input.services.map((service) => service.priceCents), ...(input.bundles ?? []).map((bundle) => bundle.priceCents)].filter((value) => value > 0);
   return {
     "@context": "https://schema.org",
@@ -117,7 +120,8 @@ export function salonJsonLd(input: {
     name,
     description: input.description,
     ...(input.photos.length ? { image: input.photos.slice(0, 3).map((photo) => photo.url) } : base ? { image: `${base}/opengraph-image` } : {}),
-    ...(input.settings?.phone ? { telephone: input.settings.phone } : {}),
+    // The number clients reach the salon on: the phone, or the WhatsApp number when there is no phone.
+    ...(telephone ? { telephone } : {}),
     ...(address
       ? {
           address: { "@type": "PostalAddress", streetAddress: address, addressLocality: "Guadalajara", addressRegion: "Jalisco", addressCountry: "MX" },
@@ -198,4 +202,39 @@ export function hoursSummary(hours: { dayOfWeek: string; opens: string; closes: 
     if (start < 0 && value) start = index;
   }
   return lines;
+}
+
+/** "manicura rusa, gelish, uñas acrílicas y pedicura spa": what the menu really has, named the way people search. */
+export function menuHighlights(services: { name: string }[], extra?: string) {
+  const names = services.map((service) => service.name);
+  const has = (pattern: RegExp) => names.some((name) => pattern.test(name));
+  const found: string[] = [];
+  if (has(/manicura rusa/i)) found.push("manicura rusa");
+  if (has(/gelish|gel\b/i)) found.push("gelish");
+  if (has(/acr[ií]lic/i)) found.push("uñas acrílicas");
+  if (has(/pedicura spa/i)) found.push("pedicura spa");
+  else if (has(/pedicur/i)) found.push("pedicura");
+  if (has(/manicura spa|parafina/i)) found.push("manicura spa");
+  if (!found.length) found.push("manicura y pedicura");
+  if (extra) found.push(extra);
+  if (found.length > 1) return `${found.slice(0, -1).join(", ")} y ${found[found.length - 1]}`;
+  return found[0];
+}
+
+/**
+ * The page title of a service: its name with a capital, and "para pies" when a pies service's
+ * name doesn't say so ("gelish" in Pies → "Gelish para pies"), so the result says what it is.
+ */
+export function serviceTitle(name: string, groupKey: string) {
+  const title = name.charAt(0).toLocaleUpperCase("es-MX") + name.slice(1);
+  if (groupKey === "area:FEET" && !/pie|pedi/i.test(name)) return `${title} para pies`;
+  return title;
+}
+
+/** First letter in capitals, and a final period: a staff-written description read as a sentence. */
+export function asSentence(text: string) {
+  const trimmed = text.trim();
+  if (!trimmed) return "";
+  const sentence = trimmed.charAt(0).toLocaleUpperCase("es-MX") + trimmed.slice(1);
+  return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
 }
