@@ -9,6 +9,9 @@ export function fallbackSettings(): SalonSettings {
   return {
     id: "primary",
     ...salonEnvironmentDefaults(),
+    bufferBeforeClose: true,
+    pedicureChairs: null,
+    manicureTables: null,
     createdAt: now,
     updatedAt: now,
   };

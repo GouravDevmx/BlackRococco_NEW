@@ -65,6 +65,15 @@ export default function AdminSettingsPanel() {
           <label>Cancelar en línea hasta (horas antes)<input type="number" min={0} max={720} value={settings.cancellationCutoffHours} onChange={(event) => update("cancellationCutoffHours", Number(event.target.value))} /></label>
           <label>Tiempo para pagar el anticipo (min)<input type="number" min={5} max={10080} value={settings.paymentHoldMinutes} onChange={(event) => update("paymentHoldMinutes", Number(event.target.value))} /></label>
         </div>
+        <fieldset className="studio-stations">
+          <legend>Tu estudio</legend>
+          <p className="muted">Si lo llenas, nunca se agendan más pedicuras o manicuras al mismo tiempo que sillones o mesas tienes. Mientras le hacen pies, las manos se hacen en el mismo sillón. Déjalo vacío si no hace falta.</p>
+          <div className="field-grid two-columns">
+            <label>Sillones de pedicura<input type="number" min={1} max={20} value={settings.pedicureChairs ?? ""} placeholder="Sin límite" onChange={(event) => update("pedicureChairs", event.target.value ? Number(event.target.value) : null)} /></label>
+            <label>Mesas de manicura<input type="number" min={1} max={20} value={settings.manicureTables ?? ""} placeholder="Sin límite" onChange={(event) => update("manicureTables", event.target.value ? Number(event.target.value) : null)} /></label>
+          </div>
+          <label className="checkbox-row"><input type="checkbox" checked={settings.bufferBeforeClose ?? true} onChange={(event) => update("bufferBeforeClose", event.target.checked)} /><span>La limpieza después del último servicio debe caber antes de que termine el turno</span></label>
+        </fieldset>
         <fieldset className="deposit-rule">
           <legend>Anticipo para apartar</legend>
           <p className="muted">Una sola regla para todas las citas. Se calcula sobre el total de la visita (los paquetes con su precio especial).</p>

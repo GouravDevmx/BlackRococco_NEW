@@ -413,13 +413,8 @@ export async function rescheduleAppointment(input: {
               "RESCHEDULE_SNAPSHOT_MISSING",
             );
           }
-          if (snapshot.bookedDurationMinutes !== item.service.durationMinutes) {
-            throw new AppError(
-              `La duración de ${snapshot.bookedServiceName} cambió desde la reserva. Cancela y crea una visita nueva para recalcularla correctamente.`,
-              409,
-              "SERVICE_DURATION_CHANGED",
-            );
-          }
+          // The length follows who does it now (each specialist may have her own time, 1.12);
+          // the price stays as booked.
         }
         const primary = plan.items[0];
         return tx.appointment.update({
@@ -443,8 +438,9 @@ export async function rescheduleAppointment(input: {
                   bookedServiceName: snapshot?.bookedServiceName ?? item.service.name,
                   bookedServiceCategory: snapshot?.bookedServiceCategory ?? item.categoryName,
                   bookedPriceCents: snapshot!.bookedPriceCents,
-                  bookedDurationMinutes: snapshot!.bookedDurationMinutes,
+                  bookedDurationMinutes: item.durationMinutes,
                   bookedDepositCents: snapshot!.bookedDepositCents,
+                  bufferMinutes: item.bufferMinutes,
                   blocksSchedule: true,
                 };
               }),

@@ -82,9 +82,18 @@ describe("smart visit planning", () => {
     expect(first.items[1]).toMatchObject({ serviceId: "pedicura", technicianId: "bea", startAt: at(600), endAt: at(720) });
   });
 
-  it("never offers a time that would need one specialist for both parts at once", () => {
+  it("with one specialist, manos and pies come one after the other with no wait, never at once (NAIL-103)", () => {
     const plans = buildVisitPlans(input([{ serviceId: "gelish" }, { serviceId: "pedicura" }], { technicians: [technicians[0]] }));
-    expect(plans).toEqual([]);
+    expect(plans.length).toBeGreaterThan(0);
+    for (const plan of plans) {
+      expect(plan.mode).toBe("sequential");
+      expect(plan.visitDurationMinutes).toBe(300);
+      const [first, second] = [...plan.items].sort((left, right) => left.startAt.getTime() - right.startAt.getTime());
+      expect(second.startAt).toEqual(first.endAt); // zero wait
+      expect(plan.savedMinutes).toBe(0);
+    }
+    expect(plans[0].startAt).toEqual(at(540));
+    expect(plans.at(-1)!.endAt.getTime()).toBeLessThanOrEqual(at(1080).getTime());
   });
 
   it("a part that cannot fit inside the longest one is not offered at that time", () => {
@@ -213,3 +222,153 @@ describe("prices and deposits", () => {
     expect(visitMinutes([{ durationMinutes: 30, groupKey: "manos" }, { durationMinutes: 60, groupKey: "manos" }, { durationMinutes: 75, groupKey: "pies" }])).toBe(90);
   });
 });
+
+describe("the salon's smart reservation spec (1.12)", () => {
+  // Hand Gelish 120 m, Foot Gelish 90 m, Pedicura 45 m, Acrílicas 120 m (never in parallel), Retiro 30 m (first).
+  const spec = [
+    { ...service("hand", "area:HANDS", 120), name: "Gelish manos" },
+    { ...service("foot", "area:FEET", 90), name: "Gelish pies" },
+    { ...service("pedi", "area:FEET", 45), name: "Pedicura express" },
+    { ...service("acrylic", "area:HANDS", 120), name: "Uñas acrílicas", parallelOk: false },
+    { ...service("retiro", "area:HANDS", 30), name: "Retiro de gel", stage: 1 },
+  ];
+  const ids = spec.map((item) => item.id);
+  const ana = { id: "ana", name: "Ana", serviceIds: ids, schedules, timeOff: [] };
+  const bea = { id: "bea", name: "Bea", serviceIds: ids, schedules, timeOff: [] };
+  const run = (requests: { serviceId: string; technicianId?: string }[], extra: Partial<Parameters<typeof buildVisitPlans>[0]> = {}) =>
+    buildVisitPlans(input(requests, { services: spec, technicians: [ana, bea], ...extra }));
+  const atTen = (plans: ReturnType<typeof run>) => plans.filter((plan) => plan.startAt.getTime() === at(600).getTime());
+
+  it("NAIL-101: 2 h hands + 1.5 h feet together last 2 h, and the feet specialist is free 30 min early", () => {
+    const [plan] = atTen(run([{ serviceId: "hand" }, { serviceId: "foot" }]));
+    expect(plan.mode).toBe("together");
+    expect(plan.visitDurationMinutes).toBe(120);
+    expect(plan.savedMinutes).toBe(90);
+    const foot = plan.items.find((item) => item.serviceId === "foot")!;
+    expect(foot.endAt).toEqual(at(690));
+    // Another client can book that specialist right when she is free.
+    const next = buildVisitPlans(input([{ serviceId: "pedi", technicianId: foot.technicianId }], {
+      services: spec, technicians: [ana, bea],
+      busy: plan.items.map((item) => ({ technicianId: item.technicianId, startAt: item.startAt, endAt: item.endAt })),
+    }));
+    expect(next.some((option) => option.startAt.getTime() === at(660).getTime())).toBe(false); // still on the feet at 11:00…
+    expect(next.some((option) => option.startAt.getTime() === at(690).getTime())).toBe(true); // …free for the next client at 11:30
+  });
+
+  it("NAIL-102: a specialist free at 10:45 joins a 2 h hand service started at 10:00; the visit is 2 h 15 min and saves 1 h 15 min", () => {
+    const plans = run([{ serviceId: "hand" }, { serviceId: "foot" }], {
+      technicians: [{ ...ana, serviceIds: ["hand"] }, { ...bea, serviceIds: ["foot"] }],
+      busy: [{ technicianId: "bea", startAt: at(540), endAt: at(645) }],
+    });
+    const [plan] = atTen(plans);
+    expect(plan.mode).toBe("staggered");
+    expect(plan.items.find((item) => item.serviceId === "foot")!.startAt).toEqual(at(645));
+    expect(plan.endAt).toEqual(at(735));
+    expect(plan.visitDurationMinutes).toBe(135);
+    expect(plan.savedMinutes).toBe(75);
+  });
+
+  it("NAIL-102 AC3: a 45 min pedicure joining a 2 h hand service anywhere in its first 75 min keeps the visit at 2 h", () => {
+    const plans = run([{ serviceId: "hand" }, { serviceId: "pedi" }], {
+      technicians: [{ ...ana, serviceIds: ["hand"] }, { ...bea, serviceIds: ["pedi"] }],
+      busy: [{ technicianId: "bea", startAt: at(540), endAt: at(675) }],
+    });
+    const [plan] = atTen(plans);
+    expect(plan.items.find((item) => item.serviceId === "pedi")!.startAt).toEqual(at(675)); // joins at 11:15 (75 min in)
+    expect(plan.visitDurationMinutes).toBe(120);
+  });
+
+  it("NAIL-103: when nobody can join while the first part is under way, the second follows at once (zero wait)", () => {
+    const plans = run([{ serviceId: "hand" }, { serviceId: "foot" }], {
+      technicians: [{ ...ana, serviceIds: ["hand"] }, { ...bea, serviceIds: ["foot"] }],
+      busy: [{ technicianId: "bea", startAt: at(540), endAt: at(720) }],
+    });
+    const [plan] = atTen(plans);
+    expect(plan.mode).toBe("sequential");
+    expect(plan.items.find((item) => item.serviceId === "foot")!.startAt).toEqual(at(720));
+    expect(plan.visitDurationMinutes).toBe(210);
+  });
+
+  it("NAIL-203: cleanup keeps the specialist busy after the service, hidden from the client's times", () => {
+    const withCleanup = spec.map((item) => (item.id === "pedi" ? { ...item, bufferMinutes: 15 } : item));
+    const [first] = buildVisitPlans(input([{ serviceId: "pedi", technicianId: "ana" }], { services: withCleanup, technicians: [ana], minimumStart: at(600) }));
+    expect(first.endAt).toEqual(at(645)); // the client sees 45 min
+    expect(first.items[0].bufferMinutes).toBe(15);
+    // Booked 10:00–10:45 (+15 cleanup): Ana's next free start is 11:00, not 10:45.
+    const after = buildVisitPlans(input([{ serviceId: "pedi", technicianId: "ana" }], {
+      services: withCleanup, technicians: [ana], minimumStart: at(600),
+      busy: [{ technicianId: "ana", startAt: at(600), endAt: at(660) }], slotMinutes: 15,
+    }));
+    expect(after[0].startAt).toEqual(at(660));
+  });
+
+  it("NAIL-203: no cleanup between two services of the same client by the same specialist", () => {
+    const withCleanup = spec.map((item) => ({ ...item, bufferMinutes: 10 }));
+    const [plan] = buildVisitPlans(input([{ serviceId: "retiro" }, { serviceId: "hand" }], { services: withCleanup, technicians: [ana] }));
+    const [retiro, hand] = plan.items;
+    expect(retiro.bufferMinutes).toBe(0);
+    expect(hand.bufferMinutes).toBe(10);
+  });
+
+  it("NAIL-601: the cleanup must fit before closing unless the salon allows it after", () => {
+    const withCleanup = spec.map((item) => (item.id === "foot" ? { ...item, bufferMinutes: 15 } : item));
+    const strict = buildVisitPlans(input([{ serviceId: "foot" }], { services: withCleanup, technicians: [ana] }));
+    expect(strict.at(-1)!.startAt).toEqual(at(960)); // 16:00 + 1.5 h + 15 = 17:45; 16:30 would end its cleanup at 18:15
+    const relaxed = buildVisitPlans(input([{ serviceId: "foot" }], { services: withCleanup, technicians: [ana], bufferBeforeClose: false }));
+    expect(relaxed.at(-1)!.startAt).toEqual(at(990)); // 16:30 + 1.5 h = 18:00 sharp
+  });
+
+  it("NAIL-201: times that leave a useless gap are marked; flush times score higher", () => {
+    // Ana is busy 12:00–13:00. A 90 min visit at 10:00 ends 11:30 and leaves 30 useless minutes before 12:00.
+    const plans = run([{ serviceId: "foot", technicianId: "ana" }], { busy: [{ technicianId: "ana", startAt: at(720), endAt: at(780) }] });
+    const tenAm = plans.find((plan) => plan.startAt.getTime() === at(600).getTime())!;
+    const tenThirty = plans.find((plan) => plan.startAt.getTime() === at(630).getTime())!;
+    expect(tenAm.leavesGap).toBe(true);
+    expect(tenThirty.leavesGap).toBe(false); // 10:30–12:00 sits flush against the next visit
+    expect(tenThirty.score).toBeGreaterThan(tenAm.score);
+    // With a 30 min service on the menu, a 30 min gap can still be booked: not a useless gap.
+    const withShort = run([{ serviceId: "foot", technicianId: "ana" }], { busy: [{ technicianId: "ana", startAt: at(720), endAt: at(780) }], minBookableMinutes: 30 });
+    expect(withShort.find((plan) => plan.startAt.getTime() === at(600).getTime())!.leavesGap).toBe(false);
+  });
+
+  it("NAIL-202: one pedicure chair is never booked twice; manos during pies use the chair, the rest needs a table", () => {
+    const stations = { chairs: 1, tables: 1, chairBusy: [{ startAt: at(600), endAt: at(660) }], tableBusy: [] };
+    const pedis = run([{ serviceId: "pedi" }], { stations });
+    expect(pedis.some((plan) => plan.startAt.getTime() === at(600).getTime())).toBe(false); // the chair is taken 10:00–11:00
+    expect(pedis.some((plan) => plan.startAt.getTime() === at(660).getTime())).toBe(true);
+    // Hands 2 h + pedicure 45 min at 9:00 with the only table busy 9:00–9:45: manos sit at the chair
+    // while the pedicure lasts, then move to the table at 9:45.
+    const duo = run([{ serviceId: "hand" }, { serviceId: "pedi" }], { stations: { chairs: 1, tables: 1, chairBusy: [], tableBusy: [{ startAt: at(540), endAt: at(585) }] } });
+    const nine = duo.find((plan) => plan.startAt.getTime() === at(540).getTime() && plan.mode === "together");
+    expect(nine).toBeDefined();
+    // The same with the table busy until 10:00: manos would need it at 9:45, so not at 9:00 together.
+    const blocked = run([{ serviceId: "hand" }, { serviceId: "pedi" }], { stations: { chairs: 1, tables: 1, chairBusy: [], tableBusy: [{ startAt: at(540), endAt: at(600) }] } });
+    expect(blocked.some((plan) => plan.startAt.getTime() === at(540).getTime() && plan.items.every((item) => item.startAt.getTime() === at(540).getTime()))).toBe(false);
+  });
+
+  it("NAIL-801: each specialist's own time is used, and acrylics never run at the same time as pies", () => {
+    const fastBea = { ...bea, durations: { hand: 90 } };
+    const plans = run([{ serviceId: "hand", technicianId: "bea" }], { technicians: [ana, fastBea] });
+    expect(plans[0].visitDurationMinutes).toBe(90);
+    expect(plans[0].items[0].durationMinutes).toBe(90);
+    const acrylic = run([{ serviceId: "acrylic" }, { serviceId: "pedi" }]);
+    expect(acrylic.length).toBeGreaterThan(0);
+    for (const plan of acrylic) {
+      expect(plan.mode).toBe("sequential");
+      const [a, b] = plan.items;
+      expect(a.startAt < b.endAt && b.startAt < a.endAt).toBe(false);
+    }
+  });
+
+  it("NAIL-802: a removal and the service after it are done by the same specialist, removal first", () => {
+    // Bea is free first but busy 10:30–12:00, so she could do the removal and not the gelish.
+    const plans = run([{ serviceId: "hand" }, { serviceId: "retiro" }], { busy: [{ technicianId: "bea", startAt: at(630), endAt: at(720) }] });
+    for (const plan of plans) {
+      const retiro = plan.items.find((item) => item.serviceId === "retiro")!;
+      const hand = plan.items.find((item) => item.serviceId === "hand")!;
+      expect(retiro.endAt).toEqual(hand.startAt);
+      expect(retiro.technicianId).toBe(hand.technicianId);
+    }
+  });
+});
+

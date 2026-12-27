@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { requirePermission, requireStaff } from "@/lib/auth";
+import { isRemovalService } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
@@ -15,6 +16,14 @@ const fields = {
   active: z.boolean(),
   sortOrder: z.number().int().min(-10_000).max(10_000),
   technicianIds: z.array(z.string().min(1).max(100)).max(100),
+  /** 1.12: cleanup minutes after the service (hidden from clients). */
+  bufferMinutes: z.number().int().min(0).max(120),
+  /** 1.12: false when it can't run at the same time as another area (acrylics). */
+  parallelOk: z.boolean(),
+  /** 1.12: 1 first (removal), 2 the service, 3 at the end (art). */
+  stage: z.number().int().min(1).max(3),
+  /** 1.12: a specialist's own minutes for this service (null = the menu's). */
+  technicianDurations: z.record(z.string().min(1).max(100), z.number().int().min(5).max(600).nullable()),
 };
 const createSchema = z.object({
   ...fields,
@@ -22,6 +31,10 @@ const createSchema = z.object({
   sortOrder: fields.sortOrder.optional(),
   active: fields.active.default(true),
   technicianIds: fields.technicianIds.optional(),
+  bufferMinutes: fields.bufferMinutes.default(0),
+  parallelOk: fields.parallelOk.default(true),
+  stage: fields.stage.optional(),
+  technicianDurations: fields.technicianDurations.optional(),
 });
 const updateSchema = z.object({ id: z.string().min(1).max(100) }).extend(z.object(fields).partial().shape);
 const deleteSchema = z.object({ id: z.string().min(1).max(100) });
@@ -57,7 +70,7 @@ export async function GET(request: Request) {
       where: { archivedAt: null },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       include: {
-        technicians: { select: { technicianId: true } },
+        technicians: { select: { technicianId: true, durationMinutes: true } },
         photos: { orderBy: { sortOrder: "asc" } },
       },
     });
@@ -66,6 +79,7 @@ export async function GET(request: Request) {
       services: services.map(({ technicians, photos, ...service }) => ({
         ...service,
         technicianIds: technicians.map((item) => item.technicianId),
+        technicianDurations: Object.fromEntries(technicians.filter((item) => item.durationMinutes).map((item) => [item.technicianId, item.durationMinutes])),
         photos: photos.map((photo) => ({ id: photo.id, url: photoUrl(photo.path), width: photo.width, height: photo.height })),
       })),
     });
@@ -78,7 +92,7 @@ export async function POST(request: Request) {
     await requirePermission("catalog:write");
     const parsed = createSchema.safeParse(await readJson(request));
     if (!parsed.success) throw invalid();
-    const { technicianIds, sortOrder, ...data } = parsed.data;
+    const { technicianIds, sortOrder, technicianDurations, stage, ...data } = parsed.data;
     await assertCategory(data.categoryId);
     await assertSubcategory(data.subcategoryId);
     // A new service is offered by the whole team; a specialist can be taken off it in Equipo.
@@ -91,7 +105,9 @@ export async function POST(request: Request) {
         ...data,
         description: data.description || null,
         sortOrder: sortOrder ?? (last._max.sortOrder ?? 0) + 10,
-        technicians: { create: ids.map((technicianId) => ({ technicianId })) },
+        // A removal goes first in its area unless staff say otherwise.
+        stage: stage ?? (isRemovalService(data.name) ? 1 : 2),
+        technicians: { create: ids.map((technicianId) => ({ technicianId, durationMinutes: technicianDurations?.[technicianId] ?? null })) },
       },
     });
     return jsonResponse({ service }, { status: 201 });
@@ -104,18 +120,22 @@ export async function PATCH(request: Request) {
     await requirePermission("catalog:write");
     const parsed = updateSchema.safeParse(await readJson(request));
     if (!parsed.success) throw invalid();
-    const { id, technicianIds, ...data } = parsed.data;
-    const current = await db.service.findUnique({ where: { id } });
+    const { id, technicianIds, technicianDurations, ...data } = parsed.data;
+    const current = await db.service.findUnique({ where: { id }, include: { technicians: { select: { technicianId: true, durationMinutes: true } } } });
     if (!current || current.archivedAt) throw new AppError("Servicio no encontrado.", 404, "SERVICE_NOT_FOUND");
     if (data.categoryId) await assertCategory(data.categoryId);
     await assertSubcategory(data.subcategoryId);
     const ids = technicianIds && (await existingTechnicians(technicianIds));
+    // Each specialist keeps her own time for the service unless it is changed here.
+    const known = new Map(current.technicians.map((item) => [item.technicianId, item.durationMinutes]));
+    const durationOf = (technicianId: string) => (technicianDurations && technicianId in technicianDurations ? technicianDurations[technicianId] : known.get(technicianId)) ?? null;
+    const team = ids ?? (technicianDurations ? current.technicians.map((item) => item.technicianId) : null);
     const service = await db.service.update({
       where: { id },
       data: {
         ...data,
         ...(data.description !== undefined ? { description: data.description || null } : {}),
-        ...(ids ? { technicians: { deleteMany: {}, create: ids.map((technicianId) => ({ technicianId })) } } : {}),
+        ...(team ? { technicians: { deleteMany: {}, create: team.map((technicianId) => ({ technicianId, durationMinutes: durationOf(technicianId) })) } } : {}),
       },
     });
     return jsonResponse({ service });

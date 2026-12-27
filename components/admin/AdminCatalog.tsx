@@ -11,7 +11,11 @@ import type { AdminBundle, AdminCategory, AdminService, AdminSubcategory, AdminT
 
 const MAX_PHOTOS = 6;
 /** `subcategoryId` is "" for none. */
-type ServiceDraft = { id?: string; name: string; categoryId: string; subcategoryId: string; description: string; durationMinutes: number; price: string; active: boolean };
+type ServiceDraft = {
+  id?: string; name: string; categoryId: string; subcategoryId: string; description: string; durationMinutes: number; price: string; active: boolean;
+  /** 1.12: cleanup after, order in the visit, can share the visit with another area, specialists' own times. */
+  bufferMinutes: number; stage: number; parallelOk: boolean; technicianDurations: Record<string, string>;
+};
 type BundleDraft = { id?: string; name: string; description: string; price: string; serviceIds: string[]; active: boolean };
 const json = (method: string, body: unknown) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const pesos = (cents: number) => (cents / 100).toString();
@@ -76,7 +80,12 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
   async function saveService(event: React.FormEvent) {
     event.preventDefault();
     if (!draft) return;
-    const body = { name: draft.name, categoryId: draft.categoryId, subcategoryId: draft.subcategoryId || null, description: draft.description.trim() || null, durationMinutes: draft.durationMinutes, priceCents: cents(draft.price), active: draft.active };
+    const technicianDurations = Object.fromEntries(Object.entries(draft.technicianDurations).map(([id, minutes]) => [id, minutes ? Number(minutes) : null]));
+    const body = {
+      name: draft.name, categoryId: draft.categoryId, subcategoryId: draft.subcategoryId || null, description: draft.description.trim() || null,
+      durationMinutes: draft.durationMinutes, priceCents: cents(draft.price), active: draft.active,
+      bufferMinutes: draft.bufferMinutes, stage: draft.stage, parallelOk: draft.parallelOk, technicianDurations,
+    };
     let savedId = draft.id;
     const ok = await run(async () => {
       if (draft.id) await adminApi("/api/admin/services", json("PATCH", { id: draft.id, ...body }));
@@ -136,9 +145,11 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
   };
   const bookable = (id: string) => technicians.some((technician) => technician.active && technician.schedules.length && technician.services.some((item) => item.serviceId === id));
   const editing = draft?.id ? services.find((service) => service.id === draft.id) : null;
-  const newDraft = (categoryId = categories[0]?.id ?? ""): ServiceDraft => ({ name: "", categoryId, subcategoryId: "", description: "", durationMinutes: 60, price: "", active: true });
+  const newDraft = (categoryId = categories[0]?.id ?? ""): ServiceDraft => ({ name: "", categoryId, subcategoryId: "", description: "", durationMinutes: 60, price: "", active: true, bufferMinutes: 0, stage: 2, parallelOk: true, technicianDurations: {} });
   const editDraft = (service: AdminService): ServiceDraft => ({
     id: service.id, name: service.name, categoryId: service.categoryId, subcategoryId: service.subcategoryId ?? "", description: service.description || "", durationMinutes: service.durationMinutes, price: pesos(service.priceCents), active: service.active,
+    bufferMinutes: service.bufferMinutes ?? 0, stage: service.stage ?? 2, parallelOk: service.parallelOk ?? true,
+    technicianDurations: Object.fromEntries(Object.entries(service.technicianDurations ?? {}).map(([id, minutes]) => [id, String(minutes)])),
   });
   const bundleFacts = (serviceIds: string[]) => {
     const parts = serviceIds.map((id) => services.find((service) => service.id === id)).filter((service): service is AdminService => Boolean(service));
@@ -267,6 +278,38 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
             </div>
             <label>Descripción corta (opcional)<textarea value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} maxLength={500} rows={2} placeholder="Qué incluye, en una frase" /></label>
             <label className="checkbox-row"><input type="checkbox" checked={draft.active} onChange={(event) => setDraft({ ...draft, active: event.target.checked })} /><span>Visible para clientas</span></label>
+            <details className="service-smart" open={draft.bufferMinutes > 0 || draft.stage !== 2 || !draft.parallelOk || Object.values(draft.technicianDurations).some(Boolean)}>
+              <summary>Cómo se agenda</summary>
+              <div className="field-grid two-columns">
+                <label>Limpieza después
+                  <select value={draft.bufferMinutes} onChange={(event) => setDraft({ ...draft, bufferMinutes: Number(event.target.value) })}>
+                    {[0, 5, 10, 15, 20, 30].map((minutes) => <option value={minutes} key={minutes}>{minutes ? `${minutes} min` : "Sin limpieza"}</option>)}
+                  </select>
+                </label>
+                <label>Orden en la cita
+                  <select value={draft.stage} onChange={(event) => setDraft({ ...draft, stage: Number(event.target.value) })}>
+                    <option value={1}>Primero (retiro)</option>
+                    <option value={2}>Servicio principal</option>
+                    <option value={3}>Al final (arte, extras)</option>
+                  </select>
+                </label>
+              </div>
+              <p className="muted">La limpieza no se le muestra a la clienta: solo aparta a la especialista después del servicio.</p>
+              <label className="checkbox-row"><input type="checkbox" checked={draft.parallelOk} onChange={(event) => setDraft({ ...draft, parallelOk: event.target.checked })} /><span>Se puede hacer al mismo tiempo que otra zona (por ejemplo, manos mientras le hacen pies)</span></label>
+              {technicians.filter((technician) => technician.active).length ? (
+                <fieldset className="tech-durations">
+                  <legend>Tiempo de cada especialista (si no es el de arriba)</legend>
+                  {technicians.filter((technician) => technician.active).map((technician) => (
+                    <label key={technician.id}>{technician.name}
+                      <select value={draft.technicianDurations[technician.id] ?? ""} onChange={(event) => setDraft({ ...draft, technicianDurations: { ...draft.technicianDurations, [technician.id]: event.target.value } })}>
+                        <option value="">Igual: {length(draft.durationMinutes)}</option>
+                        {DURATIONS.filter((minutes) => minutes !== draft.durationMinutes).map((minutes) => <option value={minutes} key={minutes}>{length(minutes)}</option>)}
+                      </select>
+                    </label>
+                  ))}
+                </fieldset>
+              ) : null}
+            </details>
             <button className="button">{draft.id ? "Guardar cambios" : "Crear servicio"}</button>
             {!draft.id ? <p className="muted">Todo tu equipo podrá hacerlo. Si alguien no lo hace, quítalo en Equipo.</p> : null}
 

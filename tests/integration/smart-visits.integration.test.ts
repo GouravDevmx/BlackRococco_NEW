@@ -40,7 +40,7 @@ const ORIGIN = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 let catalog: TestCatalog;
 const ids = { manos: `${prefix}-cat-manos`, pies: `${prefix}-cat-pies`, gelish: `${prefix}-gelish`, retiro: `${prefix}-retiro`, pedicura: `${prefix}-pedicura` };
 let phoneSeq = 0;
-type Plan = { startAt: string; endAt: string; visitDurationMinutes: number; totalPriceCents: number; totalDepositCents: number; items: { position: number; serviceId: string; technicianId: string; startAt: string; endAt: string; bundleId: string | null; priceCents: number }[] };
+type Plan = { startAt: string; endAt: string; visitDurationMinutes: number; totalPriceCents: number; totalDepositCents: number; mode?: string; savedMinutes?: number; leavesGap?: boolean; items: { position: number; serviceId: string; technicianId: string; startAt: string; endAt: string; bundleId: string | null; priceCents: number }[] };
 
 function request(body: unknown, method = "POST") {
   return new Request(`${ORIGIN}/api/test`, {
@@ -113,15 +113,21 @@ describeDb("smart visits: together, bundles and the deposit rule", () => {
     expect(appointment.bookedPriceCents).toBe(115000);
   });
 
-  it("the server refuses a hand-made visit that puts manos and pies one after the other, or one specialist on both at once", async () => {
+  it("the server accepts manos then pies with no wait (1.12), but refuses a wait in between or one specialist on both at once", async () => {
     const start = 780; // 13:00, after the visit booked above
     const token = () => randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, "");
+    const waiting = await holdsPost(request({ token: token(), items: [
+      { position: 0, serviceId: ids.gelish, technicianId: catalog.technicianAId, startAt: atLocal(catalog.date, start).toISOString() },
+      { position: 1, serviceId: ids.pedicura, technicianId: catalog.technicianBId, startAt: atLocal(catalog.date, start + 210).toISOString() },
+    ] }));
+    expect(waiting.status).toBe(400);
+    expect(((await waiting.json()) as { code: string }).code).toBe("INVALID_PARALLEL_PLAN");
     const sequential = await holdsPost(request({ token: token(), items: [
       { position: 0, serviceId: ids.gelish, technicianId: catalog.technicianAId, startAt: atLocal(catalog.date, start).toISOString() },
       { position: 1, serviceId: ids.pedicura, technicianId: catalog.technicianBId, startAt: atLocal(catalog.date, start + 180).toISOString() },
     ] }));
-    expect(sequential.status).toBe(400);
-    expect(((await sequential.json()) as { code: string }).code).toBe("INVALID_PARALLEL_PLAN");
+    expect([201, 409]).toContain(sequential.status); // 409 only if a specialist's hours end first
+    await db.bookingHold.deleteMany({ where: { items: { some: { serviceId: ids.gelish, startAt: atLocal(catalog.date, start) } } } });
     const doubled = await holdsPost(request({ token: token(), items: [
       { position: 0, serviceId: ids.gelish, technicianId: catalog.technicianAId, startAt: atLocal(catalog.date, start).toISOString() },
       { position: 1, serviceId: ids.pedicura, technicianId: catalog.technicianAId, startAt: atLocal(catalog.date, start).toISOString() },
@@ -139,7 +145,7 @@ describeDb("smart visits: together, bundles and the deposit rule", () => {
     const pedicuras = ((await (await categoryPost(request({ name: "Pedicuras IT" }))).json()) as { category: { area: string; id: string } }).category;
     expect(pedicuras.area).toBe("FEET");
     const removal = `${prefix}-retiro-color`;
-    await db.service.create({ data: { id: removal, name: "Retiro De color IT", categoryId: extras.id, priceCents: 10000, durationMinutes: 30 } });
+    await db.service.create({ data: { id: removal, name: "Retiro De color IT", categoryId: extras.id, priceCents: 10000, durationMinutes: 30, stage: 1 } });
     await db.technicianService.createMany({ data: [catalog.technicianAId, catalog.technicianBId].map((technicianId) => ({ technicianId, serviceId: removal })) });
     try {
       const { body } = await plans([{ serviceId: ids.gelish }, { serviceId: removal }]);
@@ -177,7 +183,7 @@ describeDb("smart visits: together, bundles and the deposit rule", () => {
     expect(offered).toMatchObject({ priceCents: 100000, regularPriceCents: 115000, durationMinutes: 180 });
 
     const { body } = await plans([{ serviceId: ids.gelish, bundleId }, { serviceId: ids.pedicura, bundleId }, { serviceId: ids.retiro }]);
-    const [plan] = body.plans;
+    const plan = body.plans.find((option) => option.mode !== "sequential")!;
     expect(plan.totalPriceCents).toBe(115000); // bundle $1,000 + retiro $150
     expect(plan.visitDurationMinutes).toBe(210); // retiro then gelish on the hands; pedicura alongside
     const { quote, appointment } = await holdAndBook(plan);

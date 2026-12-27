@@ -54,28 +54,34 @@ describeDb("edge days: a missing specialist, a salon holiday, a long name", () =
     await resetTestScope(prefix);
   });
 
-  it("manos + pies with one of the two specialists away: no times that day, never one person on both, the next open day offered; manos alone still has times", async () => {
+  it("manos + pies with one of the two specialists away: one after the other with the one who is in, never both at once (1.12, NAIL-103)", async () => {
     const off = await away(catalog.technicianBId, catalog.date);
     try {
       const together = await getAvailability({ date: catalog.date, services: [{ serviceId: ids.gelish }, { serviceId: ids.pedicura }], suggestNextDates: true });
-      expect(together.plans).toEqual([]);
-      expect(together.nextDates[0]).toBe(weekLater());
+      expect(together.plans.length).toBeGreaterThan(0);
+      for (const plan of together.plans) {
+        expect(plan.mode).toBe("sequential");
+        expect(plan.items.every((item) => item.technicianId === catalog.technicianAId)).toBe(true);
+        const [first, second] = [...plan.items].sort((left, right) => left.startAt.localeCompare(right.startAt));
+        expect(second.startAt).toBe(first.endAt); // no wait in between
+        expect(plan.visitDurationMinutes).toBe(120);
+      }
 
       const alone = await getAvailability({ date: catalog.date, services: [{ serviceId: ids.gelish }] });
       expect(alone.plans.length).toBeGreaterThan(0);
       expect(alone.plans.every((plan) => plan.items.every((item) => item.technicianId === catalog.technicianAId))).toBe(true);
-
-      // With "advance", the booking page opens straight on that next day, with both at once.
-      const response = await availabilityPost(request({ services: [{ serviceId: ids.gelish }, { serviceId: ids.pedicura }], date: catalog.date, advance: true }));
-      expect(response.status).toBe(200);
-      const body = (await response.json()) as { date: string; advancedFrom?: string; plans: { items: { technicianId: string; startAt: string }[] }[] };
-      expect(body).toMatchObject({ date: weekLater(), advancedFrom: catalog.date });
-      const [first] = body.plans;
-      expect(first.items[0].startAt).toBe(first.items[1].startAt);
-      expect(new Set(first.items.map((item) => item.technicianId)).size).toBe(2);
     } finally {
       await db.timeOff.delete({ where: { id: off.id } });
     }
+    // Both in: together again, saving an hour.
+    const response = await availabilityPost(request({ services: [{ serviceId: ids.gelish }, { serviceId: ids.pedicura }], date: catalog.date }));
+    const body = (await response.json()) as { plans: { mode: string; savedMinutes: number; items: { technicianId: string; startAt: string }[] }[]; utilization: number };
+    const [first] = body.plans;
+    expect(first.mode).toBe("together");
+    expect(first.savedMinutes).toBe(60);
+    expect(first.items[0].startAt).toBe(first.items[1].startAt);
+    expect(new Set(first.items.map((item) => item.technicianId)).size).toBe(2);
+    expect(body.utilization).toBeGreaterThanOrEqual(0);
   });
 
   it("a salon holiday (the whole team away) shows no times and points to the next open day; part of a day off keeps the rest", async () => {

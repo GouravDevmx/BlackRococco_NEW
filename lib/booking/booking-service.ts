@@ -140,9 +140,10 @@ export async function createBooking(input: CreateBookingInput) {
               bookedServiceName: item.service.name,
               bookedServiceCategory: item.categoryName,
               bookedPriceCents: item.priceCents,
-              bookedDurationMinutes: item.service.durationMinutes,
+              bookedDurationMinutes: item.durationMinutes,
               bookedDepositCents: waived ? 0 : item.depositCents,
               bookedBundleName: item.bundleName,
+              bufferMinutes: item.bufferMinutes,
             })),
           },
           statusHistory: {

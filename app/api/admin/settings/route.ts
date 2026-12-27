@@ -22,6 +22,11 @@ const schema = z.object({
   locale: z.string().trim().min(2).max(20),
   slotMinutes: z.number().int().min(5).max(120),
   bookingHorizonDays: z.number().int().min(1).max(365),
+  /** 1.12: the cleanup after a service must fit before a specialist's hours end. */
+  bufferBeforeClose: z.boolean().optional(),
+  /** 1.12: pedicure chairs / manicure tables in the studio (null = no limit). */
+  pedicureChairs: z.number().int().min(1).max(20).nullable().optional(),
+  manicureTables: z.number().int().min(1).max(20).nullable().optional(),
   minLeadMinutes: z.number().int().min(0).max(10_080),
   cancellationCutoffHours: z.number().int().min(0).max(720),
   paymentHoldMinutes: z.number().int().min(5).max(10_080),

@@ -20,6 +20,10 @@ export type AdminSettings = {
   depositMode: "NONE" | "PERCENT" | "FIXED";
   depositPercent: number;
   depositFixedCents: number;
+  /** 1.12: cleanup must fit before a specialist's hours end; studio chairs and tables (null = no limit). */
+  bufferBeforeClose?: boolean;
+  pedicureChairs?: number | null;
+  manicureTables?: number | null;
 };
 
 /** A main category (Manos, Pies). */
@@ -49,6 +53,14 @@ export type AdminService = {
   sortOrder: number;
   active: boolean;
   technicianIds: string[];
+  /** 1.12: cleanup minutes after it (hidden from clients). */
+  bufferMinutes?: number;
+  /** 1.12: false when it can't run at the same time as another area. */
+  parallelOk?: boolean;
+  /** 1.12: 1 first (removal), 2 the service, 3 at the end (art). */
+  stage?: number;
+  /** 1.12: specialists' own minutes for it, when they differ from the menu. */
+  technicianDurations?: Record<string, number>;
 };
 
 export type AdminBundle = {

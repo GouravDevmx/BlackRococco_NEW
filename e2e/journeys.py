@@ -425,6 +425,7 @@ def main():
             start = dt.datetime.fromisoformat(state["guest_start"].replace("Z", "+00:00")) - dt.timedelta(hours=6)
             ends = start + dt.timedelta(minutes=75)
             expect(first).to_contain_text(f"hasta {ends:%I:%M}")
+            expect(first).to_contain_text("Ahorras 1 h")  # 2 h 15 min one after the other, 1 h 15 min together (NAIL-401)
             assert len(set((first.get_attribute("data-technicians") or "").split(","))) == 2, "manos and pies need two specialists"
             shot(guest, "05-booking-times")
             first.click()

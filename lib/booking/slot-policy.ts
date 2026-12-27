@@ -14,7 +14,7 @@ import {
 import { lockSalonConfigurationShared, lockTechnicianDay } from "../transaction";
 import { loadVisitBundles } from "./bundles";
 import { priceVisit } from "./pricing";
-import { visitGroups } from "./visit-plan";
+import { areaOfGroup, cleanupMinutes, fitsCapacity, partsAreContinuous, serviceStage, stationUse, visitGroups } from "./visit-plan";
 
 export type BookingDb = PrismaClient | Prisma.TransactionClient;
 export const EXPIRY_CLEANUP_BATCH_SIZE = 200;
@@ -36,6 +36,11 @@ type ValidatedVisitItem = {
   technician: Technician;
   startAt: Date;
   endAt: Date;
+  /** This specialist's minutes for the service (her own time when it differs from the menu). */
+  durationMinutes: number;
+  /** Cleanup after it (0 when the same specialist goes straight on with this client). */
+  bufferMinutes: number;
+  blockedUntil: Date;
   localStartMinutes: number;
   /** Price and deposit share of this service in this visit. */
   priceCents: number;
@@ -123,36 +128,62 @@ function parseStartAt(input: Date | string): Date {
 }
 
 /**
- * The shape of a visit: services of the same body area follow one another without
- * gaps (removal first); different areas run at the same time inside the longest part; nobody
- * does two services at once; each position is used once.
+ * The shape of a visit (the salon's spec):
+ * - services of the same body area follow one another with no gap, removal first, and a removal
+ *   and the service after it are done by the same specialist;
+ * - the parts of the visit overlap (two specialists at once, one may join later) or follow one
+ *   another: the client is never left waiting in between;
+ * - a service that can't share the visit (parallelOk false) never runs at the same time as another area;
+ * - nobody does two services at once; each position is used once.
  */
 function assertPlanShape(items: ValidatedVisitItem[]) {
   const ordered = [...items].sort((left, right) => left.position - right.position);
   if (new Set(ordered.map((item) => item.position)).size !== ordered.length) {
     throw new AppError("El orden de los servicios no es válido.", 400, "INVALID_VISIT_PLAN");
   }
-  const groups = visitGroups(ordered.map((item) => ({ ...item, service: { groupKey: item.groupKey, groupOrder: item.groupOrder, durationMinutes: item.service.durationMinutes, name: item.service.name } })));
+  const groups = visitGroups(ordered.map((item) => ({ ...item, service: { groupKey: item.groupKey, groupOrder: item.groupOrder, durationMinutes: item.durationMinutes, name: item.service.name, stage: item.service.stage, parallelOk: item.service.parallelOk } })));
   for (const group of groups) {
     for (let index = 1; index < group.items.length; index += 1) {
-      if (group.items[index].startAt.getTime() !== group.items[index - 1].endAt.getTime()) {
+      const previous = group.items[index - 1];
+      const current = group.items[index];
+      if (current.startAt.getTime() !== previous.endAt.getTime()) {
         throw new AppError(
-          "Los servicios consecutivos deben formar una visita continua.",
+          "Los servicios de la misma zona van uno después de otro, el retiro primero.",
           400,
           "INVALID_SEQUENTIAL_PLAN",
         );
       }
+      if (serviceStage(previous.service) === 1 && previous.technician.id !== current.technician.id) {
+        throw new AppError(
+          "El retiro y el servicio que sigue los hace la misma especialista.",
+          400,
+          "REMOVAL_SAME_TECHNICIAN",
+        );
+      }
     }
   }
-  const visitStart = Math.min(...ordered.map((item) => item.startAt.getTime()));
-  const visitEnd = Math.max(...ordered.map((item) => item.endAt.getTime()));
-  const longest = Math.max(...groups.map((group) => group.minutes));
-  if (visitEnd - visitStart !== longest * 60_000) {
+  const parts = groups.map((group) => ({
+    startAt: group.items[0].startAt,
+    endAt: group.items[group.items.length - 1].endAt,
+    together: group.items.every((item) => item.service.parallelOk !== false),
+  }));
+  if (!partsAreContinuous(parts)) {
     throw new AppError(
-      "Las partes de la visita deben terminar dentro del servicio más largo.",
+      "La visita debe ser continua: sin esperas entre una parte y otra.",
       400,
       "INVALID_PARALLEL_PLAN",
     );
+  }
+  for (const [index, part] of parts.entries()) {
+    for (const other of parts.slice(index + 1)) {
+      if ((!part.together || !other.together) && part.startAt < other.endAt && other.startAt < part.endAt) {
+        throw new AppError(
+          "Uno de los servicios no se puede hacer al mismo tiempo que otra zona.",
+          400,
+          "NOT_PARALLEL_SERVICE",
+        );
+      }
+    }
   }
   for (const [index, item] of ordered.entries()) {
     for (const other of ordered.slice(index + 1)) {
@@ -164,6 +195,53 @@ function assertPlanShape(items: ValidatedVisitItem[]) {
         );
       }
     }
+  }
+}
+
+/** Pedicure chairs and manicure tables, when the salon set how many it has, are never over-booked. */
+async function assertStations(
+  client: BookingDb,
+  settings: SalonSettings,
+  items: ValidatedVisitItem[],
+  options: { now: Date; ownHolds: string[]; excludeAppointmentId?: string },
+) {
+  if (settings.pedicureChairs == null && settings.manicureTables == null) return;
+  const startAt = new Date(Math.min(...items.map((item) => item.startAt.getTime())));
+  const endAt = new Date(Math.max(...items.map((item) => item.blockedUntil.getTime())));
+  const select = { startAt: true, endAt: true, blockedUntil: true, service: { select: { category: { select: { area: true } } } } } as const;
+  const [booked, held] = await Promise.all([
+    client.appointmentItem.findMany({
+      where: {
+        blocksSchedule: true,
+        ...(options.excludeAppointmentId ? { appointmentId: { not: options.excludeAppointmentId } } : {}),
+        NOT: { appointment: { status: "PENDING", paymentExpiresAt: { lte: options.now } } },
+        startAt: { lt: endAt },
+        blockedUntil: { gt: startAt },
+      },
+      select: { ...select, appointmentId: true },
+    }),
+    client.bookingHoldItem.findMany({
+      where: {
+        bookingHold: { expiresAt: { gt: options.now }, ...(options.ownHolds.length ? { tokenHash: { notIn: options.ownHolds } } : {}) },
+        startAt: { lt: endAt },
+        blockedUntil: { gt: startAt },
+      },
+      select: { ...select, bookingHoldId: true },
+    }),
+  ]);
+  const visits = new Map<string, Parameters<typeof stationUse>[0]>();
+  for (const item of [...booked.map((row) => ({ ...row, key: `a:${row.appointmentId}` })), ...held.map((row) => ({ ...row, key: `h:${row.bookingHoldId}` }))]) {
+    const list = visits.get(item.key) ?? [];
+    list.push({ startAt: item.startAt, endAt: item.endAt, blockedUntil: item.blockedUntil ?? item.endAt, area: item.service.category.area });
+    visits.set(item.key, list);
+  }
+  const others = [...visits.values()].map(stationUse);
+  const mine = stationUse(items.map((item) => ({ startAt: item.startAt, endAt: item.endAt, blockedUntil: item.blockedUntil, area: areaOfGroup(item.groupKey) })));
+  if (!fitsCapacity(mine.chairs, others.flatMap((use) => use.chairs), settings.pedicureChairs)) {
+    throw new AppError("No hay sillón de pedicura libre en ese horario. Elige otro.", 409, "NO_PEDICURE_CHAIR");
+  }
+  if (!fitsCapacity(mine.tables, others.flatMap((use) => use.tables), settings.manicureTables)) {
+    throw new AppError("No hay mesa de manicura libre en ese horario. Elige otro.", 409, "NO_MANICURE_TABLE");
   }
 }
 
@@ -219,7 +297,7 @@ export async function assertBookableVisitPlan(
     }),
     client.technician.findMany({
       where: { id: { in: parsedItems.map((item) => item.technicianId) }, active: true },
-      include: { services: { select: { serviceId: true } } },
+      include: { services: { select: { serviceId: true, durationMinutes: true } } },
     }),
   ]);
   const serviceById = new Map<string, (typeof services)[number]>(
@@ -275,14 +353,12 @@ export async function assertBookableVisitPlan(
 
   const dayOfWeek = dayOfWeekForLocalDate(localDate);
   const validated: ValidatedVisitItem[] = [];
+  // First pass: what each service is, who does it and when it ends (her own time for it).
   for (const item of parsedItems) {
     const service = serviceById.get(item.serviceId);
     const technician = technicianById.get(item.technicianId);
-    if (
-      !service ||
-      !technician ||
-      !technician.services.some((relation) => relation.serviceId === service.id)
-    ) {
+    const offer = technician?.services.find((relation) => relation.serviceId === service?.id);
+    if (!service || !technician || !offer) {
       throw new AppError(
         "El servicio o especialista seleccionado ya no está disponible.",
         400,
@@ -298,18 +374,44 @@ export async function assertBookableVisitPlan(
         "INVALID_TIMEZONE_SLOT",
       );
     }
-    const endAt = new Date(item.startAt.getTime() + service.durationMinutes * 60_000);
+    const durationMinutes = offer.durationMinutes ?? service.durationMinutes;
+    const endAt = new Date(item.startAt.getTime() + durationMinutes * 60_000);
+    validated.push({
+      position: item.position,
+      service,
+      categoryName: categoryLabel(service),
+      technician,
+      startAt: item.startAt,
+      endAt,
+      durationMinutes,
+      bufferMinutes: 0,
+      blockedUntil: endAt,
+      localStartMinutes,
+      priceCents: service.priceCents,
+      depositCents: 0,
+      bundleId: item.bundleId ?? null,
+      bundleName: null,
+      ...mainCategory(service.category),
+    });
+  }
+  // Cleanup after each specialist's last service of this visit keeps her busy (never shown).
+  const buffers = cleanupMinutes(
+    validated.map((item) => ({ technicianId: item.technician.id, startAt: item.startAt, endAt: item.endAt })),
+    (_, index) => validated[index].service.bufferMinutes,
+  );
+  validated.forEach((item, index) => {
+    item.bufferMinutes = buffers[index];
+    item.blockedUntil = new Date(item.endAt.getTime() + item.bufferMinutes * 60_000);
+  });
+  // Second pass: hours, time off and other visits, with the cleanup included.
+  for (const item of validated) {
+    const { service, technician } = item;
+    const lastMinute = item.localStartMinutes + item.durationMinutes + (settings.bufferBeforeClose ? item.bufferMinutes : 0);
     const schedules = await client.workSchedule.findMany({
       where: { technicianId: technician.id, dayOfWeek },
       orderBy: { startMinutes: "asc" },
     });
-    if (
-      !schedules.some(
-        (window) =>
-          window.startMinutes <= localStartMinutes &&
-          localStartMinutes + service.durationMinutes <= window.endMinutes,
-      )
-    ) {
+    if (!schedules.some((window) => window.startMinutes <= item.localStartMinutes && lastMinute <= window.endMinutes)) {
       throw new AppError(
         `El servicio ${service.name} no cabe dentro del horario laboral de ${technician.name}.`,
         400,
@@ -320,7 +422,7 @@ export async function assertBookableVisitPlan(
       where: {
         technicianId: technician.id,
         active: true,
-        startAt: { lt: endAt },
+        startAt: { lt: item.blockedUntil },
         endAt: { gt: item.startAt },
       },
       select: { id: true },
@@ -339,8 +441,8 @@ export async function assertBookableVisitPlan(
         ...(input.excludeAppointmentId
           ? { appointmentId: { not: input.excludeAppointmentId } }
           : {}),
-        startAt: { lt: endAt },
-        endAt: { gt: item.startAt },
+        startAt: { lt: item.blockedUntil },
+        blockedUntil: { gt: item.startAt },
       },
       select: { id: true },
     });
@@ -358,8 +460,8 @@ export async function assertBookableVisitPlan(
           expiresAt: { gt: now },
           ...(ownHolds.length ? { tokenHash: { notIn: ownHolds } } : {}),
         },
-        startAt: { lt: endAt },
-        endAt: { gt: item.startAt },
+        startAt: { lt: item.blockedUntil },
+        blockedUntil: { gt: item.startAt },
       },
       select: { id: true },
     });
@@ -370,21 +472,8 @@ export async function assertBookableVisitPlan(
         "SLOT_HELD",
       );
     }
-    validated.push({
-      position: item.position,
-      service,
-      categoryName: categoryLabel(service),
-      technician,
-      startAt: item.startAt,
-      endAt,
-      localStartMinutes,
-      priceCents: service.priceCents,
-      depositCents: 0,
-      bundleId: item.bundleId ?? null,
-      bundleName: null,
-      ...mainCategory(service.category),
-    });
   }
+  await assertStations(client, settings, validated, { now, ownHolds, excludeAppointmentId: input.excludeAppointmentId });
 
   assertPlanShape(validated);
   const bundles = await loadVisitBundles(client, validated.map((item) => ({ serviceId: item.service.id, bundleId: item.bundleId })));

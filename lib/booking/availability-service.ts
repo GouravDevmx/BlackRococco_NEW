@@ -4,10 +4,10 @@ import { categoryLabel, mainCategory, serviceCategoryInclude } from "../catalog"
 import { db } from "../db";
 import { AppError } from "../errors";
 import { getSalonSettings } from "../settings";
-import { addLocalDays, compareLocalDates, dayOfWeekForLocalDate, isValidLocalDate, localDayBounds, localToday } from "../timezone";
+import { addLocalDays, compareLocalDates, dayOfWeekForLocalDate, isValidLocalDate, localDayBounds, localToday, zonedDateTimeToUtc } from "../timezone";
 import { loadVisitBundles } from "./bundles";
 import { priceVisit } from "./pricing";
-import { buildVisitPlans, type PlanService, type RequestedService, type VisitPlan } from "./visit-plan";
+import { buildVisitPlans, stationUse, type PlanService, type RequestedService, type StationLimits, type VisitMode, type VisitPlan } from "./visit-plan";
 
 type AvailabilityPlanItem = {
   position: number;
@@ -31,8 +31,20 @@ export type AvailabilityPlan = {
   visitDurationMinutes: number;
   totalPriceCents: number;
   totalDepositCents: number;
+  /** together / staggered (one part joins later) / sequential (one after the other). */
+  mode: VisitMode;
+  waitMinutes: number;
+  /** Minutes saved against one service after the other ("Ahorras 1 h 30 min"). */
+  savedMinutes: number;
+  /** Leaves a useless gap in a specialist's day: shown under "Más horarios" on quiet days. */
+  leavesGap: boolean;
   items: AvailabilityPlanItem[];
 };
+
+/** What the planner needs to know about a service, besides price and duration. */
+function planFields(service: { name: string; stage: number; bufferMinutes: number; parallelOk: boolean; category: Parameters<typeof mainCategory>[0] }) {
+  return { ...mainCategory(service.category), stage: service.stage, bufferMinutes: service.bufferMinutes, parallelOk: service.parallelOk };
+}
 
 /** Days looked at, after an empty day, to suggest the next free ones. */
 const NEXT_DATES_SCAN_DAYS = 21;
@@ -51,6 +63,10 @@ function serializePlan(plan: VisitPlan): AvailabilityPlan {
     visitDurationMinutes: plan.visitDurationMinutes,
     totalPriceCents: plan.totalPriceCents,
     totalDepositCents: plan.totalDepositCents,
+    mode: plan.mode,
+    waitMinutes: plan.waitMinutes,
+    savedMinutes: plan.savedMinutes,
+    leavesGap: plan.leavesGap,
     items: plan.items.map((item) => ({
       position: item.position,
       serviceId: item.serviceId,
@@ -68,6 +84,8 @@ function serializePlan(plan: VisitPlan): AvailabilityPlan {
   };
 }
 
+type DayPlans = { plans: VisitPlan[]; utilization: number };
+
 async function plansForDate(input: {
   date: string;
   services: RequestedService[];
@@ -76,41 +94,84 @@ async function plansForDate(input: {
   now: Date;
   excludeAppointmentId?: string;
   limit?: number;
-}) {
+}): Promise<DayPlans> {
   const serviceIds = input.services.map((item) => item.serviceId);
   const dayOfWeek = dayOfWeekForLocalDate(input.date);
   const { start: dayStart, end: dayEnd } = localDayBounds(input.date, input.settings.timezone);
-  const technicians = await db.technician.findMany({
-    where: { active: true, services: { some: { serviceId: { in: serviceIds } } }, schedules: { some: { dayOfWeek } } },
-    include: {
-      services: { where: { serviceId: { in: serviceIds } }, select: { serviceId: true } },
-      schedules: { where: { dayOfWeek }, orderBy: { startMinutes: "asc" } },
-      timeOff: { where: { active: true, startAt: { lt: dayEnd }, endAt: { gt: dayStart } }, select: { startAt: true, endAt: true } },
-    },
-    orderBy: { name: "asc" },
-  });
-  if (!technicians.length) return [];
+  const stationsOn = input.settings.pedicureChairs != null || input.settings.manicureTables != null;
+  const [technicians, shortest] = await Promise.all([
+    db.technician.findMany({
+      where: { active: true, services: { some: { serviceId: { in: serviceIds } } }, schedules: { some: { dayOfWeek } } },
+      include: {
+        services: { where: { serviceId: { in: serviceIds } }, select: { serviceId: true, durationMinutes: true } },
+        schedules: { where: { dayOfWeek }, orderBy: { startMinutes: "asc" } },
+        timeOff: { where: { active: true, startAt: { lt: dayEnd }, endAt: { gt: dayStart } }, select: { startAt: true, endAt: true } },
+      },
+      orderBy: { name: "asc" },
+    }),
+    // The shortest service on the menu decides which leftover gaps can still be booked.
+    db.service.aggregate({ where: { active: true, archivedAt: null }, _min: { durationMinutes: true } }),
+  ]);
+  if (!technicians.length) return { plans: [], utilization: 0 };
   const technicianIds = technicians.map((technician) => technician.id);
+  // Stations are shared by everyone, so with station limits every visit of the day counts.
+  const whoBusy = stationsOn ? {} : { technicianId: { in: technicianIds } };
   const [appointmentItems, holdItems] = await Promise.all([
     db.appointmentItem.findMany({
       where: {
-        technicianId: { in: technicianIds },
+        ...whoBusy,
         blocksSchedule: true,
         // An unpaid booking past its payment time no longer holds the time, even before the
         // clean-up job (or the next hold or booking) cancels it.
         NOT: { appointment: { status: "PENDING", paymentExpiresAt: { lte: input.now } } },
         ...(input.excludeAppointmentId ? { appointmentId: { not: input.excludeAppointmentId } } : {}),
         startAt: { lt: dayEnd },
-        endAt: { gt: dayStart },
+        blockedUntil: { gt: dayStart },
       },
-      select: { technicianId: true, startAt: true, endAt: true },
+      select: { appointmentId: true, technicianId: true, startAt: true, endAt: true, blockedUntil: true, service: { select: { category: { select: { area: true } } } } },
     }),
     db.bookingHoldItem.findMany({
-      where: { technicianId: { in: technicianIds }, bookingHold: { expiresAt: { gt: input.now } }, startAt: { lt: dayEnd }, endAt: { gt: dayStart } },
-      select: { technicianId: true, startAt: true, endAt: true },
+      where: { ...whoBusy, bookingHold: { expiresAt: { gt: input.now } }, startAt: { lt: dayEnd }, blockedUntil: { gt: dayStart } },
+      select: { bookingHoldId: true, technicianId: true, startAt: true, endAt: true, blockedUntil: true, service: { select: { category: { select: { area: true } } } } },
     }),
   ]);
-  return buildVisitPlans({
+  // Busy until the end of the cleanup.
+  const busy = [...appointmentItems, ...holdItems].map((item) => ({ technicianId: item.technicianId, startAt: item.startAt, endAt: item.blockedUntil ?? item.endAt }));
+  let stations: StationLimits | undefined;
+  if (stationsOn) {
+    const visits = new Map<string, Parameters<typeof stationUse>[0]>();
+    for (const item of appointmentItems) {
+      const list = visits.get(`a:${item.appointmentId}`) ?? [];
+      list.push({ startAt: item.startAt, endAt: item.endAt, blockedUntil: item.blockedUntil ?? item.endAt, area: item.service.category.area });
+      visits.set(`a:${item.appointmentId}`, list);
+    }
+    for (const item of holdItems) {
+      const list = visits.get(`h:${item.bookingHoldId}`) ?? [];
+      list.push({ startAt: item.startAt, endAt: item.endAt, blockedUntil: item.blockedUntil ?? item.endAt, area: item.service.category.area });
+      visits.set(`h:${item.bookingHoldId}`, list);
+    }
+    const uses = [...visits.values()].map(stationUse);
+    stations = {
+      chairs: input.settings.pedicureChairs,
+      tables: input.settings.manicureTables,
+      chairBusy: uses.flatMap((use) => use.chairs),
+      tableBusy: uses.flatMap((use) => use.tables),
+    };
+  }
+  // How full these specialists' day already is (busy minutes inside their hours).
+  let open = 0;
+  let taken = 0;
+  for (const technician of technicians) {
+    for (const window of technician.schedules) {
+      const from = zonedDateTimeToUtc(input.date, window.startMinutes, input.settings.timezone).getTime();
+      const to = zonedDateTimeToUtc(input.date, window.endMinutes, input.settings.timezone).getTime();
+      open += to - from;
+      for (const item of busy.filter((entry) => entry.technicianId === technician.id)) {
+        taken += Math.max(0, Math.min(to, item.endAt.getTime()) - Math.max(from, item.startAt.getTime()));
+      }
+    }
+  }
+  const plans = buildVisitPlans({
     date: input.date,
     timezone: input.settings.timezone,
     dayOfWeek,
@@ -122,12 +183,17 @@ async function plansForDate(input: {
       id: technician.id,
       name: technician.name,
       serviceIds: technician.services.map((item) => item.serviceId),
+      durations: Object.fromEntries(technician.services.filter((item) => item.durationMinutes).map((item) => [item.serviceId, item.durationMinutes!])),
       schedules: technician.schedules,
       timeOff: technician.timeOff,
     })),
-    busy: [...appointmentItems, ...holdItems],
+    busy: stationsOn ? busy.filter((item) => technicianIds.includes(item.technicianId)) : busy,
     limit: input.limit,
+    bufferBeforeClose: input.settings.bufferBeforeClose,
+    stations,
+    minBookableMinutes: shortest._min.durationMinutes ?? undefined,
   });
+  return { plans, utilization: open ? taken / open : 0 };
 }
 
 /**
@@ -143,7 +209,7 @@ export async function getAvailability(input: {
   suggestNextDates?: boolean;
   /** When the day has nothing, answer with the first day that does (one trip instead of two). */
   advance?: boolean;
-}): Promise<{ plans: AvailabilityPlan[]; timezone: string; date: string; nextDates: string[]; advancedFrom?: string }> {
+}): Promise<{ plans: AvailabilityPlan[]; timezone: string; date: string; nextDates: string[]; advancedFrom?: string; utilization: number }> {
   const now = input.now ?? new Date();
   const settings = await getSalonSettings();
   if (!isValidLocalDate(input.date)) throw new AppError("Selecciona una fecha válida.", 400, "INVALID_DATE");
@@ -199,25 +265,26 @@ export async function getAvailability(input: {
       priceCents: priced.prices[index],
       durationMinutes: service.durationMinutes,
       depositCents: priced.deposits[index],
-      ...mainCategory(service.category),
+      ...planFields(service),
     };
   });
   const common = { services: input.services, planServices, settings, now, excludeAppointmentId: input.excludeAppointmentId };
-  const plans = await plansForDate({ ...common, date: input.date, limit: input.limit });
+  const day = await plansForDate({ ...common, date: input.date, limit: input.limit });
+  const plans = day.plans;
 
   const nextDates: string[] = [];
   if (!plans.length && input.suggestNextDates) {
     for (let offset = 1; offset <= NEXT_DATES_SCAN_DAYS && nextDates.length < NEXT_DATES_COUNT; offset += 1) {
       const date = addLocalDays(input.date, offset);
       if (compareLocalDates(date, latest) > 0) break;
-      if ((await plansForDate({ ...common, date, limit: 1 })).length) nextDates.push(date);
+      if ((await plansForDate({ ...common, date, limit: 1 })).plans.length) nextDates.push(date);
     }
   }
   if (!plans.length && input.advance && nextDates.length) {
     const advanced = await plansForDate({ ...common, date: nextDates[0], limit: input.limit });
-    if (advanced.length) return { plans: advanced.map(serializePlan), timezone: settings.timezone, date: nextDates[0], nextDates: [], advancedFrom: input.date };
+    if (advanced.plans.length) return { plans: advanced.plans.map(serializePlan), timezone: settings.timezone, date: nextDates[0], nextDates: [], advancedFrom: input.date, utilization: advanced.utilization };
   }
-  return { plans: plans.map(serializePlan), timezone: settings.timezone, date: input.date, nextDates };
+  return { plans: plans.map(serializePlan), timezone: settings.timezone, date: input.date, nextDates, utilization: day.utilization };
 }
 
 
@@ -257,7 +324,7 @@ export async function openings(serviceId: string, now = new Date()): Promise<Ope
       priceCents: service.priceCents,
       durationMinutes: service.durationMinutes,
       depositCents: 0,
-      ...mainCategory(service.category),
+      ...planFields(service),
     }];
     const common = { services: [{ serviceId }], planServices, settings, now };
     const starts = (plans: { startAt: Date }[]) => [...new Set(plans.map((plan) => plan.startAt.toISOString()))].sort();
@@ -266,7 +333,7 @@ export async function openings(serviceId: string, now = new Date()): Promise<Ope
     for (let offset = 0; offset < days; offset += 1) {
       const date = addLocalDays(today, offset);
       // Today and tomorrow are counted in full; later days only need to know if anything is free.
-      const found = starts(await plansForDate({ ...common, date, limit: offset < 2 ? 200 : 1 }));
+      const found = starts((await plansForDate({ ...common, date, limit: offset < 2 ? 200 : 1 })).plans);
       if (offset === 0) value.today = found.length;
       if (offset === 1) value.tomorrow = found.length;
       if (!value.next && found[0]) value.next = { serviceId, startAt: found[0] };

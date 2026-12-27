@@ -1,4 +1,29 @@
-# Test report — Black Rococó 1.11.1
+# Test report — Black Rococó 1.12.0
+
+1.12.0: the smart engine from the salon's reservation spec (GS, 27 Dec).
+- **NAIL-101** hands + feet together: the visit lasts the longest part; the shorter part's specialist is bookable as soon as she finishes.
+- **NAIL-102** late join: another area may start while the first part is under way, also when it makes the visit a little longer, as long as it saves time against one after the other (2 h hands at 10:00 + 1.5 h feet joining at 10:45 = 2 h 15 min, saves 1 h 15 min). Joining inside the zero-extension window keeps the visit as long as its longest part.
+- **NAIL-103** one after the other: when nobody can join at a time, the parts follow one another with no wait (also with one specialist, which fixes "manos + pies can't be booked when one specialist is away").
+- **NAIL-203 / 601** cleanup per service ("Limpieza después", 0–30 min): the specialist is busy until it ends, the client never sees it; no cleanup between two services of the same client by the same specialist; "la limpieza debe caber antes de que termine el turno" (on by default). The database guard against double booking covers the cleanup (blockedUntil = endAt + cleanup, kept by a trigger).
+- **NAIL-201** gap scoring: every time is scored (+10 flush against the day's edges or another visit, −15 for a leftover gap of 40 min or less that no menu service fits in). On a day under 75% full, times that leave such a gap wait under "Más horarios (N)", as long as 3 others stay.
+- **NAIL-202** stations: optional pedicure chairs and manicure tables in Configuración; manos during pies are done at the chair (portable kit), the rest of manos needs a table; never more at once than the studio has.
+- **NAIL-801** each specialist's own time per service ("Tiempo de cada especialista"), and "Se puede hacer al mismo tiempo que otra zona" (off for acrylics: always one after the other).
+- **NAIL-802** order inside an area ("Orden en la cita": Primero (retiro) / Servicio principal / Al final (arte)); a removal and the service after it are done by the same specialist. Existing removals were marked "Primero" by the migration.
+- **NAIL-401** time cards: "hasta 12:00 p.m." plus "Ahorras 1 h 30 min" with two specialists, "Uno después de otro" otherwise, and the length when it's longer than usual.
+- Already in place before 1.12: database double-booking guard and 5-minute hold (701/401), breaks and closing time (601/602), minimum notice (603).
+- Migration 202612310001_smart_engine rehearsed on a copy of the live menu (Retiro de gel and Retiro De color → Primero; nothing else changes until set).
+- Tests: 11 planner tests (one per story), 9 integration tests through the routes and the database (late join booked with its cleanup, cleanup refusals including a direct database write, one after the other vs a wait, removal with another specialist refused, acrylics never in parallel, a specialist's own time booked, one chair, the menu and settings screens), updated tests for the new rules; the planner takes ~18 ms per day on a hard case.
+
+Checks:
+- 43 files, 248 tests in both time zones;
+- journeys 41/41 (the manos + pies card shows "Ahorras 1 h");
+- accessibility sweep 0;
+- page sweep 0;
+- security probe 41/41;
+- acceptance 36/36;
+- upgrade 1.4 → 1.12 8/8.
+
+## 1.11.1
 
 1.11.1: local search content, and the salon's WhatsApp buttons.
 - **Bug (live): every WhatsApp button opened the wrong chat.** The salon's WhatsApp is saved as 10 digits without +52 ("33…"), and wa.me read it as a number in France. A 10-digit number is now a Mexican number: the links get 52 in front, and saving settings stores it as "+52 33 1234 5678". Checked on a copy of the live menu: the buttons now open wa.me/5233….

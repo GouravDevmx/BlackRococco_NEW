@@ -1652,3 +1652,18 @@ body { background: var(--paper); }
 .svc-faq dl > div { padding: 14px 18px; border: 1px solid var(--line, #e6dccf); border-radius: 12px; background: #fff; }
 .svc-faq dt { font-weight: 600; margin-bottom: 4px; }
 .svc-faq dd { margin: 0; color: var(--muted, #6f6259); }
+
+/* 1.12: time cards say how long the visit takes and what she saves with two specialists. */
+.visit-plan-option .plan-saved, .visit-plan-option .plan-sequence, .visit-plan-option .plan-length { display: block; margin-top: 3px; font-style: normal; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.01em; line-height: 1.2; }
+.visit-plan-option .plan-saved { color: #8a6a1f; }
+.visit-plan-option .plan-sequence, .visit-plan-option .plan-length { color: var(--muted, #6f6259); font-weight: 500; }
+.visit-plan-option.selected .plan-saved, .visit-plan-option.selected .plan-sequence { color: inherit; opacity: 0.85; }
+.more-times { display: block; margin: 6px auto 0; padding: 10px 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+/* 1.12: how a service is scheduled (admin). */
+.service-smart { border: 1px solid var(--line, #e6dccf); border-radius: 12px; padding: 10px 14px; }
+.service-smart > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.service-smart[open] > summary { margin-bottom: 10px; }
+.tech-durations { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; border: 0; padding: 0; margin: 8px 0 0; }
+.tech-durations legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.studio-stations { border: 1px solid var(--line, #e6dccf); border-radius: 12px; padding: 12px 16px; margin: 14px 0; }
+.studio-stations legend { font-weight: 600; padding: 0 6px; }

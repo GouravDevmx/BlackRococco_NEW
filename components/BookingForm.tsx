@@ -16,7 +16,11 @@ type Settings = { timezone: string; locale: string; currency: string; cancellati
 type PlanItem = { position: number; serviceId: string; serviceName: string; priceCents: number; technicianId: string; technicianName: string; bundleId: string | null; startAt: string; endAt: string };
 /** One line of the visit as sent to the server: a service, alone or inside a bundle. */
 type Line = { serviceId: string; bundleId: string | null };
-type Plan = { id: string; startAt: string; endAt: string; visitDurationMinutes: number; totalPriceCents: number; totalDepositCents: number; items: PlanItem[] };
+type Plan = {
+  id: string; startAt: string; endAt: string; visitDurationMinutes: number; totalPriceCents: number; totalDepositCents: number; items: PlanItem[];
+  /** 1.12: how the parts fit, the time saved against one after the other, and whether it leaves a useless gap. */
+  mode?: "together" | "staggered" | "sequential"; savedMinutes?: number; leavesGap?: boolean;
+};
 type Quote = { version: string; totalCents: number; depositCents: number; balanceCents: number; holdExpiresAt: string; items: VisitRef["items"] };
 type ApiError = { error?: string; code?: string };
 type Step = "service" | "time" | "details";
@@ -96,7 +100,10 @@ export default function BookingForm({
   const dateChosen = useRef(Boolean(initialDate));
   const jumped = useRef(false);
   // Times the server already sent for the day it moved to (see `advance`), used instead of asking again.
-  const prefetched = useRef<{ key: string; plans: Plan[] } | null>(null);
+  const prefetched = useRef<{ key: string; plans: Plan[]; utilization: number } | null>(null);
+  // How full the day already is: on quiet days, times that leave a useless gap wait under "Más horarios".
+  const [utilization, setUtilization] = useState(0);
+  const [allTimes, setAllTimes] = useState(false);
   const setDate = useCallback((day: string) => { dateChosen.current = true; setDateValue(day); }, []);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [nextDates, setNextDates] = useState<string[]>([]);
@@ -170,14 +177,23 @@ export default function BookingForm({
   const firstPart = lineServices.filter((service) => service.groupKey === parts[0]).map((service) => service.id);
   const specialists = technicians.filter((technician) => firstPart.length && firstPart.every((id) => technician.serviceIds.includes(id)));
   const chosenTechnician = specialists.some((technician) => technician.id === technicianId) ? technicianId : "";
-  // With no preference she sees each time once: the visit with the fewest specialists (no hand-offs).
+  // With no preference she sees each time once: the shortest visit, then the one with the fewest
+  // specialists (no hand-offs); the server already put the best fit for the salon's day first.
   const shownPlans = useMemo(() => {
     if (chosenTechnician) return plans;
     const people = (plan: Plan) => new Set(plan.items.map((item) => item.technicianId)).size;
+    const better = (plan: Plan, than: Plan) => plan.visitDurationMinutes < than.visitDurationMinutes || (plan.visitDurationMinutes === than.visitDurationMinutes && people(plan) < people(than));
     const best = new Map<string, Plan>();
-    for (const plan of plans) if (!best.has(plan.startAt) || people(plan) < people(best.get(plan.startAt)!)) best.set(plan.startAt, plan);
+    for (const plan of plans) if (!best.has(plan.startAt) || better(plan, best.get(plan.startAt)!)) best.set(plan.startAt, plan);
     return [...best.values()];
   }, [plans, chosenTechnician]);
+  // Gap-free times first (spec NAIL-201): on a day under 75% full, a time that would leave a
+  // gap too short for anyone waits under "Más horarios", as long as at least 3 others are left.
+  const tightPlans = shownPlans.filter((plan) => !plan.leavesGap);
+  const hidingGaps = !allTimes && utilization <= 0.75 && tightPlans.length >= 3 && tightPlans.length < shownPlans.length;
+  const listedPlans = hidingGaps ? tightPlans : shownPlans;
+  // The bar shows the usual length; a card says its own only when it is longer (a late join, one after the other).
+  const shortestVisit = shownPlans.length ? Math.min(...shownPlans.map((plan) => plan.visitDurationMinutes)) : 0;
 
   useEffect(() => {
     managementToken.current = randomToken();
@@ -228,12 +244,12 @@ export default function BookingForm({
       if (controller.signal.aborted) return;
       const version = ++requestVersion.current;
       selectionSeq.current += 1; // a hold reply still on its way is for the previous choices
-      releaseHold(); clearSelection(); setPlans([]); setNextDates([]); setError("");
+      releaseHold(); clearSelection(); setPlans([]); setNextDates([]); setError(""); setAllTimes(false);
       // The "today is full" note stays for the day it moved to, and goes with the next change.
       if (jumped.current) jumped.current = false; else setNotice("");
       if (!requestKey) { setAvailability("idle"); return; }
       if (prefetched.current?.key === requestKey) {
-        setPlans(prefetched.current.plans); setNextDates([]); setAvailability("ready");
+        setPlans(prefetched.current.plans); setUtilization(prefetched.current.utilization); setNextDates([]); setAvailability("ready");
         prefetched.current = null;
         return;
       }
@@ -255,7 +271,7 @@ export default function BookingForm({
         signal: controller.signal,
         cache: "no-store",
       }).then(async (response) => {
-        const data = await responseJson<{ plans?: Plan[]; nextDates?: string[]; date?: string; advancedFrom?: string } & ApiError>(response);
+        const data = await responseJson<{ plans?: Plan[]; nextDates?: string[]; date?: string; advancedFrom?: string; utilization?: number } & ApiError>(response);
         if (!response.ok) throw new ServerMessage(data.error || "No pudimos consultar los horarios en este momento.");
         if (version !== requestVersion.current) return;
         if (data.advancedFrom && data.date && data.plans?.length && !dateChosen.current) {
@@ -264,7 +280,7 @@ export default function BookingForm({
           jumped.current = true;
           const next = new Intl.DateTimeFormat(settings.locale, { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${data.date}T12:00:00Z`));
           setNotice(`${day === today ? "Hoy ya no quedan horarios" : "Ese día no hay horarios"}: te mostramos el ${next}.`);
-          prefetched.current = { key: [encoded, technician, data.date, firstGroup].join("|"), plans: data.plans };
+          prefetched.current = { key: [encoded, technician, data.date, firstGroup].join("|"), plans: data.plans, utilization: data.utilization ?? 0 };
           setDateValue(data.date);
           return;
         }
@@ -277,7 +293,7 @@ export default function BookingForm({
           setDateValue(data.nextDates[0]);
           return;
         }
-        setPlans(data.plans || []); setNextDates(data.nextDates || []); setAvailability("ready");
+        setPlans(data.plans || []); setUtilization(data.utilization ?? 0); setNextDates(data.nextDates || []); setAvailability("ready");
       }).catch((reason: unknown) => {
         if (controller.signal.aborted || version !== requestVersion.current) return;
         setAvailability("error");
@@ -642,7 +658,7 @@ export default function BookingForm({
                   </div>
                 ) : null}
                 {periods.map(([label, from, to]) => {
-                  const group = shownPlans.filter((plan) => hourOf(plan) >= from && hourOf(plan) < to);
+                  const group = listedPlans.filter((plan) => hourOf(plan) >= from && hourOf(plan) < to);
                   if (!group.length) return null;
                   return (
                     <div className="bk-period" key={label}>
@@ -653,12 +669,18 @@ export default function BookingForm({
                             data-start={plan.startAt} data-technicians={plan.items.map((item) => item.technicianId).join(",")} onClick={() => selectPlan(plan)} disabled={holdingPlanId === plan.id}>
                             <strong>{timeOf(plan.startAt)}</strong>
                             <small>{holdingPlanId === plan.id ? "Apartando…" : `hasta ${timeOf(plan.endAt)}`}</small>
+                            {plan.visitDurationMinutes > shortestVisit ? <em className="plan-length">{minutes(plan.visitDurationMinutes)}</em> : null}
+                            {plan.savedMinutes ? <em className="plan-saved">Ahorras {minutes(plan.savedMinutes)}</em> : null}
+                            {plan.mode === "sequential" ? <em className="plan-sequence">Uno después de otro</em> : null}
                           </button>
                         ))}
                       </div>
                     </div>
                   );
                 })}
+                {hidingGaps ? (
+                  <button type="button" className="text-button more-times" onClick={() => setAllTimes(true)}>Más horarios ({shownPlans.length - tightPlans.length})</button>
+                ) : null}
               </div>
               {heldQuote ? <p className="hold-banner" role="status">Apartamos este horario para ti por {Math.floor(holdSeconds / 60)}:{String(holdSeconds % 60).padStart(2, "0")} min.</p> : null}
             </section>
