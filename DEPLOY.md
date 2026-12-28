@@ -99,6 +99,20 @@ Photos are kept in Supabase Storage, in a public folder (a "bucket") called `ser
 3. Railway › Variables: add `SUPABASE_URL` (`https://<project-ref>.supabase.co`) and `SUPABASE_SECRET_KEY` (the key). Paste the key only there: never in a chat, an email or the code.
 4. After the deploy, Servicios › **Editar** a service › **Agregar fotos**, and **Galería › Agregar fotos**. Photos taken with the phone are made smaller before they upload.
 
+## 6c. Google Calendar (optional)
+
+Confirmed citas can appear in the salon's Google Calendar by themselves: added when confirmed, moved when they move, removed when cancelled (within about a minute). One-time setup, about 10 minutes, all in the browser:
+
+1. Open [console.cloud.google.com](https://console.cloud.google.com) with the salon's Google account and create a project (for example "Black Rococo Reservas").
+2. **APIs & Services → Library**, search **Google Calendar API**, open it and press **Enable**.
+3. **IAM & Admin → Service accounts → Create service account**. Name it `reservas`, skip the optional steps, press **Done**.
+4. Open the new account → **Keys → Add key → Create new key → JSON**. A file downloads.
+5. In Railway → your service → **Variables**, add `GOOGLE_SERVICE_ACCOUNT_JSON` and paste everything in that file. Railway redeploys.
+6. In [calendar.google.com](https://calendar.google.com) → **Settings** → your calendar → **Share with specific people** → add the service account's e-mail (Admin › Configuración shows it) with **Make changes to events**.
+7. In Admin › Configuración › **Google Calendar del salón**, type the calendar's e-mail (your Gmail address for your main calendar, or the calendar ID from "Integrate calendar"), press **Guardar configuración**, then **Probar conexión**.
+
+The key is a password: keep it only in Railway. To stop, delete the variable or remove the share.
+
 ## 7. Backups (free option)
 
 1. In GitHub, open the repository › **Settings › Secrets and variables › Actions › New repository secret**, and add two secrets:
@@ -149,6 +163,7 @@ The helper page builds these for you. By hand:
 | `MANUAL_PAYMENT_INSTRUCTIONS` | Your transfer details. |
 | `NOTIFICATION_PROVIDER` | `app` (staff send messages from the agenda) until the WhatsApp API is set up, then `whatsapp`. |
 | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | For service photos (step 6b). |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | Optional: the JSON key that lets the app add confirmed citas to your Google Calendar (step 6c). |
 | `APP_URL` | Only with your own domain, for example `https://reservas.blackrococo.mx`. |
 | `DB_POOL_SIZE` | Optional; default 5. |
 

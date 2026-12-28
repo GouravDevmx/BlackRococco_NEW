@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import WhatsAppButton from "@/components/WhatsAppButton";
-import { whatsappLink } from "@/lib/contact";
+import { displayPhone, telHref, whatsappLink } from "@/lib/contact";
 
 const NAV = [
   { href: "/#servicios", label: "Servicios", match: "/#servicios" },
@@ -198,7 +198,7 @@ export default function SiteChrome({
             <div>
               <h2 className="footer-heading">Contacto</h2>
               {address && !/pendiente/i.test(address) ? <p>{address}</p> : <p>Guadalajara, Jalisco</p>}
-              {phone ? <a href={`tel:${phone.replace(/[^\d+]/g, "")}`}>{phone}</a> : null}
+              {phone && telHref(phone) ? <a href={telHref(phone)!}>{displayPhone(phone)}</a> : null}
               {waLink ? <a href={waLink} target="_blank" rel="noreferrer">WhatsApp</a> : null}
               {instagram ? <a href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">@{instagram}</a> : null}
             </div>

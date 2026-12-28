@@ -32,6 +32,26 @@ export function instagramHandle(raw: string | null | undefined) {
   return /^[A-Za-z0-9._]{1,30}$/.test(value) ? value : null;
 }
 
+/** "3326553522" → "33 2655 3522"; "+52 33 2655 3522" stays readable; anything else as written. */
+export function displayPhone(raw: string | null | undefined) {
+  const value = raw?.trim();
+  if (!value) return null;
+  const digits = value.replace(/\D/g, "");
+  const national = digits.length === 12 && digits.startsWith("52") ? digits.slice(2) : digits.length === 10 ? digits : null;
+  if (!national) return value;
+  // Guadalajara, Monterrey and Mexico City numbers have a two-digit area code, the rest three.
+  return /^(33|55|81)/.test(national)
+    ? `${national.slice(0, 2)} ${national.slice(2, 6)} ${national.slice(6)}`
+    : `${national.slice(0, 3)} ${national.slice(3, 6)} ${national.slice(6)}`;
+}
+
+/** tel: link; a 10-digit Mexican number gets +52 so it dials from a foreign phone too. */
+export function telHref(raw: string | null | undefined) {
+  const tel = validTelNumber(raw);
+  if (!tel) return null;
+  return `tel:${!tel.startsWith("+") && tel.length === 10 ? `+52${tel}` : tel}`;
+}
+
 /** A dialable number for a tel: link, or null. */
 export function validTelNumber(raw: string | null | undefined) {
   if (!raw) return null;

@@ -6,6 +6,7 @@ import { Icon } from "@/components/Icons";
 import { contactChannel } from "@/lib/contact";
 import { formatMoney } from "@/lib/format-money";
 import { cancellationPolicyText, cancellationWindow, CHANGE_POLICY } from "@/lib/policy-copy";
+import ReviewForm from "./ReviewForm";
 import type { PublicAppointment } from "./appointment-types";
 import { appointmentStatusLabels } from "./appointment-types";
 
@@ -27,17 +28,47 @@ function calendarUrl(appointment: PublicAppointment) {
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
+/** 1.18: straight to Google's review form when the salon's link names its place. */
+function googleWriteFor(url: string) {
+  const match = /place_?id[:=]([A-Za-z0-9_-]{10,})/i.exec(decodeURIComponent(url));
+  return match ? `https://search.google.com/local/writereview?placeid=${encodeURIComponent(match[1])}` : url;
+}
+
+/** 1.18: the same visit as an .ics file, for Apple Calendar and Outlook (Google has its own link). */
+function icsHref(appointment: PublicAppointment) {
+  const compact = (value: string) => new Date(value).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const escape = (value: string) => value.replace(/[\\;,]/g, (match) => `\\${match}`).replace(/\n/g, "\\n");
+  const names = appointment.items.map((item) => item.service.name).join(" + ") || appointment.service.name;
+  const lines = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Black Rococo//Reservas//ES", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:${appointment.reference}@reservas`,
+    `DTSTAMP:${compact(new Date().toISOString())}`,
+    `DTSTART:${compact(appointment.startAt)}`,
+    `DTEND:${compact(appointment.endAt)}`,
+    `SUMMARY:${escape(`${names} — ${appointment.salon.name}`)}`,
+    `DESCRIPTION:${escape(`Reserva ${appointment.reference}`)}`,
+    ...(appointment.salon.address ? [`LOCATION:${escape(appointment.salon.address)}`] : []),
+    "BEGIN:VALARM", "TRIGGER:-PT2H", "ACTION:DISPLAY", `DESCRIPTION:${escape(names)}`, "END:VALARM",
+    "END:VEVENT", "END:VCALENDAR",
+  ];
+  return `data:text/calendar;charset=utf-8,${encodeURIComponent(lines.join("\r\n"))}`;
+}
+
 export default function AppointmentDetails({
   appointment,
   cancelling,
   onCancel,
   onRefresh,
+  reviewAccess,
 }: {
   appointment: PublicAppointment;
   cancelling?: boolean;
   onCancel?: () => void;
   /** Reload the appointment once the deposit deadline passes. */
   onRefresh?: () => void;
+  /** 1.18: the link that opened this page, so a review left here is tied to the visit. */
+  reviewAccess?: { managementToken?: string; accessToken?: string } | null;
 }) {
   // A page left open must not keep asking for the deposit after the deadline.
   // The deadline is compared on the server's clock (serverNow), not the device's.
@@ -160,7 +191,8 @@ export default function AppointmentDetails({
       ) : null}
 
       <div className="action-row vs-actions">
-        {appointment.status === "CONFIRMED" ? <a className="button secondary" href={calendarUrl(appointment)} target="_blank" rel="noreferrer">Agregar al calendario</a> : null}
+        {appointment.status === "CONFIRMED" ? <a className="button secondary" href={calendarUrl(appointment)} target="_blank" rel="noreferrer">Agregar a Google Calendar</a> : null}
+        {appointment.status === "CONFIRMED" ? <a className="text-button" href={icsHref(appointment)} download={`cita-${appointment.reference}.ics`}>iPhone u Outlook</a> : null}
         {upcoming && changeContact.kind !== "none" ? <a className="button secondary" href={changeContact.href} target="_blank" rel="noreferrer">Cambiar horario</a> : null}
         {!upcoming && generalContact.kind === "whatsapp" ? <a className="button ghost" href={generalContact.href} target="_blank" rel="noreferrer">Escribir al estudio</a> : null}
         {appointment.canCancel && onCancel && !confirmingCancel ? <button className="text-button vs-cancel" type="button" onClick={() => setConfirmingCancel(true)}>Cancelar visita</button> : null}
@@ -182,6 +214,13 @@ export default function AppointmentDetails({
           {appointment.canCancel ? cancellationPolicyText(appointment.cancellationCutoffHours) : `La cancelación en línea ya cerró (era ${cancellationWindow(appointment.cancellationCutoffHours)}).`}
           {changeContact.kind === "none" ? " Responde al mensaje de confirmación o visita el estudio para pedir el cambio." : null}
         </p>
+      ) : null}
+      {appointment.canReview && reviewAccess ? (
+        <section className="vs-review" aria-label="Deja tu reseña">
+          <h3>¿Cómo te fue en tu visita?</h3>
+          <p className="muted">Tu reseña nos ayuda mucho. La publicamos con tu nombre y la inicial de tu apellido.</p>
+          <ReviewForm googleWriteUrl={appointment.googleReviewsUrl ? googleWriteFor(appointment.googleReviewsUrl) : null} access={reviewAccess} defaultName={appointment.customer.name.split(/\s+/)[0] ?? ""} startOpen />
+        </section>
       ) : null}
       <p className="fine-print reference">Referencia: <strong>{appointment.reference}</strong></p>
     </article>

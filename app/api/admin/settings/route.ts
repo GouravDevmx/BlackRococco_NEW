@@ -1,4 +1,6 @@
+import type { SalonSettings } from "@prisma/client";
 import { z } from "zod";
+import { photoUrl } from "@/lib/photo-storage";
 import { formatWhatsapp, instagramHandle, validWhatsappDigits } from "@/lib/contact";
 import { isSupportedCurrency } from "@/lib/format-money";
 import { requirePermission, requireStaff } from "@/lib/auth";
@@ -6,6 +8,8 @@ import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
 import { forgetSalonSettings, getSalonSettings } from "@/lib/settings";
 import { lockSalonConfiguration, withSerializableRetry } from "@/lib/transaction";
+
+const optionalText = (max: number) => z.union([z.string().trim().max(max), z.literal(""), z.null()]).optional();
 
 const schema = z.object({
   name: z.string().trim().min(2).max(120),
@@ -39,7 +43,35 @@ const schema = z.object({
   /** 1.14 (NAIL-501): the deposit only for long visits or two specialists at once. */
   depositSmart: z.boolean().optional(),
   depositSmartMinutes: z.number().int().min(30).max(480).optional(),
+  /** 1.18: home page text (empty = the built-in text) and the Google profile. */
+  heroTitle: optionalText(90),
+  heroSubtitle: optionalText(220),
+  aboutTitle: optionalText(90),
+  aboutText: optionalText(1200),
+  googleReviewsUrl: optionalText(500),
+  googleRating: z.number().min(1).max(5).nullable().optional(),
+  googleReviewCount: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  reviewsOpen: z.boolean().optional(),
+  googleCalendarId: optionalText(200),
 });
+
+/** Only https links to Google (Maps, search, g.page) are accepted for the reviews button. */
+function googleLink(raw: string) {
+  try {
+    const url = new URL(raw.trim());
+    const host = url.hostname.toLowerCase();
+    const google = host === "g.page" || host === "maps.app.goo.gl" || host === "goo.gl" || /(^|\.)google\.[a-z.]+$/.test(host);
+    return url.protocol === "https:" && google ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The settings row as the screen needs it: photo paths become their public addresses. */
+function settingsView(settings: SalonSettings) {
+  const { heroPhotoPath, aboutPhotoPath, ...rest } = settings;
+  return { ...rest, heroPhotoUrl: heroPhotoPath ? photoUrl(heroPhotoPath) : null, aboutPhotoUrl: aboutPhotoPath ? photoUrl(aboutPhotoPath) : null };
+}
 
 function assertTimezone(timezone: string) {
   try {
@@ -64,7 +96,7 @@ export async function GET(request: Request) {
     if (!await requireStaff()) {
       throw new AppError("Inicia sesión para continuar.", 401, "UNAUTHORIZED");
     }
-    return jsonResponse({ settings: await getSalonSettings(undefined, { fresh: true }) });
+    return jsonResponse({ settings: settingsView(await getSalonSettings(undefined, { fresh: true })) });
   });
 }
 
@@ -90,6 +122,24 @@ export async function PATCH(request: Request) {
       throw new AppError("Escribe el monto del anticipo.", 400, "INVALID_DEPOSIT_RULE");
     }
     const instagram = parsed.data.instagram ? instagramHandle(parsed.data.instagram) : null;
+    const googleReviewsUrl = parsed.data.googleReviewsUrl ? googleLink(parsed.data.googleReviewsUrl) : null;
+    if (parsed.data.googleReviewsUrl && !googleReviewsUrl) {
+      throw new AppError("Pega el enlace de tu perfil de Google (empieza con https:// y es de Google).", 400, "INVALID_GOOGLE_LINK");
+    }
+    const googleCalendarId = parsed.data.googleCalendarId ? parsed.data.googleCalendarId.trim() : null;
+    if (googleCalendarId && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(googleCalendarId)) {
+      throw new AppError("Escribe el correo de tu Google Calendar, por ejemplo blackrococo@gmail.com.", 400, "INVALID_CALENDAR_ID");
+    }
+    const homeText = {
+      heroTitle: parsed.data.heroTitle || null,
+      heroSubtitle: parsed.data.heroSubtitle || null,
+      aboutTitle: parsed.data.aboutTitle || null,
+      aboutText: parsed.data.aboutText || null,
+      googleReviewsUrl,
+      googleRating: parsed.data.googleRating == null ? null : Math.round(parsed.data.googleRating * 10) / 10,
+      googleReviewCount: parsed.data.googleReviewCount ?? null,
+      googleCalendarId,
+    };
     if (parsed.data.instagram && !instagram) {
       throw new AppError("Escribe tu usuario de Instagram, por ejemplo blackrococo.gdl.", 400, "INVALID_INSTAGRAM");
     }
@@ -124,6 +174,7 @@ export async function PATCH(request: Request) {
           whatsapp: formatWhatsapp(parsed.data.whatsapp),
           manualPaymentInstructions: parsed.data.manualPaymentInstructions || null,
           instagram,
+          ...homeText,
         },
         update: {
           ...parsed.data,
@@ -131,11 +182,12 @@ export async function PATCH(request: Request) {
           whatsapp: formatWhatsapp(parsed.data.whatsapp),
           manualPaymentInstructions: parsed.data.manualPaymentInstructions || null,
           instagram,
+          ...homeText,
         },
       });
       return updated;
     });
     forgetSalonSettings();
-    return jsonResponse({ settings });
+    return jsonResponse({ settings: settingsView(settings) });
   });
 }

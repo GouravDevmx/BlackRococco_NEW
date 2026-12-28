@@ -110,6 +110,26 @@ export const brand = {
     title: "Preguntas frecuentes",
   },
 
+  /** 1.18: the calmer home page. Title, subtitle and the studio text can be changed in Admin › Página de inicio. */
+  home: {
+    heroTitle: "Uñas impecables que duran semanas",
+    heroSubtitle: "Manicura rusa en seco, gelish y pedicura spa en Guadalajara. Una clienta a la vez, solo con cita.",
+    facts: ["Instrumental esterilizado en cada cita", "Ves el precio final antes de reservar", "Cancelas en línea"],
+    menuTitle: "Servicios y precios",
+    menuNote: "Toca un servicio para ver los horarios libres.",
+    workTitle: "Nuestro trabajo",
+    aboutTitle: "Un estudio pequeño, a propósito",
+    aboutText:
+      "Trabajamos con pocas citas al día para dedicarle a cada clienta el tiempo completo de su servicio. Antes de empezar definimos contigo forma, largo y tono, y usamos la técnica rusa en seco para un acabado limpio que dura.",
+    aboutPoints: ["Instrumental esterilizado y limas nuevas en cada cita", "Técnica rusa en seco: cutícula limpia, esmalte más fino", "Manos y pies al mismo tiempo, con dos especialistas"],
+    reviewsTitle: "Lo que dicen nuestras clientas",
+    groupsTitle: "Eventos, empresas y regalos",
+    groupsText: "Atendemos grupos para novias, despedidas y eventos de empresa, en el estudio. Escríbenos con la fecha y cuántas personas son, y te enviamos una propuesta.",
+    groupsCta: "Pedir propuesta por WhatsApp",
+    groupsMessage: "Hola, me interesa una propuesta para un grupo o evento. Fecha: … Personas: …",
+    visitTitle: "Visítanos",
+  },
+
   finalCta: {
     eyebrow: "Agenda limitada",
     titleStart: "Tu próxima manicura",
@@ -160,8 +180,20 @@ export function faqItems(cancellationCutoffHours: number | null, deposit?: strin
   return items;
 }
 
-/** Public Google reviews link, set with SALON_GOOGLE_REVIEWS_URL. Server-side only. */
-export function googleReviewsUrl() {
-  const value = process.env.SALON_GOOGLE_REVIEWS_URL?.trim() || "";
+/** Public Google reviews link: Configuración first, then SALON_GOOGLE_REVIEWS_URL. Server-side only. */
+export function googleReviewsUrl(settings?: { googleReviewsUrl?: string | null } | null) {
+  const value = settings?.googleReviewsUrl?.trim() || process.env.SALON_GOOGLE_REVIEWS_URL?.trim() || "";
   return /^https:\/\//.test(value) ? value : "";
+}
+
+/** The Google place id inside a Maps or reviews link ("place_id:ChIJ…" or "placeid=ChIJ…"), if any. */
+export function googlePlaceId(url: string) {
+  const match = /place_?id[:=]([A-Za-z0-9_-]{10,})/i.exec(decodeURIComponent(url || ""));
+  return match ? match[1] : null;
+}
+
+/** "Write a review on Google": straight to the review form when the link names the place. */
+export function googleWriteReviewUrl(url: string) {
+  const placeId = googlePlaceId(url);
+  return placeId ? `https://search.google.com/local/writereview?placeid=${encodeURIComponent(placeId)}` : url;
 }

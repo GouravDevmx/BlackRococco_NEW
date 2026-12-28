@@ -115,13 +115,15 @@ closed = [("GET", "/api/admin/staff"), ("GET", "/api/admin/customers"), ("PATCH"
           ("POST", "/api/admin/gallery"), ("DELETE", "/api/admin/gallery"),
           ("POST", "/api/admin/bundles"), ("PATCH", "/api/admin/bundles"), ("DELETE", "/api/admin/bundles"),
           ("POST", "/api/admin/extras"), ("PATCH", "/api/admin/extras"), ("DELETE", "/api/admin/extras"),
+          ("GET", "/api/admin/reviews"), ("PATCH", "/api/admin/reviews"), ("DELETE", "/api/admin/reviews"),
+          ("POST", "/api/admin/settings/photo"), ("DELETE", "/api/admin/settings/photo"), ("GET", "/api/admin/calendar"), ("POST", "/api/admin/calendar"),
           ("POST", "/api/admin/technicians"), ("POST", "/api/admin/time-off"), ("POST", "/api/admin/staff")]
 open_doors = []
 for method, route in closed:
     response = call(method, route, None if method == "GET" else {}, cookie=tech_cookie)
     if response.status_code not in (403, 405):
         open_doors.append(f"{method} {route} -> {response.status_code}")
-check("technician gets 403 on staff, clients, messages, settings, menu, bundles, extras, gallery and team changes", not open_doors, "; ".join(open_doors))
+check("technician gets 403 on staff, clients, messages, settings, home page, reviews, calendar, menu, bundles, extras, gallery and team changes", not open_doors, "; ".join(open_doors))
 promote = call("PATCH", "/api/admin/staff", {"id": "self", "role": "OWNER"}, cookie=tech_cookie)
 check("technician cannot promote themselves", promote.status_code in (403, 405), promote.status_code)
 
@@ -149,6 +151,9 @@ print("\n7. Cron and health")
 check("cron without secret is refused", call("POST", "/api/cron/notifications").status_code == 401)
 check("cron with wrong secret is refused", call("POST", "/api/cron/maintenance", headers={"authorization": "Bearer nope"}).status_code == 401)
 check("cron with the right secret runs", call("POST", "/api/cron/notifications", headers={"authorization": f"Bearer {CRON}"}).status_code == 200)
+check("calendar job without secret is refused", call("POST", "/api/cron/calendar").status_code == 401)
+calendar_job = call("POST", "/api/cron/calendar", headers={"authorization": f"Bearer {CRON}"})
+check("calendar job with the secret runs and does nothing until Google is connected", calendar_job.status_code == 200 and calendar_job.json().get("connected") is False, calendar_job.text[:120])
 health = requests.get(BASE + "/api/health", timeout=10)
 check("health endpoint leaks no secrets", not re.search(r"postgres://|secret|password", health.text, re.I), health.text[:80])
 

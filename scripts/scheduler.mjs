@@ -1,9 +1,10 @@
-// Built-in scheduler: runs the two background jobs inside the same container, so no
+// Built-in scheduler: runs the background jobs inside the same container, so no
 // separate cron service is needed. It calls the app's own job endpoints on localhost
 // with CRON_SECRET, exactly as an outside scheduler would.
 //   notifications - reminders and message retries   every NOTIFICATIONS_EVERY_SECONDS (120)
 //   maintenance   - expire unpaid bookings, holds, waitlist offers, birthday coupons
 //                                                    every MAINTENANCE_EVERY_SECONDS (300)
+//   calendar      - confirmed citas to Google Calendar  every CALENDAR_EVERY_SECONDS (60)
 // Turn off with RUN_SCHEDULER=false (for example if you add an external cron instead).
 
 const port = process.env.PORT || "3000";
@@ -16,6 +17,8 @@ const every = (name, fallback) => {
 const jobs = [
   { path: "/api/cron/notifications", seconds: every("NOTIFICATIONS_EVERY_SECONDS", 120) },
   { path: "/api/cron/maintenance", seconds: every("MAINTENANCE_EVERY_SECONDS", 300) },
+  // 1.18: confirmed citas to the salon's Google Calendar (does nothing until it is connected).
+  { path: "/api/cron/calendar", seconds: every("CALENDAR_EVERY_SECONDS", 60) },
 ];
 const log = (message) => console.log(`scheduler: ${message}`);
 

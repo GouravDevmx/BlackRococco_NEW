@@ -4,6 +4,15 @@ import { salonEnvironmentDefaults } from "./salon-config";
 
 export type DbWithSettings = PrismaClient | Prisma.TransactionClient;
 
+/** 1.18: home page photos and text, Google profile and calendar: empty until set in Configuración. */
+export function emptyHomeSettings() {
+  return {
+    heroPhotoPath: null, heroPhotoWidth: null, heroPhotoHeight: null, heroTitle: null, heroSubtitle: null,
+    aboutPhotoPath: null, aboutPhotoWidth: null, aboutPhotoHeight: null, aboutTitle: null, aboutText: null,
+    googleReviewsUrl: null, googleRating: null, googleReviewCount: null, reviewsOpen: true, googleCalendarId: null,
+  };
+}
+
 export function fallbackSettings(): SalonSettings {
   const now = new Date();
   return {
@@ -14,6 +23,7 @@ export function fallbackSettings(): SalonSettings {
     depositSmartMinutes: 90,
     pedicureChairs: null,
     manicureTables: null,
+    ...emptyHomeSettings(),
     createdAt: now,
     updatedAt: now,
   };

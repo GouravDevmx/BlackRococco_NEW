@@ -23,13 +23,16 @@ What the research says helps a salon site win bookings, and what we did about it
 - **Shape:** pill buttons, 14–22px rounded cards, an arch frame for hero images.
 - **Contrast:** body text and gold text meet WCAG AA on their backgrounds.
 
+## 1.18: calmer pages, photos and reviews first
+
+The home page went from about 12 phone screens to under 7. One screen says what the studio is and how to book (main photo, title, Google rating); the menu is a printed-style price list; then real photos, the studio's story, reviews, groups and events, FAQ and how to get there. Buttons are black (ivory on dark) and in sentence case; the gold-gradient buttons are gone, so gold is only a thin accent again. The fade-in animation on every section is gone.
+
 ## Before launch, please confirm or fill in
 
-1. The four promises in `lib/brand.ts` (`trust`) describe what the studio really does.
-2. The hero headline "Uñas impecables que duran semanas": change it if you prefer not to promise duration.
-3. Real reviews in `brand.reviews.items`, or set `SALON_GOOGLE_REVIEWS_URL` to your Google profile. The section stays hidden until one of these is set.
-4. The salon address in Configuración. The footer and search-engine data show "Guadalajara, Jalisco" until it is set.
-5. Add photos to your services in Servicios. The first ones become the hero image and fill the portfolio.
+1. In Admin › Página de inicio: the main photo, the title and the studio's story, and your Google rating (it shows at the top with a link).
+2. The three facts under the hero and the points next to the story (`lib/brand.ts`, `home`) describe what the studio really does.
+3. Publish reviews in Admin › Reseñas as clients leave them; reply to each one.
+4. Add photos in Galería and to your services in Servicios. They fill "Nuestro trabajo" and the story's photo.
 
 ## Search engines
 

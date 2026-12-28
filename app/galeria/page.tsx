@@ -1,4 +1,3 @@
-import { Ornament } from "@/components/Ornament";
 import type { Metadata } from "next";
 import GalleryGrid from "@/components/GalleryGrid";
 import { publicGallery } from "@/lib/public-catalog";
@@ -31,10 +30,10 @@ export default async function GalleryPage() {
       </section>
       <div className="container gallery-shell">
         {photos.length ? <GalleryGrid photos={photos} salonName={settings.name} /> : (
-          <div className="empty-state tall gallery-empty"><Ornament /><h2>Muy pronto verás aquí nuestros trabajos</h2><p>Mientras tanto, reserva tu cita o escríbenos.</p></div>
+          <div className="empty-state gallery-empty"><h2>Muy pronto verás aquí nuestros trabajos</h2><p>{instagram ? <>Mientras tanto, mira nuestros diseños en <a href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">Instagram</a>.</> : "Mientras tanto, reserva tu cita o escríbenos."}</p></div>
         )}
         <div className="gallery-cta">
-          <a className="button" href="/booking">Reservar mi cita</a>
+          <a className="button" href="/booking">Reservar cita</a>
           {instagram ? <a className="button secondary" href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">Seguir @{instagram} en Instagram</a> : null}
         </div>
       </div>

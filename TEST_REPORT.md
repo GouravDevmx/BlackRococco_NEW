@@ -1,3 +1,21 @@
+# Test report — Black Rococó 1.18.0
+
+1.18.0 (GS, 28 Dec 12:39): more space and calmer type on every client page, an editable home page, client reviews managed from Admin, and confirmed citas in the salon's Google Calendar.
+- Home: about 12 phone screens down to under 7. First screen: main photo (Admin › Página de inicio), title, one line, "Reservar cita", the Google rating (4.9, 23 reviews, linked) and real availability. Then three facts, the menu as a price list (Manos, Pies, Paquetes; two columns on computers), real photos (when uploaded), the studio's story (editable), reviews, "Eventos, empresas y regalos" (WhatsApp with a ready message), FAQ, and Visítanos (address with directions to the Google place, hours, phone, WhatsApp, Instagram). Removed: the three-steps section, the numbered pillars, the ritual section, the fade-in on every section.
+- Buttons black (ivory on dark) in sentence case; no gold-gradient fills anywhere (header, hero, bottom bar, booking bar, ticks). Phone numbers shown as 33 2655 3522; tel links dial with +52.
+- Servicios: a price list with descriptions and a "Reservar" per row; service pages no longer name the specialists; FAQ as an accordion. Mi cita: no empty placeholder card on phones; "Agregar a Google Calendar" plus an .ics file for iPhone and Outlook. Galería: shorter empty state with Instagram.
+- Reviews: form at the end of the home page (stars, name, optional service, text); only the first name and the initial of the last name are kept; links and e-mails refused; a hidden field stops robots; 4 per hour per visitor. Nothing shows until published in Admin › Reseñas (publish, hide, reply, delete; count of reviews waiting on the tab). After the visit a client can review from her cita page ("Clienta verificada", once per cita). With 4 or 5 stars she is invited to post on Google too.
+- Admin › Página de inicio: main photo and studio photo (upload, replace, remove), title, line, story, Google link, rating and count, reviews on/off.
+- Google Calendar: the database raises a cita's calendar version on any change to status, time, services, specialist or notes (triggers); a job every minute adds, updates or removes the event (confirmed, arrived, in service, completed, no-show shown; pending and cancelled not), puts back an event deleted by hand, waits and retries on Google errors and shows the last problem in Configuración. Connecting later adds upcoming citas only. Needs GOOGLE_SERVICE_ACCOUNT_JSON in Railway and the calendar e-mail in Configuración (DEPLOY.md 6c); until then nothing is sent.
+- Live data: address and phone set to the Google listing (Calz. de las Palmas 260-A, Granja, 45010 Zapopan, Jal.; 33 2655 3522), Instagram black.rococo.
+
+Checks:
+- 292 tests in both time zones (8 new: reviews, verified reviews, home settings, home photos, calendar sync with a Google stand-in);
+- journeys 50/50 (2 new: Página de inicio and the review flow);
+- accessibility sweep 0 problems on 58 screens (home with the review form open, Página de inicio and Reseñas added);
+- page sweep 0; security probe 43/43 (new admin routes closed to specialists, calendar job needs the secret); first-day acceptance 36/36; upgrade check 8/8;
+- typecheck clean; lint 0 errors.
+
 # Test report — Black Rococó 1.17.1
 
 1.17.1: a calmer booking on phones (GS, 28 Dec 11:26: "too much text and confusing options").

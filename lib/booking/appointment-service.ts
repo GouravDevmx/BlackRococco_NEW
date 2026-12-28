@@ -40,6 +40,11 @@ async function appointmentByAccess(input: { managementToken?: string; accessToke
   return appointmentId;
 }
 
+/** 1.18: the cita a client's link points to (used to tie a review to her visit). */
+export async function appointmentIdForAccess(input: { managementToken?: string; accessToken?: string }) {
+  return appointmentByAccess(input);
+}
+
 export async function getAppointmentForCustomer(input: {
   managementToken?: string;
   accessToken?: string;

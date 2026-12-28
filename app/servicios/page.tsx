@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import StructuredData from "@/components/StructuredData";
-import { Icon } from "@/components/Icons";
-import { ServiceSwatch } from "@/components/NailArt";
 import { brand } from "@/lib/brand";
 import { depositLine } from "@/lib/deposit-copy";
 import { formatMoney } from "@/lib/format-money";
@@ -48,65 +46,58 @@ export default async function ServicesPage() {
         <div className="container">
           <nav className="crumbs" aria-label="Ruta"><Link href="/">Inicio</Link><span aria-hidden="true">/</span><span aria-current="page">Servicios</span></nav>
           <h1>Servicios y precios</h1>
-          <p>{`${menuHighlights(services).charAt(0).toUpperCase()}${menuHighlights(services).slice(1)}`} en Guadalajara. Precio y duración a la vista, y si eliges manos y pies se hacen al mismo tiempo con dos especialistas.</p>
+          <p>Precio y duración de cada servicio en Guadalajara. Toca «Reservar» para ver los horarios libres.</p>
           {deposit ? <p className="menu-note">{deposit}</p> : null}
         </div>
       </section>
-      <div className="container menu-page">
+      <div className="container menu-page sv-page">
         {!services.length ? <p className="muted">Estamos preparando nuestro menú. Escríbenos y te ayudamos a reservar.</p> : null}
         {catalog.categories.map((category) => (
-          <section className="hx-menu-group" key={category.id} aria-labelledby={`cat-${category.id}`}>
-            <h2 className="hx-menu-title" id={`cat-${category.id}`}>{category.name}</h2>
-            <div className={`hx-services count-${Math.min(categoryServices(category).length, 6)}`}>
-              {categoryServices(category).map((service, index) => (
-                <article className="hx-service" key={service.id}>
-                  <div className="hx-service-media" aria-hidden="true">
-                    {service.photos[0] ? <img src={service.photos[0].url} alt="" loading="lazy" width={service.photos[0].width} height={service.photos[0].height} /> : <ServiceSwatch index={index} label={service.name} />}
+          <section className="sv-group" key={category.id} aria-labelledby={`cat-${category.id}`}>
+            <h2 id={`cat-${category.id}`}>{category.name}</h2>
+            <ul>
+              {categoryServices(category).map((service) => (
+                <li key={service.id} className={service.photos[0] ? "has-photo" : ""}>
+                  {service.photos[0] ? <img src={service.photos[0].url} alt="" loading="lazy" width={service.photos[0].width} height={service.photos[0].height} /> : null}
+                  <div className="sv-line">
+                    <h3><Link href={`/servicios/${slugs.get(service.id)}`}>{service.name}</Link></h3>
+                    <span className="hm-menu-dots" aria-hidden="true" />
+                    <strong>{money(service.priceCents)}</strong>
                   </div>
-                  <div className="hx-service-body">
-                    <div className="hx-service-title">
-                      <h3><Link href={`/servicios/${slugs.get(service.id)}`}>{service.name}</Link></h3>
-                      <strong>{money(service.priceCents)}</strong>
-                    </div>
-                    <p>{service.description || brand.services.fallbackDescription}</p>
-                    <div className="hx-service-meta">
-                      <span><Icon name="clock" />{duration(service.durationMinutes)}</span>
-                      <Link className="hx-service-cta" href={`/booking?service=${encodeURIComponent(service.id)}`}>Reservar</Link>
-                    </div>
+                  {service.description ? <p>{service.description}</p> : null}
+                  <div className="sv-meta">
+                    <span>{duration(service.durationMinutes)}</span>
+                    <Link className="sv-book" href={`/booking?service=${encodeURIComponent(service.id)}`} aria-label={`Reservar ${service.name}`}>Reservar</Link>
                   </div>
-                </article>
+                </li>
               ))}
-            </div>
+            </ul>
           </section>
         ))}
         {catalog.bundles.length ? (
-          <section className="hx-menu-group" aria-labelledby="paquetes">
-            <h2 className="hx-menu-title" id="paquetes">Paquetes</h2>
-            <p className="muted">Servicios juntos a un precio especial. Manos y pies se hacen al mismo tiempo, así tu visita dura lo que el servicio más largo.</p>
-            <div className={`hx-services count-${Math.min(catalog.bundles.length, 6)}`}>
-              {catalog.bundles.map((bundle, index) => (
-                <article className="hx-service" key={bundle.id}>
-                  <div className="hx-service-media" aria-hidden="true">
-                    {bundle.photos[0] ? <img src={bundle.photos[0].url} alt="" loading="lazy" width={bundle.photos[0].width} height={bundle.photos[0].height} /> : <ServiceSwatch index={index + 2} label={bundle.name} />}
+          <section className="sv-group" aria-labelledby="paquetes">
+            <h2 id="paquetes">Paquetes</h2>
+            <p className="hm-note">Manos y pies al mismo tiempo, con dos especialistas: tu visita dura lo que el servicio más largo.</p>
+            <ul>
+              {catalog.bundles.map((bundle) => (
+                <li key={bundle.id} className={bundle.photos[0] ? "has-photo" : ""}>
+                  {bundle.photos[0] ? <img src={bundle.photos[0].url} alt="" loading="lazy" width={bundle.photos[0].width} height={bundle.photos[0].height} /> : null}
+                  <div className="sv-line">
+                    <h3>{bundle.name}</h3>
+                    <span className="hm-menu-dots" aria-hidden="true" />
+                    <strong>{money(bundle.priceCents)}</strong>
                   </div>
-                  <div className="hx-service-body">
-                    <div className="hx-service-title">
-                      <h3>{bundle.name}</h3>
-                      <strong>{money(bundle.priceCents)}</strong>
-                    </div>
-                    <p>{bundle.description || bundle.serviceIds.map((id) => byId.get(id)?.name).filter(Boolean).join(" + ")}</p>
-                    {bundle.regularPriceCents > bundle.priceCents ? <p className="menu-saving">Por separado {money(bundle.regularPriceCents)}: ahorras {money(bundle.regularPriceCents - bundle.priceCents)}</p> : null}
-                    <div className="hx-service-meta">
-                      <span><Icon name="clock" />{duration(bundle.durationMinutes)}</span>
-                      <Link className="hx-service-cta" href={`/booking?paquete=${encodeURIComponent(bundle.id)}`}>Reservar</Link>
-                    </div>
+                  <p>{bundle.description || bundle.serviceIds.map((id) => byId.get(id)?.name).filter(Boolean).join(" + ")}</p>
+                  <div className="sv-meta">
+                    <span>{duration(bundle.durationMinutes)}{bundle.regularPriceCents > bundle.priceCents ? <> · por separado <s>{money(bundle.regularPriceCents)}</s>, ahorras {money(bundle.regularPriceCents - bundle.priceCents)}</> : null}</span>
+                    <Link className="sv-book" href={`/booking?paquete=${encodeURIComponent(bundle.id)}`} aria-label={`Reservar ${bundle.name}`}>Reservar</Link>
                   </div>
-                </article>
+                </li>
               ))}
-            </div>
+            </ul>
           </section>
         ) : null}
-        <div className="lux-center"><Link className="button large" href="/booking">Reservar mi cita</Link></div>
+        <div className="hm-actions"><Link className="button large" href="/booking">Reservar cita</Link></div>
       </div>
     </main>
   );

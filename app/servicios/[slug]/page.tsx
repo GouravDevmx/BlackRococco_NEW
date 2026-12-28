@@ -19,9 +19,6 @@ function duration(minutes: number) {
   if (minutes < 60) return `${minutes} minutos`;
   return minutes % 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${Math.floor(minutes / 60)} ${minutes === 60 ? "hora" : "horas"}`;
 }
-function names(list: string[]) {
-  return list.length > 1 ? `${list.slice(0, -1).join(", ")} y ${list[list.length - 1]}` : list[0] ?? "";
-}
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params;
@@ -54,7 +51,6 @@ export default async function ServicePage({ params }: Params) {
   if (!found) notFound();
   const { service, category, subcategory, slugs } = found;
   const money = (cents: number) => formatMoney(cents, settings.locale, settings.currency);
-  const team = catalog.technicians.filter((technician) => service.technicianIds.includes(technician.id)).map((technician) => technician.name);
   const related = categoryServices(category).filter((item) => item.id !== service.id).slice(0, 4);
   // Services done at the same time as this one: another body area (pies for a manos service, and the reverse).
   const alongside = catalog.categories.flatMap(categoryServices).filter((item) => item.groupKey !== service.groupKey);
@@ -104,10 +100,9 @@ export default async function ServicePage({ params }: Params) {
             <div><dt>Precio</dt><dd>{money(service.priceCents)}</dd></div>
             <div><dt>Duración</dt><dd>{duration(service.durationMinutes)}</dd></div>
             <div><dt>Categoría</dt><dd>{subcategory ? `${category.name} · ${subcategory.name}` : category.name}</dd></div>
-            {team.length ? <div><dt>Lo hace</dt><dd>{names(team)}</dd></div> : null}
           </dl>
           <div className="svc-actions">
-            <Link className="button large" href={`/booking?service=${encodeURIComponent(service.id)}`}>Reservar {service.name.toLowerCase()}</Link>
+            <Link className="button large" href={`/booking?service=${encodeURIComponent(service.id)}`}>Ver horarios y reservar</Link>
             <Link className="text-button" href="/servicios">Ver todos los servicios</Link>
           </div>
           {deposit ? <p className="menu-note">{deposit}</p> : null}
@@ -161,13 +156,13 @@ export default async function ServicePage({ params }: Params) {
         ) : null}
         <section className="svc-faq" aria-labelledby="preguntas">
           <h2 id="preguntas">Preguntas frecuentes</h2>
-          <dl>
+          <div className="hm-faq">
             {faq.map(([question, answer]) => (
-              <div key={question}><dt>{question}</dt><dd>{answer}</dd></div>
+              <details key={question}><summary>{question}</summary><p>{answer}</p></details>
             ))}
-          </dl>
+          </div>
         </section>
-        <div className="lux-center"><Link className="button large" href={`/booking?service=${encodeURIComponent(service.id)}`}>Reservar mi cita</Link></div>
+        <div className="hm-actions"><Link className="button large" href={`/booking?service=${encodeURIComponent(service.id)}`}>Reservar cita</Link></div>
       </div>
     </main>
   );

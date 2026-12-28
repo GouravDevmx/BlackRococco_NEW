@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import AdminCategories from "./AdminCategories";
+import CalendarSettings from "./CalendarSettings";
 import { adminApi } from "./api";
 import type { AdminSettings } from "./types";
 import { userMessage } from "@/lib/user-message";
@@ -100,6 +101,7 @@ export default function AdminSettingsPanel() {
             </div>
           ) : null}
         </fieldset>
+        <CalendarSettings calendarId={settings.googleCalendarId || ""} onCalendarId={(value) => update("googleCalendarId", value)} />
         <button className="button" disabled={saving}>{saving ? "Guardando…" : "Guardar configuración"}</button>
       </form>
     </div>

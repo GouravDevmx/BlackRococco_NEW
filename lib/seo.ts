@@ -89,9 +89,11 @@ export function realAddress(settings: Pick<SalonSettings, "address"> | null | un
   return address && !/pendiente/i.test(address) ? address : null;
 }
 
-/** A Google Maps link that searches the studio's address in Guadalajara. */
-export function mapsUrl(address: string, name: string) {
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name}, ${address}, Guadalajara, Jalisco`)}`;
+/** A Google Maps link to the studio: directions to its Google place when known, else a search by address. */
+export function mapsUrl(address: string, name: string, placeId?: string | null) {
+  const where = /guadalajara|zapopan|jal\b|jalisco/i.test(address) ? address : `${address}, Guadalajara, Jalisco`;
+  if (placeId) return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${name}, ${where}`)}&destination_place_id=${encodeURIComponent(placeId)}`;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name}, ${where}`)}`;
 }
 
 const money = (cents: number) => (cents / 100).toFixed(2);

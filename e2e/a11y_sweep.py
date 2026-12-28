@@ -38,6 +38,10 @@ with sync_playwright() as p:
         for path in ("/", "/servicios", "/galeria", "/appointment/manage", "/no-existe"):
             page.goto(BASE + path, wait_until="networkidle")
             audit(page, f"{tag} {path}")
+        # 1.18: the review form at the end of the home page, open.
+        page.goto(BASE + "/#resenas", wait_until="networkidle")
+        page.get_by_role("button", name="Escribir una reseña").click()
+        audit(page, f"{tag} home:review form")
         page.goto(BASE + "/servicios", wait_until="networkidle")
         first = page.locator("a[href^='/servicios/']").first
         href = first.get_attribute("href")
@@ -77,7 +81,7 @@ with sync_playwright() as p:
         page.get_by_label("Contraseña", exact=True).fill(OWNER["password"])
         page.get_by_role("button", name="Entrar").click()
         page.locator(".admin-app").wait_for(timeout=15000)
-        values = {"Agenda": "agenda", "Mensajes": "messages", "Servicios": "services", "Galería": "gallery", "Equipo": "team", "Clientes": "customers", "Configuración": "settings", "Personal": "staff"}
+        values = {"Agenda": "agenda", "Mensajes": "messages", "Servicios": "services", "Galería": "gallery", "Página de inicio": "home", "Reseñas": "reviews", "Equipo": "team", "Clientes": "customers", "Configuración": "settings", "Personal": "staff"}
         for name, value in values.items():
             if tag == "phone":
                 page.get_by_label("Sección del panel").select_option(value=value)

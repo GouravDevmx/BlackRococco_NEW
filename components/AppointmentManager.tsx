@@ -183,6 +183,7 @@ export default function AppointmentManager() {
             cancelling={cancelling}
             onCancel={cancel}
             onRefresh={refresh}
+            reviewAccess={credentialFromFragment(token)}
           />
         </>
       ) : (

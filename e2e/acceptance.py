@@ -126,7 +126,7 @@ wednesday = today + dt.timedelta(days=((2 - today.weekday()) % 7) or 7)
 if (wednesday - today).days < 2:
     wednesday += dt.timedelta(days=7)
 thursday = wednesday + dt.timedelta(days=1)
-ALL_TABS = ["Agenda", "Mensajes", "Servicios", "Galería", "Equipo", "Clientes", "Configuración", "Personal"]
+ALL_TABS = ["Agenda", "Mensajes", "Servicios", "Galería", "Página de inicio", "Reseñas", "Equipo", "Clientes", "Configuración", "Personal"]
 DESK_TABS = ["Agenda", "Mensajes", "Clientes"]
 
 with sync_playwright() as p:
@@ -687,7 +687,7 @@ with sync_playwright() as p:
         ui_login(phone, OWNER["email"], OWNER["password"])
         phone.wait_for_url(re.compile(r"/admin$"), timeout=15000)
         for section in ALL_TABS:
-            phone.locator(".admin-mobile-header select").select_option(value={"Agenda": "agenda", "Mensajes": "messages", "Servicios": "services", "Galería": "gallery", "Equipo": "team", "Clientes": "customers", "Configuración": "settings", "Personal": "staff"}[section])
+            phone.locator(".admin-mobile-header select").select_option(value={"Agenda": "agenda", "Mensajes": "messages", "Servicios": "services", "Galería": "gallery", "Página de inicio": "home", "Reseñas": "reviews", "Equipo": "team", "Clientes": "customers", "Configuración": "settings", "Personal": "staff"}[section])
             phone.wait_for_timeout(700)
             if not no_side_scroll(phone):
                 wide.append(f"admin {section}")

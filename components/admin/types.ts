@@ -26,6 +26,20 @@ export type AdminSettings = {
   bufferBeforeClose?: boolean;
   pedicureChairs?: number | null;
   manicureTables?: number | null;
+  /** 1.18: home page photos (read-only here; uploaded separately) and text. */
+  heroPhotoUrl?: string | null;
+  aboutPhotoUrl?: string | null;
+  heroTitle?: string | null;
+  heroSubtitle?: string | null;
+  aboutTitle?: string | null;
+  aboutText?: string | null;
+  /** 1.18: the Google profile shown on the home page. */
+  googleReviewsUrl?: string | null;
+  googleRating?: number | null;
+  googleReviewCount?: number | null;
+  reviewsOpen?: boolean;
+  /** 1.18: Google Calendar where confirmed citas appear. */
+  googleCalendarId?: string | null;
 };
 
 /** A main category (Manos, Pies). */

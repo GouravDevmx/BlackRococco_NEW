@@ -9,6 +9,7 @@ export const appointmentInclude = {
   items: { orderBy: { position: "asc" as const }, include: { technician: true } },
   payments: { orderBy: { createdAt: "desc" as const } },
   statusHistory: { orderBy: { createdAt: "desc" as const }, take: 20 },
+  review: { select: { id: true } },
 } satisfies Prisma.AppointmentInclude;
 
 export type AppointmentRecord = Prisma.AppointmentGetPayload<{ include: typeof appointmentInclude }>;
@@ -82,6 +83,9 @@ export function publicAppointmentDto(appointment: AppointmentRecord, settings: S
     cancellationReason: appointment.cancellationReason,
     cancelledAt: appointment.cancelledAt?.toISOString() ?? null,
     canCancel: canCustomerCancel(appointment.status, appointment.startAt, settings.cancellationCutoffHours, now),
+    /** 1.18: after the visit she can leave one review from this page. */
+    canReview: appointment.status === "COMPLETED" && !appointment.review && settings.reviewsOpen,
+    googleReviewsUrl: settings.googleReviewsUrl,
     cancellationCutoffHours: settings.cancellationCutoffHours,
     manualPaymentInstructions: settings.manualPaymentInstructions,
     salon: {

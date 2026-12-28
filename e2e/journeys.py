@@ -100,7 +100,7 @@ def main():
         def tab(name: str):
             if owner.locator(".drawer").count():
                 owner.keyboard.press("Escape")
-            owner.locator(".admin-tabs").get_by_role("button", name=re.compile(rf"^{name}( \d+ por enviar)?$")).click()
+            owner.locator(".admin-tabs").get_by_role("button", name=re.compile(rf"^{name}( \d+ por (enviar|revisar))?$")).click()
 
         # ---------------- Journey 1: the owner builds her menu ----------------
         print("Journey 1 · Owner builds the menu")
@@ -117,7 +117,7 @@ def main():
             owner.wait_for_url(re.compile(r"/admin(/login)?$|/admin\?"), timeout=15000)
         _()
 
-        @step("Owner logs in and sees eight simple sections, Mensajes among them")
+        @step("Owner logs in and sees ten simple sections, Mensajes, Página de inicio and Reseñas among them")
         def _():
             if "/admin/login" in owner.url or owner.locator('input[type="password"]').count():
                 owner.goto(f"{BASE}/admin/login")
@@ -125,7 +125,7 @@ def main():
                 owner.get_by_label("Contraseña", exact=True).fill(OWNER["password"])
                 owner.get_by_role("button", name="Entrar").click()
             tabs = owner.locator(".admin-tabs button")
-            expect(tabs).to_have_text(["Agenda", re.compile(r"^Mensajes\d*$"), "Servicios", "Galería", "Equipo", "Clientes", "Configuración", "Personal"], timeout=15000)
+            expect(tabs).to_have_text(["Agenda", re.compile(r"^Mensajes\d*$"), "Servicios", "Galería", "Página de inicio", re.compile(r"^Reseñas\d*$"), "Equipo", "Clientes", "Configuración", "Personal"], timeout=15000)
             shot(owner, "01-admin-agenda")
         _()
 
@@ -158,7 +158,7 @@ def main():
             expect(cats.locator(".category-row strong")).to_have_text(["Pies", "Manos"], timeout=15000)
             page = owner_ctx.new_page()
             page.goto(f"{BASE}/")
-            expect(page.locator(".hx-menu-title")).to_have_text(["Pies", "Manos"])
+            expect(page.locator(".hm-menu-cat h3")).to_have_text(["Pies", "Manos"])
             page.close()
             cats.get_by_role("button", name="Subir Manos").click()
             expect(cats.locator(".category-row strong")).to_have_text(["Manos", "Pies"], timeout=15000)
@@ -218,7 +218,7 @@ def main():
             assert sql("select count(*) from \"TechnicianService\" ts join \"Service\" s on s.id=ts.\"serviceId\" where s.name='Gelish con diseño'") == "3"
             page = owner_ctx.new_page()
             page.goto(f"{BASE}/")
-            expect(page.locator(".hx-service", has_text="Gelish con diseño")).to_contain_text("$450.50")
+            expect(page.locator(".hm-menu li", has_text="Gelish con diseño")).to_contain_text("$450.50")
             page.close()
         _()
 
@@ -301,6 +301,58 @@ def main():
             page.close()
         _()
 
+        @step("Página de inicio: she changes the title and adds her Google rating; the home page shows them, photos wait for the storage key")
+        def _():
+            tab("Página de inicio")
+            expect(owner.locator(".notice", has_text="Las fotos aún no están conectadas")).to_be_visible(timeout=15000)
+            owner.get_by_label("Título").first.fill("Manicura rusa en Zapopan")
+            owner.get_by_label("Enlace a tu perfil de Google").fill("https://www.google.com/maps/place/?q=place_id:ChIJTEST1234567890")
+            owner.get_by_label("Calificación").fill("4.9")
+            owner.get_by_label("Número de reseñas").fill("23")
+            owner.get_by_role("button", name="Guardar página de inicio").click()
+            expect(owner.locator(".alert.success", has_text="Página de inicio guardada")).to_be_visible(timeout=15000)
+            page = owner_ctx.new_page()
+            page.goto(f"{BASE}/")
+            expect(page.get_by_role("heading", level=1)).to_have_text("Manicura rusa en Zapopan")
+            expect(page.locator(".hm-rating")).to_contain_text("4.9 · 23 reseñas en Google")
+            expect(page.locator(".hm-rating")).to_have_attribute("href", re.compile("place_id:ChIJTEST"))
+            page.close()
+            tab("Configuración")
+            expect(owner.locator(".calendar-settings")).to_contain_text("Falta la clave de Google en Railway", timeout=15000)
+        _()
+
+        @step("A client leaves a review on the home page; it shows only after the owner publishes it, with her reply")
+        def _():
+            ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="es-MX")
+            page = ctx.new_page()
+            page.goto(f"{BASE}/#resenas")
+            page.get_by_role("button", name="Escribir una reseña").click()
+            page.get_by_role("button", name="Enviar reseña").click()
+            expect(page.locator(".rv-form .alert.error")).to_have_text("Elige de 1 a 5 estrellas.")
+            page.locator(".rv-stars label").nth(4).click()
+            page.get_by_label("Tu nombre").fill("Lucía Fernández")
+            page.get_by_label("Tu reseña").fill("Me encantó la manicura rusa, súper limpia y puntual.")
+            page.get_by_role("button", name="Enviar reseña").click()
+            expect(page.locator(".rv-done")).to_contain_text("¡Gracias por tu reseña!", timeout=15000)
+            expect(page.locator(".rv-done a", has_text="Compártela también en Google")).to_have_attribute("href", re.compile(r"writereview\?placeid=ChIJTEST"))
+            page.reload()
+            expect(page.locator(".hm-review-list")).to_have_count(0)
+            tab("Reseñas")
+            item = owner.locator(".review-admin-list li", has_text="Lucía F.")
+            expect(item).to_contain_text("Me encantó", timeout=15000)
+            item.get_by_role("button", name="Responder").click()
+            owner.get_by_label(re.compile("Tu respuesta")).fill("¡Gracias, Lucía!")
+            owner.get_by_role("button", name="Guardar respuesta").click()
+            expect(owner.locator(".alert.success", has_text="Respuesta guardada")).to_be_visible(timeout=15000)
+            owner.locator(".review-admin-list li", has_text="Lucía F.").get_by_role("button", name="Publicar").click()
+            expect(owner.locator(".alert.success", has_text="Reseña publicada")).to_be_visible(timeout=15000)
+            page.reload()
+            review = page.locator(".hm-review-list li", has_text="Lucía F.")
+            expect(review).to_contain_text("Respuesta del estudio: ¡Gracias, Lucía!")
+            expect(page.locator(".hm-review-summary")).to_contain_text("en este sitio (1)")
+            ctx.close()
+        _()
+
         @step("Gallery photos show as a grid, open full screen, move with the arrow keys and close with Escape")
         def _():
             sql("insert into \"GalleryPhoto\" (id, path, width, height, \"sortOrder\") select 'e2e-g' || n, 'gallery/e2e-' || n || '.jpg', 1200, 1600, n from generate_series(1, 5) n")
@@ -316,7 +368,7 @@ def main():
             page.keyboard.press("Escape")
             expect(viewer).to_have_count(0)
             page.goto(f"{BASE}/")
-            expect(page.get_by_role("link", name="Ver la galería completa")).to_have_attribute("href", "/galeria")
+            expect(page.get_by_role("link", name="Ver galería")).to_have_attribute("href", "/galeria")
             page.goto(f"{BASE}/sitemap.xml")
             assert "/galeria</loc>" in page.content(), "the gallery with photos is missing from the sitemap"
             page.close()

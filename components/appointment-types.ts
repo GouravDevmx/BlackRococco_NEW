@@ -49,6 +49,9 @@ export type PublicAppointment = {
   cancellationReason: string | null;
   cancelledAt: string | null;
   canCancel: boolean;
+  /** 1.18: after the visit she can leave one review from her cita page. */
+  canReview?: boolean;
+  googleReviewsUrl?: string | null;
   cancellationCutoffHours: number;
   manualPaymentInstructions: string | null;
   salon: {

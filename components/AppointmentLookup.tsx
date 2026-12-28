@@ -95,9 +95,10 @@ export default function AppointmentLookup({ initialReference = "" }: { initialRe
             appointment={appointment}
             cancelling={cancelling}
             onCancel={cancel}
+            reviewAccess={accessToken ? { accessToken } : null}
           />
         ) : (
-          <div className="empty-state tall">
+          <div className="empty-state tall lookup-placeholder">
             <span className="empty-icon">✓</span>
             <h2>Aquí verás todos los detalles</h2>
             <p>Consulta el estado, depósito, dirección, calendario y opciones de cancelación.</p>

@@ -7,13 +7,15 @@ import AdminAgenda from "./AdminAgenda";
 import AdminCatalog from "./AdminCatalog";
 import AdminCustomers from "./AdminCustomers";
 import AdminGallery from "./AdminGallery";
+import AdminHomePage from "./AdminHomePage";
 import AdminMessages, { type MessageItem } from "./AdminMessages";
+import AdminReviews from "./AdminReviews";
 import AdminSettingsPanel from "./AdminSettings";
 import AdminStaff from "./AdminStaff";
 import AdminTeam from "./AdminTeam";
 import type { Role } from "./types";
 
-type Tab = "agenda" | "messages" | "services" | "gallery" | "team" | "customers" | "settings" | "staff";
+type Tab = "agenda" | "messages" | "services" | "gallery" | "home" | "reviews" | "team" | "customers" | "settings" | "staff";
 const roleLabels: Record<Role, string> = { OWNER: "Propietaria", MANAGER: "Gerencia", RECEPTIONIST: "Recepción", TECHNICIAN: "Especialista" };
 
 export default function AdminDashboard({
@@ -37,6 +39,8 @@ export default function AdminDashboard({
   // A visit to open in the Agenda (from Mensajes or Clientes), on its own day.
   const [focus, setFocus] = useState<{ id: string; startAt: string } | null>(null);
   const [waiting, setWaiting] = useState(0);
+  // 1.18: reviews waiting for the salon to publish them.
+  const [pendingReviews, setPendingReviews] = useState(0);
   // Tapping the section you are in reloads it fresh (for example the Agenda after a client cancels online).
   const [reload, setReload] = useState(0);
   // An open panel outlives its 12-hour session: say so once and stop asking the server.
@@ -55,6 +59,10 @@ export default function AdminDashboard({
     }
   }, [canMessage, expired]);
   useEffect(() => {
+    if (!canManage || expired) return;
+    adminApi<{ pending: number }>("/api/admin/reviews").then((data) => setPendingReviews(data.pending)).catch(() => undefined);
+  }, [canManage, expired]);
+  useEffect(() => {
     const first = window.setTimeout(() => void countMessages(), 0);
     const timer = window.setInterval(() => void countMessages(), 60_000);
     // Coming back to a tab left open refreshes the count right away (and finds an ended session).
@@ -72,6 +80,8 @@ export default function AdminDashboard({
     { id: "messages", label: "Mensajes", visible: canMessage },
     { id: "services", label: "Servicios", visible: canManage },
     { id: "gallery", label: "Galería", visible: canManage },
+    { id: "home", label: "Página de inicio", visible: canManage },
+    { id: "reviews", label: "Reseñas", visible: canManage },
     { id: "team", label: "Equipo", visible: canManage },
     { id: "customers", label: "Clientes", visible: user.role !== "TECHNICIAN" },
     { id: "settings", label: "Configuración", visible: canManage },
@@ -91,6 +101,7 @@ export default function AdminDashboard({
           {tabs.filter((item) => item.visible).map((item) => (
             <button type="button" key={item.id} className={tab === item.id ? "active" : ""} onClick={() => { if (item.id === tab) setReload((value) => value + 1); setTab(item.id); if (item.id === "messages") void countMessages(); }}>
               {item.label}{item.id === "messages" && waiting ? <span className="count-badge" aria-label={`${waiting} por enviar`}>{waiting}</span> : null}
+              {item.id === "reviews" && pendingReviews ? <span className="count-badge" aria-label={`${pendingReviews} por revisar`}>{pendingReviews}</span> : null}
             </button>
           ))}
         </nav>
@@ -99,7 +110,7 @@ export default function AdminDashboard({
       </aside>
       <section className="admin-main">
         <h1 className="sr-only">{tabs.find((item) => item.id === tab)?.label || "Panel"} · {salonName}</h1>
-        <header className="admin-mobile-header"><strong>{salonName}</strong><select aria-label="Sección del panel" value={tab} onChange={(event) => setTab(event.target.value as Tab)}>{tabs.filter((item) => item.visible).map((item) => <option value={item.id} key={item.id}>{item.label}{item.id === "messages" && waiting ? ` (${waiting})` : ""}</option>)}</select></header>
+        <header className="admin-mobile-header"><strong>{salonName}</strong><select aria-label="Sección del panel" value={tab} onChange={(event) => setTab(event.target.value as Tab)}>{tabs.filter((item) => item.visible).map((item) => <option value={item.id} key={item.id}>{item.label}{item.id === "messages" && waiting ? ` (${waiting})` : ""}{item.id === "reviews" && pendingReviews ? ` (${pendingReviews})` : ""}</option>)}</select></header>
         {expired ? (
           <div className="session-ended" role="alert">
             <p><strong>Tu sesión terminó.</strong> Por seguridad dura 12 horas. Entra de nuevo para ver la agenda al día y guardar cambios.</p>
@@ -110,6 +121,8 @@ export default function AdminDashboard({
         {tab === "messages" && canMessage ? <AdminMessages key={reload} locale={locale} timezone={timezone} today={today} onOpenAppointment={openAppointment} onCount={setWaiting} /> : null}
         {tab === "services" && canManage ? <AdminCatalog locale={locale} currency={currency} /> : null}
         {tab === "gallery" && canManage ? <AdminGallery /> : null}
+        {tab === "home" && canManage ? <AdminHomePage /> : null}
+        {tab === "reviews" && canManage ? <AdminReviews key={reload} locale={locale} timezone={timezone} onCount={setPendingReviews} /> : null}
         {tab === "team" && canManage ? <AdminTeam locale={locale} timezone={timezone} /> : null}
         {tab === "customers" && user.role !== "TECHNICIAN" ? <AdminCustomers locale={locale} timezone={timezone} currency={currency} /> : null}
         {tab === "settings" && canManage ? <AdminSettingsPanel /> : null}
