@@ -754,7 +754,8 @@ h1 em, h2 em { font-style: italic; font-weight: 400; color: var(--gold-text); }
 .hx-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; margin-bottom: clamp(36px, 5vw, 56px); }
 .hx-heading h2 { margin: 12px 0 0; }
 .hx-heading > p { max-width: 440px; margin: 0; color: var(--muted); line-height: 1.7; }
-.hx-heading.center { display: grid; justify-items: center; gap: 12px; text-align: center; max-width: 720px; margin-inline: auto; }
+/* One full-width column: the base rule's "space-between" shrank it to the title and pushed it left (round 7). */
+.hx-heading.center { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: normal; justify-items: center; gap: 12px; text-align: center; max-width: 720px; margin-inline: auto; }
 .hx-heading.center h2 { margin: 0; }
 .hx-heading.center p { margin: 0; color: var(--muted); font-size: 1.05rem; line-height: 1.7; }
 
@@ -820,7 +821,7 @@ h1 em, h2 em { font-style: italic; font-weight: 400; color: var(--gold-text); }
 .hx-steps-section { background: linear-gradient(180deg, var(--paper), var(--soft-2)); }
 .hx-steps { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .hx-steps::before { content: ""; position: absolute; top: 31px; left: 16%; right: 16%; height: 1px; background: linear-gradient(90deg, transparent, var(--gold-soft), transparent); }
-.hx-steps li { position: relative; display: grid; justify-items: center; gap: 10px; padding: 0 12px; text-align: center; }
+.hx-steps li { position: relative; display: grid; align-content: start; justify-items: center; gap: 10px; padding: 0 12px; text-align: center; }
 .hx-steps b { display: grid; place-items: center; width: 62px; height: 62px; border: 1px solid var(--gold-soft); border-radius: 50%; background: #fff; font-family: var(--font-display); font-size: 1.6rem; font-style: italic; font-weight: 500; box-shadow: var(--shadow-small); }
 .hx-steps h3 { margin: 8px 0 0; }
 .hx-steps p { max-width: 300px; margin: 0; color: var(--muted); font-size: 0.94rem; }
@@ -961,9 +962,8 @@ input[type="file"] { padding: 9px 12px; }
 
 }
 @media (min-width: 1025px) {
-  .hx-services.count-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .hx-services.count-4 .hx-service-body { padding: 20px; }
-  .hx-services.count-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hx-services.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .hx-services.cols-4 .hx-service-body { padding: 20px; }
 }
 .button:disabled, button.button:disabled { opacity: 1; color: #fff; background: #c9bfb5; border-color: transparent; }
 .button.secondary:disabled { color: var(--muted); background: transparent; border-color: var(--line); }
@@ -1314,6 +1314,8 @@ h1 em, h2 em, .hx-steps b, .hx-pillars li > span, .lux-ritual b, .admin-brand > 
   .hx-service-body { gap: 6px; padding: 14px 16px; }
   .hx-service-title h4, .menu-page .hx-service-title h3 { font-size: 1.15rem; }
   .hx-service-body p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 0.88rem; }
+  /* Round 7: the bundle's saving line was cut in half on phones; it always shows whole. */
+  .hx-service-body p.menu-saving { flex: none; display: block; overflow: visible; }
 }
 
 /* 1.8: confirm before deleting (categories, subcategories, services) */
@@ -1833,3 +1835,39 @@ body { background: var(--paper); }
 .segment-extras li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .segment-extras li > span:first-child { flex: 1 1 auto; color: var(--muted); }
 .segment-extras strong { font-weight: 600; }
+
+/* Round 7: the home headline reads in two lines ("Uñas impecables / que duran semanas.") at every
+   width: its size follows the column, so "Uñas" never sits alone on the first line. */
+.hx-hero-copy { container-type: inline-size; }
+.hx-hero-copy h1 { font-size: min(clamp(2.6rem, 5.6vw, 5.2rem), 11.4cqi); }
+/* Round 7: in the italic face "04" read like "01", so the 01–04 lists use the upright numerals. */
+.hx-pillars li > span, .lux-ritual b { font-family: var(--font-display); font-style: normal; font-variant-numeric: lining-nums; }
+/* Round 7: service page hero with the service's photo or illustration on wide screens. */
+.svc-hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 360px); gap: clamp(32px, 5vw, 72px); align-items: center; }
+.svc-hero-art { margin: 0; aspect-ratio: 4 / 5; overflow: hidden; border: 1px solid var(--gold-soft); border-radius: 999px 999px 20px 20px; background: var(--ivory); box-shadow: var(--shadow); }
+.svc-hero-art img, .svc-hero-art .nail-art { display: block; width: 100%; height: 100%; object-fit: cover; }
+@media (max-width: 899px) {
+  .svc-hero-grid { grid-template-columns: minmax(0, 1fr); }
+  .svc-hero-art { display: none; }
+}
+/* Round 7: an empty state keeps its lines together in the middle (a tall one split them apart). */
+.empty-state { align-content: center; }
+.gallery-empty { background: radial-gradient(70% 90% at 50% 0%, #f6ece4 0%, rgba(246, 236, 228, 0) 70%), var(--surface); }
+.gallery-empty h2 { max-width: 18ch; text-wrap: balance; }
+/* Round 7: admin section toolbars with several buttons (Servicios: servicio, paquete, extra) keep
+   each button on one line; on narrow screens the buttons go under the title instead of squeezing it. */
+.section-toolbar { flex-wrap: wrap; }
+.section-toolbar > div:first-child { flex: 1 1 160px; min-width: 0; }
+.section-toolbar > .row-actions { flex: 0 1 auto; justify-content: flex-end; }
+.section-toolbar > .row-actions .button, .section-toolbar > .button { white-space: nowrap; }
+.section-toolbar > .button { flex: none; }
+@media (max-width: 900px) {
+  .section-toolbar:has(> .row-actions) { flex-direction: column; align-items: stretch; }
+  .section-toolbar > .row-actions { justify-content: flex-start; }
+}
+/* Round 7: a card header with a long explanation and a button (Configuración › Categorías) puts
+   the button under the text on phones, so the explanation isn't squeezed into a thin column. */
+.panel-title > .button { flex: none; white-space: nowrap; }
+@media (max-width: 640px) {
+  .panel-title:has(> .button):has(> div > p) { flex-direction: column; align-items: flex-start; }
+}

@@ -177,12 +177,15 @@ export default async function HomePage() {
             </div>
             <p>{brand.services.lede}</p>
           </header>
-          {catalog.categories.map((category) => {
+          {catalog.categories.map((category, _index, all) => {
             const items = categoryServices(category);
+            // Round 7: every category uses the same columns, so a short list (Pies) has cards the
+            // same size as a long one (Manos): four when the longest list has exactly four, else three.
+            const longest = Math.max(...all.map((group) => categoryServices(group).length));
             return (
               <div className="hx-menu-group" key={category.id}>
                 <h3 className="hx-menu-title">{category.name}</h3>
-                <div className={`hx-services count-${Math.min(items.length, 6)}`}>
+                <div className={`hx-services cols-${longest === 4 ? 4 : 3}`}>
                   {items.map((service, index) => (
                     <a className="hx-service reveal" key={service.id} href={`/booking?service=${encodeURIComponent(service.id)}`}>
                       <div className="hx-service-media">

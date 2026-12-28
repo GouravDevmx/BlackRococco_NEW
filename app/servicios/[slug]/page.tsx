@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import GalleryGrid from "@/components/GalleryGrid";
+import { ServiceSwatch } from "@/components/NailArt";
 import StructuredData from "@/components/StructuredData";
 import { brand } from "@/lib/brand";
 import { categoryServices, publicCatalog } from "@/lib/public-catalog";
@@ -90,7 +91,8 @@ export default async function ServicePage({ params }: Params) {
       <StructuredData data={faqSchema} />
       <StructuredData data={breadcrumbJsonLd([["Inicio", "/"], ["Servicios y precios", "/servicios"], [service.name, `/servicios/${slug}`]])} />
       <section className="page-hero compact-hero">
-        <div className="container">
+        <div className="container svc-hero-grid">
+          <div>
           <nav className="crumbs" aria-label="Ruta">
             <Link href="/">Inicio</Link><span aria-hidden="true">/</span>
             <Link href="/servicios">Servicios</Link><span aria-hidden="true">/</span>
@@ -109,6 +111,14 @@ export default async function ServicePage({ params }: Params) {
             <Link className="text-button" href="/servicios">Ver todos los servicios</Link>
           </div>
           {deposit ? <p className="menu-note">{deposit}</p> : null}
+          </div>
+          {/* Round 7: the service's first photo, or the same nail illustration as its menu card,
+              fills the right side of the hero on wide screens. */}
+          <figure className="svc-hero-art" aria-hidden="true">
+            {service.photos[0]
+              ? <img src={service.photos[0].url} alt="" width={service.photos[0].width} height={service.photos[0].height} />
+              : <ServiceSwatch index={Math.max(0, categoryServices(category).findIndex((item) => item.id === service.id))} label="" />}
+          </figure>
         </div>
       </section>
       <div className="container svc-page">

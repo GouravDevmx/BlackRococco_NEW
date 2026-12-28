@@ -1,4 +1,28 @@
-# Test report — Black Rococó 1.15.0
+# Test report — Black Rococó 1.15.1
+
+1.15.1: round 7 second pass — Lighthouse against round 2, and a visual review of every public page and admin section at 390, 768, 1024 and 1440 px.
+- Lighthouse (phone settings, local copy; scores move ±5 between runs): home 91 → 90–95, booking 98 → 93–94, servicios 98 → 93–94, galería 94 → 94–98, a service page 95–98. Accessibility and best practices 100 everywhere. SEO 100 except galería (66 on purpose: kept out of Google until it has photos).
+- Service pages sent their title and description at the end of the page to ordinary browsers (Next.js streamed metadata), so tools that read the page without running it (Lighthouse, SEO auditors, AI search crawlers) reported "no meta description". Those crawlers now get them in the head; Google, Bing, WhatsApp and Facebook already did. Sending it to everyone was measured too and cost about 0.7 s of LCP on the home page, so browsers keep the streamed page.
+- Home: the headline broke as "Uñas / impecables que / duran semanas." on large screens; its size now follows its column, so it always reads "Uñas impecables / que duran semanas.".
+- Home: centered headings ("Tu cita en tres pasos", "Más que un servicio. Un ritual.") sat to the left of center; step 3 sat a little higher than steps 1 and 2.
+- Home: a short category (Pies) had bigger cards than a long one (Manos); every category now uses the same columns.
+- Home: in the italic face "04" read like "01"; the numbered lists use upright numerals.
+- Service pages: the service's photo, or its nail illustration, fills the empty right side of the header on computers.
+- Servicios (phone): a bundle's saving line ("Por separado $1,000.50: ahorras $100.50") was cut in half.
+- Galería: the empty state keeps its title and text together, with an ornament.
+- Admin: toolbar buttons no longer squeeze titles on phones (Servicios, Equipo, Personal); Configuración's long explanations no longer sit in a thin column beside "+ Nueva categoría"; Clientes says "1 cita", not "1 citas".
+
+Checks:
+- 49 files, 276 tests in both time zones;
+- journeys 47/47;
+- accessibility sweep 0;
+- page sweep 0;
+- security probe 41/41;
+- acceptance 36/36;
+- source check passed;
+- lint: 0 errors.
+
+## 1.15.0
 
 1.15.0: Extras, like the add-ons in a food delivery app (GS, 27 Dec, 18:30). The client ticks them on the booking page before choosing the time, so the time and the price she sees already include them.
 - Servicios › "Extras (solo en la reserva)": name, extra price, extra minutes, a note, visible or hidden, the order, and either "Con algunos servicios" (chosen service by service, or "Todos de Manos/Pies" in one tap) or "Para toda la visita, una vez" (a head massage, a drink). Deleting an extra never changes booked visits.

@@ -81,7 +81,7 @@ export default function AdminCustomers({ locale, timezone }: { locale: string; t
           {customers.map((customer) => (
             <button className={`list-row ${selected?.id === customer.id ? "selected" : ""}`} type="button" onClick={() => open(customer.id)} key={customer.id}>
               <span><strong>{customer.name}</strong><small>{customer.phone}{customer.email ? ` · ${customer.email}` : ""}</small></span>
-              <span><strong>{customer.appointmentCount}</strong><small>citas</small></span>
+              <span><strong>{customer.appointmentCount}</strong><small>{customer.appointmentCount === 1 ? "cita" : "citas"}</small></span>
             </button>
           ))}
           {!loading && !customers.length ? <div className="empty-state compact"><strong>Sin resultados</strong><span>Prueba otra búsqueda.</span></div> : null}
