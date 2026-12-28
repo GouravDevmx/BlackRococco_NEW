@@ -88,15 +88,14 @@ describeDb("manual deposit and appointment status", () => {
     await expect(confirmManualPayment({ appointmentId: appointment.id, method: "TRANSFER", actor: staffActor })).rejects.toMatchObject({ status: 409 });
   });
 
-  it("cancelling a paid visit leaves the refund pending until management marks it returned", async () => {
+  it("1.17: cancelling a paid visit never refunds: the anticipo stays with her and there is nothing to return", async () => {
     const appointment = await pendingBooking();
     await confirmManualPayment({ appointmentId: appointment.id, method: "CASH", actor: staffActor });
     await cancelAppointmentByStaff({ appointmentId: appointment.id, reason: "La clienta no puede venir", actor: staffActor });
-    expect((await reload(appointment.id)).paymentStatus).toBe("REFUND_PENDING");
-    await markRefundComplete({ appointmentId: appointment.id, actor: staffActor });
-    const refunded = await reload(appointment.id);
-    expect(refunded.paymentStatus).toBe("REFUNDED");
-    expect(refunded.payments[0].refundedAt).not.toBeNull();
+    const cancelled = await reload(appointment.id);
+    expect(cancelled).toMatchObject({ status: "CANCELLED", paymentStatus: "PAID" });
+    expect(cancelled.payments[0]).toMatchObject({ status: "PAID", refundedAt: null });
+    expect(cancelled.customer.anticipoPaid).toBe(true);
     await expect(markRefundComplete({ appointmentId: appointment.id, actor: staffActor })).rejects.toMatchObject({ code: "NO_PENDING_REFUND" });
     await expect(markRefundComplete({ appointmentId: appointment.id, actor: { ...staffActor, role: "RECEPTIONIST" } })).rejects.toMatchObject({ status: 403 });
   });

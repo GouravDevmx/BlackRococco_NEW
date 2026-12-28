@@ -36,7 +36,7 @@ describe("smart deposit (NAIL-501)", () => {
 
   it("tells clients which visits pay one", () => {
     expect(smartDepositCondition(smart)).toBe("solo en citas de más de 1 h 30 min o con dos especialistas al mismo tiempo");
-    expect(depositLine(smart)).toBe("Para apartar tu cita pedimos un anticipo del 20% del total, solo en citas de más de 1 h 30 min o con dos especialistas al mismo tiempo; el resto lo pagas en el estudio.");
-    expect(depositLine(percent)).toBe("Para apartar tu cita pedimos un anticipo del 20% del total; el resto lo pagas en el estudio.");
+    expect(depositLine(smart)).toBe("Para confirmar tu cita pedimos un anticipo del 20% del total, solo en citas de más de 1 h 30 min o con dos especialistas al mismo tiempo; tu servicio lo pagas en el estudio.");
+    expect(depositLine(percent)).toBe("Para confirmar tu cita pedimos un anticipo del 20% del total; tu servicio lo pagas en el estudio.");
   });
 });

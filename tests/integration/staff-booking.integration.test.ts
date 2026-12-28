@@ -49,6 +49,9 @@ describeDb("visits booked by the team", () => {
   });
   afterAll(async () => {
     await setDepositRule(0);
+    // 1.17: a client who paid keeps her anticipo, so the next run starts from new clients.
+    await db.appointment.deleteMany({ where: { customer: { phoneE164: { startsWith: "+52331488" } } } });
+    await db.customer.deleteMany({ where: { phoneE164: { startsWith: "+52331488" } } });
     await resetTestScope(prefix);
   });
 

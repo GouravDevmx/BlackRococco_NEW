@@ -103,7 +103,7 @@ describeDb("regression matrix: reschedule and refund follow-up", () => {
     expect(cancelledMove.status).toBe(409);
   });
 
-  it("a paid visit cancelled by the client waits for a refund, staff records it once, and the client sees each state", async () => {
+  it("1.17: a paid visit cancelled on time by the client keeps her anticipo (no refund), and the client sees it cancelled", async () => {
     const { appointment, managementToken } = await book(catalog.depositServiceId, catalog.technicianAId, 780);
     expect(appointment.paymentStatus).toBe("PENDING");
 
@@ -112,20 +112,17 @@ describeDb("regression matrix: reschedule and refund follow-up", () => {
     const paid = await managePost(request("/api/public/appointments/manage", "POST", { managementToken }));
     expect((await paid.json()).appointment).toMatchObject({ status: "CONFIRMED", paymentStatus: "PAID" });
 
-    await cancelAppointmentForCustomer({ managementToken, reason: "No puedo asistir" });
-    const pending = await db.appointment.findUniqueOrThrow({ where: { id: appointment.id }, include: { payments: true } });
-    expect(pending).toMatchObject({ status: "CANCELLED", paymentStatus: "REFUND_PENDING" });
-    expect(pending.payments.map((payment) => payment.status)).toEqual(["REFUND_PENDING"]);
+    const cancelled = await cancelAppointmentForCustomer({ managementToken, reason: "No puedo asistir" });
+    expect(cancelled.refundPending).toBe(false);
+    const after = await db.appointment.findUniqueOrThrow({ where: { id: appointment.id }, include: { payments: true, customer: true } });
+    expect(after).toMatchObject({ status: "CANCELLED", paymentStatus: "PAID" });
+    expect(after.payments.map((payment) => payment.status)).toEqual(["PAID"]);
+    expect(after.customer).toMatchObject({ anticipoPaid: true, anticipoCents: 10000 });
     const clientView = await (await managePost(request("/api/public/appointments/manage", "POST", { managementToken }))).json();
-    expect(clientView.appointment).toMatchObject({ status: "CANCELLED", paymentStatus: "REFUND_PENDING" });
+    expect(clientView.appointment).toMatchObject({ status: "CANCELLED", paymentStatus: "PAID" });
 
+    // There is nothing to refund.
     const refund = () => paymentPost(request("/api/admin/appointments/payment", "POST", { action: "REFUND", id: appointment.id }));
-    expect((await refund()).status).toBe(200);
-    expect((await refund()).status).toBeGreaterThanOrEqual(400); // a second refund is refused
-    const done = await db.appointment.findUniqueOrThrow({ where: { id: appointment.id }, include: { payments: true } });
-    expect(done.paymentStatus).toBe("REFUNDED");
-    expect(done.payments.map((payment) => payment.status)).toEqual(["REFUNDED"]);
-    const finalView = await (await managePost(request("/api/public/appointments/manage", "POST", { managementToken }))).json();
-    expect(finalView.appointment.paymentStatus).toBe("REFUNDED");
+    expect((await refund()).status).toBe(409);
   });
 });

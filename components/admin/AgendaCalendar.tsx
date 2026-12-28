@@ -191,18 +191,27 @@ function BlockButton({ block, selected, onSelect, showTechnician, style, colors,
       onMouseEnter={() => onLink?.(appointment.id)} onMouseLeave={() => onLink?.(null)}
       onFocus={() => onLink?.(appointment.id)} onBlur={() => onLink?.(null)}
       data-appointment={appointment.id}
-      aria-label={`${clock(block.start)} a ${clock(block.end)}, ${appointment.customer.name}, ${block.serviceName}, ${block.technicianName}${shared ? `, misma cita: ${partnerLabel(block.partners)}` : ""}, ${statusLabels[appointment.status] || appointment.status}`}
     >
       <i className="cal-status" aria-hidden="true" />
-      <span className="cal-time">{clock(block.start)}–{clock(block.end)}{showTechnician ? ` · ${block.technicianName}` : ""}</span>
-      <strong>{appointment.customer.name}</strong>
-      {showService ? <span className="cal-service">{block.serviceName}</span> : null}
+      <span className="cal-time">{clock(block.start)}–{clock(block.end)}{showTechnician ? ` · ${block.technicianName}` : ""}</span>{" "}
+      <strong>{appointment.customer.name}</strong>{" "}
+      {showService ? <><span className="cal-service">{block.serviceName}</span>{" "}</> : null}
       {showShared || flag ? (
         <span className="cal-tags">
           {showShared ? <span className="cal-shared"><svg aria-hidden="true" viewBox="0 0 16 16" width="11" height="11"><path d="M6.5 9.5l3-3M5 11a2.1 2.1 0 0 1 0-3l1.5-1.5M11 5a2.1 2.1 0 0 1 0 3L9.5 9.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg><b>{partnerLabel(block.partners)}</b></span> : null}
-          {flag ? <span className="cal-flag">{flag}</span> : null}
+          {/* The leading space keeps "Juntas con Camila Anticipo pendiente" apart for assistive tech; it never shows. */}
+          {flag ? <span className="cal-flag">{showShared ? ` ${flag}` : flag}</span> : null}
         </span>
       ) : null}
+      {/* What the block has no room to show, for screen readers (the name comes from the visible text). */}
+      <span className="sr-only">
+        {[
+          ...(showService ? [] : [block.serviceName]),
+          ...(showTechnician ? [] : [block.technicianName]),
+          ...(shared && !showShared ? [`misma cita: ${partnerLabel(block.partners)}`] : []),
+          statusLabels[appointment.status] || appointment.status,
+        ].map((part) => `, ${part}`).join("")}
+      </span>
     </button>
   );
 }
@@ -534,8 +543,11 @@ export function AgendaWeek({ start, timezone, locale, technicians, appointments,
       <div className="cal-head">
         <span className="cal-corner" />
         {days.map((day) => (
-          <button type="button" key={day} className={`cal-col-head ${now?.day === day ? "today" : ""}`} onClick={() => onOpenDay(day)} aria-label={`Ver el ${title(day)}`}>
-            {title(day)}<small>{blocks.filter((block) => block.day === day && block.appointment.status !== "CANCELLED").length || ""}</small>
+          <button type="button" key={day} className={`cal-col-head ${now?.day === day ? "today" : ""}`} onClick={() => onOpenDay(day)}>
+            <span className="sr-only">Ver el </span>{title(day)}{(() => {
+              const count = blocks.filter((block) => block.day === day && block.appointment.status !== "CANCELLED").length;
+              return count ? <small><span className="sr-only">, </span>{count}<span className="sr-only"> {count === 1 ? "cita" : "citas"}</span></small> : <small />;
+            })()}
           </button>
         ))}
       </div>

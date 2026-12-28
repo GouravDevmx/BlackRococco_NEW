@@ -65,6 +65,8 @@ export function publicAppointmentDto(appointment: AppointmentRecord, settings: S
     endAt: appointment.endAt.toISOString(),
     totalPriceCents: appointment.bookedPriceCents,
     totalDepositCents: appointment.bookedDepositCents,
+    /** 1.17: confirmed with the anticipo she already left (nothing to pay now). */
+    coveredByAnticipo: appointment.coveredByAnticipo,
     /** The client still has to transfer the deposit, before paymentDueAt. */
     depositDue: Boolean(awaitingDeposit && (!appointment.paymentExpiresAt || appointment.paymentExpiresAt > now)),
     paymentDueAt: awaitingDeposit ? appointment.paymentExpiresAt?.toISOString() ?? null : null,
@@ -122,7 +124,16 @@ export function adminAppointmentDto(appointment: AppointmentRecord, viewer: { ro
       birthMonth: appointment.customer.birthMonth,
       birthDay: appointment.customer.birthDay,
       registered: Boolean(appointment.customer.registeredAt),
+      /** 1.17: her anticipo (yes/no) and the optional profile the team keeps. */
+      anticipoPaid: appointment.customer.anticipoPaid,
+      anticipoCents: appointment.customer.anticipoCents,
+      favoriteDrink: appointment.customer.favoriteDrink,
+      nailShape: appointment.customer.nailShape,
+      nailLength: appointment.customer.nailLength,
+      favoriteColors: appointment.customer.favoriteColors,
+      styleNotes: appointment.customer.styleNotes,
     },
+    coveredByAnticipo: appointment.coveredByAnticipo,
     service: { id: appointment.serviceId, ...serviceSummary(appointment) },
     technician: {
       id: appointment.technician.id,

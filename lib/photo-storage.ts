@@ -101,3 +101,91 @@ export async function deletePhotos(paths: string[]) {
     cache: "no-store",
   }).catch((error) => console.error("PHOTO_DELETE_FAILED", { error }));
 }
+
+/**
+ * 1.17: before/after photos of a client's visit. They are personal, so they live in a second,
+ * private bucket (created on the first upload) and are shown to staff only through links
+ * that expire after an hour.
+ */
+const CLIENT_BUCKET = process.env.SUPABASE_CLIENT_PHOTO_BUCKET?.trim() || "client-photos";
+export const MAX_PHOTOS_PER_VISIT = 8;
+const SIGNED_SECONDS = 3600;
+
+async function createClientBucket() {
+  const response = await fetch(`${storageUrl()}/storage/v1/bucket`, {
+    method: "POST",
+    headers: headers("application/json"),
+    body: JSON.stringify({ id: CLIENT_BUCKET, name: CLIENT_BUCKET, public: false, file_size_limit: MAX_PHOTO_BYTES, allowed_mime_types: Object.keys(TYPES) }),
+    signal: AbortSignal.timeout(20_000),
+    cache: "no-store",
+  });
+  // "already exists" (409, or 400 with that message) means another upload created it first.
+  if (!response.ok && response.status !== 409) {
+    const body = (await response.text()).slice(0, 300);
+    if (!/already exists|duplicate/i.test(body)) console.error("CLIENT_BUCKET_CREATE_FAILED", { status: response.status, body });
+  }
+}
+
+/** Stores a visit photo in the private bucket and returns its path. */
+export async function uploadClientPhoto(folder: string, bytes: Uint8Array, type: PhotoType) {
+  assertReady();
+  const path = `${folder}/${randomUUID()}.${TYPES[type]}`;
+  const send = () => fetch(`${storageUrl()}/storage/v1/object/${CLIENT_BUCKET}/${path}`, {
+    method: "POST",
+    headers: { ...headers(type), "cache-control": "3600", "x-upsert": "false" },
+    body: Buffer.from(bytes),
+    signal: AbortSignal.timeout(20_000),
+    cache: "no-store",
+  });
+  let response = await send();
+  if (!response.ok) {
+    const body = (await response.text()).slice(0, 300);
+    if (/bucket not found|not_found|404/i.test(body) || response.status === 404) {
+      await createClientBucket();
+      response = await send();
+      if (!response.ok) console.error("CLIENT_PHOTO_UPLOAD_FAILED", { status: response.status, body: (await response.text()).slice(0, 300) });
+    } else {
+      console.error("CLIENT_PHOTO_UPLOAD_FAILED", { status: response.status, body });
+    }
+    if (!response.ok) throw new AppError("No se pudo guardar la foto. Intenta de nuevo.", 502, "PHOTO_UPLOAD_FAILED");
+  }
+  return path;
+}
+
+/** Links that open each private photo for an hour; a photo whose link fails gets null. */
+export async function clientPhotoUrls(paths: string[]): Promise<Map<string, string | null>> {
+  const urls = new Map<string, string | null>(paths.map((path) => [path, null]));
+  if (!paths.length || !photoStorageReady()) return urls;
+  try {
+    const response = await fetch(`${storageUrl()}/storage/v1/object/sign/${CLIENT_BUCKET}`, {
+      method: "POST",
+      headers: headers("application/json"),
+      body: JSON.stringify({ expiresIn: SIGNED_SECONDS, paths }),
+      signal: AbortSignal.timeout(10_000),
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      console.error("CLIENT_PHOTO_SIGN_FAILED", { status: response.status });
+      return urls;
+    }
+    const signed = (await response.json()) as { path?: string | null; signedURL?: string | null; error?: string | null }[];
+    for (const item of Array.isArray(signed) ? signed : []) {
+      if (item.path && item.signedURL && urls.has(item.path)) urls.set(item.path, encodeURI(`${storageUrl()}/storage/v1${item.signedURL}`));
+    }
+  } catch (error) {
+    console.error("CLIENT_PHOTO_SIGN_FAILED", { error });
+  }
+  return urls;
+}
+
+/** Best effort, as for the public photos. */
+export async function deleteClientPhotos(paths: string[]) {
+  if (!paths.length || !photoStorageReady()) return;
+  await fetch(`${storageUrl()}/storage/v1/object/${CLIENT_BUCKET}`, {
+    method: "DELETE",
+    headers: headers("application/json"),
+    body: JSON.stringify({ prefixes: paths }),
+    signal: AbortSignal.timeout(20_000),
+    cache: "no-store",
+  }).catch((error) => console.error("CLIENT_PHOTO_DELETE_FAILED", { error }));
+}

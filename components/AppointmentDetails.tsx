@@ -76,8 +76,8 @@ export default function AppointmentDetails({
       appointment.paymentDueAt &&
       (closedFor === appointment.serverNow || Date.parse(appointment.serverNow) >= Date.parse(appointment.paymentDueAt)),
   );
+  // 1.17: the anticipo is never taken off the bill; the service is paid in full at the salon.
   const netPrice = appointment.totalPriceCents;
-  const balance = Math.max(0, netPrice - appointment.totalDepositCents);
   const expiredUnpaid = appointment.status === "CANCELLED" && /falta de pago/i.test(appointment.cancellationReason || "");
   // 1.16 (GS, 27 Dec 22:38): a short summary — when, what, total, the next step. Who does each
   // service is decided at the salon, so it isn't shown here.
@@ -121,7 +121,7 @@ export default function AppointmentDetails({
       {appointment.depositDue && !deadlinePassed ? (
         <div className="notice notice-warm payment-due">
           <strong>Paga el anticipo de {salonMoney(appointment.totalDepositCents)} para confirmar tu cita</strong>
-          <p>{appointment.paymentDueAt ? <>Antes del <b>{shortFormatter.format(new Date(appointment.paymentDueAt))}</b>; si no llega, el horario se libera.</> : "Pregúntanos hasta cuándo puedes pagarlo."}{balance > 0 ? ` El resto, ${salonMoney(balance)}, lo pagas en el salón.` : ""}</p>
+          <p>{appointment.paymentDueAt ? <>Antes del <b>{shortFormatter.format(new Date(appointment.paymentDueAt))}</b>; si no llega, el horario se libera.</> : "Pregúntanos hasta cuándo puedes pagarlo."}{netPrice > 0 ? ` En el salón pagas el total, ${salonMoney(netPrice)}.` : ""}</p>
           <p className="vs-how">{appointment.manualPaymentInstructions || "El estudio te enviará los datos para pagarlo."}</p>
           {paymentContact.kind !== "none"
             ? <a className="button small" href={paymentContact.href} target="_blank" rel="noreferrer">{paymentContact.kind === "whatsapp" ? "Pedir los datos por WhatsApp" : "Llamar al estudio"}</a>
@@ -136,10 +136,10 @@ export default function AppointmentDetails({
         </div>
       ) : null}
       {atOrBeforeVisit && appointment.paymentStatus === "PAID" ? (
-        <p className="vs-paid">Anticipo recibido: {salonMoney(appointment.totalDepositCents)}{balance > 0 ? ` · en el salón pagas ${salonMoney(balance)}` : ""}</p>
+        <p className="vs-paid">Anticipo recibido: {salonMoney(appointment.totalDepositCents)}{netPrice > 0 ? ` · en el salón pagas ${salonMoney(netPrice)}` : ""}</p>
       ) : null}
       {atOrBeforeVisit && appointment.paymentStatus === "NOT_REQUIRED" && netPrice > 0 ? (
-        <p className="vs-paid">Sin anticipo: pagas {salonMoney(netPrice)} en el salón.</p>
+        <p className="vs-paid">En el salón pagas {salonMoney(netPrice)}.</p>
       ) : null}
       {expiredUnpaid ? (
         <div className="notice"><strong>El plazo para pagar el anticipo venció y liberamos el horario.</strong><p><a className="text-link" href="/booking">Reservar de nuevo</a></p></div>

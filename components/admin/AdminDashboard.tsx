@@ -111,7 +111,7 @@ export default function AdminDashboard({
         {tab === "services" && canManage ? <AdminCatalog locale={locale} currency={currency} /> : null}
         {tab === "gallery" && canManage ? <AdminGallery /> : null}
         {tab === "team" && canManage ? <AdminTeam locale={locale} timezone={timezone} /> : null}
-        {tab === "customers" && user.role !== "TECHNICIAN" ? <AdminCustomers locale={locale} timezone={timezone} /> : null}
+        {tab === "customers" && user.role !== "TECHNICIAN" ? <AdminCustomers locale={locale} timezone={timezone} currency={currency} /> : null}
         {tab === "settings" && canManage ? <AdminSettingsPanel /> : null}
         {tab === "staff" && user.role === "OWNER" ? <AdminStaff /> : null}
       </section>

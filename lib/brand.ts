@@ -147,10 +147,10 @@ export function faqItems(cancellationCutoffHours: number | null, deposit?: strin
     {
       q: "¿Tengo que dejar anticipo?",
       a: deposit
-        ? `${deposit} Ves el monto exacto y el plazo para pagarlo antes de reservar, y se descuenta del total. Tu cita queda confirmada cuando lo recibimos.`
+        ? `${deposit} Ves el monto exacto y el plazo para pagarlo antes de reservar. Tu cita queda confirmada cuando lo recibimos, y el anticipo se queda para tus próximas citas.`
         : deposit === null
           ? "No pedimos anticipo: reservas en línea y pagas tu servicio en el estudio."
-          : "Si tu cita lo requiere, ves el monto y el plazo para pagarlo antes de reservar, y se descuenta del total.",
+          : "Si tu cita lo requiere, ves el monto y el plazo para pagarlo antes de reservar. El anticipo se queda para tus próximas citas.",
     },
     {
       q: "¿Necesito crear una cuenta?",

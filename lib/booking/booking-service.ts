@@ -48,8 +48,9 @@ export type CreateBookingInput = {
 
 /**
  * Books a visit. With a deposit the visit waits as PENDING until staff confirm
- * the transfer (or it expires after paymentHoldMinutes); without one it is
- * CONFIRMED at once. Retrying with the same idempotency key returns the same visit.
+ * the transfer (or it expires after paymentHoldMinutes); without one, or when the
+ * client already has her anticipo (1.17), it is CONFIRMED at once. Retrying with
+ * the same idempotency key returns the same visit.
  */
 export async function createBooking(input: CreateBookingInput) {
   const name = input.name.trim().replace(/\s+/g, " ");
@@ -112,7 +113,9 @@ export async function createBooking(input: CreateBookingInput) {
       });
 
       const waived = "waiveDeposit" in input && input.waiveDeposit === true;
-      const depositCents = waived ? 0 : plan.totalDepositCents;
+      // 1.17: she already left her anticipo, so this cita is confirmed without a new one.
+      const onFile = customer.anticipoPaid && plan.totalDepositCents > 0;
+      const depositCents = waived || onFile ? 0 : plan.totalDepositCents;
       const requiresPayment = depositCents > 0;
       const createdByStaffId = "createdByStaffId" in input ? input.createdByStaffId : null;
       const primary = plan.items[0];
@@ -135,6 +138,7 @@ export async function createBooking(input: CreateBookingInput) {
           status: requiresPayment ? "PENDING" : "CONFIRMED",
           paymentStatus: requiresPayment ? "PENDING" : "NOT_REQUIRED",
           paymentExpiresAt: requiresPayment ? new Date(now.getTime() + plan.settings.paymentHoldMinutes * 60_000) : null,
+          coveredByAnticipo: onFile,
           notes,
           items: {
             create: plan.items.map((item) => ({
@@ -148,7 +152,7 @@ export async function createBooking(input: CreateBookingInput) {
               // The service's own share; its extras are kept apart, as sold.
               bookedPriceCents: item.priceCents - item.extrasPriceCents,
               bookedDurationMinutes: item.durationMinutes,
-              bookedDepositCents: waived ? 0 : item.depositCents,
+              bookedDepositCents: waived || onFile ? 0 : item.depositCents,
               bookedBundleName: item.bundleName,
               bufferMinutes: item.bufferMinutes,
               extraIds: item.extras.map((extra) => extra.id),
@@ -162,7 +166,11 @@ export async function createBooking(input: CreateBookingInput) {
               toStatus: requiresPayment ? "PENDING" : "CONFIRMED",
               actorStaffId: createdByStaffId,
               actorLabel: createdByStaffId ? "Personal del salón" : "Cliente",
-              reason: requiresPayment ? "Visita creada; depósito pendiente." : waived ? "Visita creada por el salón sin anticipo." : "Visita creada sin depósito requerido.",
+              reason: requiresPayment
+                ? "Visita creada; depósito pendiente."
+                : onFile
+                  ? "Visita creada; confirmada con su anticipo."
+                  : waived ? "Visita creada por el salón sin anticipo." : "Visita creada sin depósito requerido.",
             },
           },
           ...(requiresPayment ? { payments: { create: { amountCents: depositCents, status: "PENDING" } } } : {}),

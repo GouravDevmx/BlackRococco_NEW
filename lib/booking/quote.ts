@@ -14,6 +14,7 @@ export type BookingQuote = {
   currency: string;
   totalCents: number;
   depositCents: number;
+  /** 1.17: what she pays at the salon: the whole total (the anticipo is not taken off). */
   balanceCents: number;
   /** Minutes the client will have, after booking, to pay the deposit. */
   paymentHoldMinutes: number;
@@ -61,7 +62,7 @@ export function quoteFor(holdTokenHash: string, plan: ValidatedVisitPlan, holdEx
     currency: plan.settings.currency,
     totalCents: plan.totalPriceCents,
     depositCents: plan.totalDepositCents,
-    balanceCents: plan.totalPriceCents - plan.totalDepositCents,
+    balanceCents: plan.totalPriceCents,
     paymentHoldMinutes: plan.settings.paymentHoldMinutes,
     holdExpiresAt: holdExpiresAt.toISOString(),
     items: plan.items.map((item) => ({

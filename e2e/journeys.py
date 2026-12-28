@@ -438,7 +438,7 @@ def main():
             expect(guest.locator(".hold-banner")).to_contain_text("Tu horario sigue apartado")
         _()
 
-        @step("Her details step shows the exact total, the deposit and what she pays at the salon")
+        @step("Her details step shows the exact total (paid at the salon) and the anticipo that confirms the cita")
         def _():
             guest.get_by_label("Nombre completo").fill(GUEST["name"])
             guest.get_by_label("Teléfono", exact=True).fill(GUEST["phone"])
@@ -446,7 +446,9 @@ def main():
             expect(guest.locator(".bk-together")).to_contain_text("Manos y Pies al mismo tiempo: 1 h 15 min en total")
             expect(guest.get_by_test_id("final-total")).to_have_text("$1,000.50")
             expect(guest.get_by_test_id("deposit-due")).to_have_text("$300")
-            expect(guest.get_by_test_id("balance-due")).to_have_text("$700.50")
+            # 1.17: the anticipo is not taken off; the whole total is paid at the salon.
+            expect(guest.locator(".price-summary .total")).to_contain_text("lo pagas en el salón")
+            expect(guest.get_by_test_id("balance-due")).to_have_count(0)
             button = guest.get_by_role("button", name="Reservar y pagar anticipo")
             expect(button).to_be_disabled()
             guest.locator(".policy-check input").check()
@@ -579,7 +581,7 @@ def main():
             assert sql(f"select method from \"Payment\" p join \"Appointment\" a on a.id=p.\"appointmentId\" join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='{GUEST['e164']}'") == "TRANSFER"
         _()
 
-        @step("She cancels from her link; the refund waits for the owner, who records it once")
+        @step("She cancels on time from her link: no refund, her anticipo stays for her next cita (1.17)")
         def _():
             guest.get_by_role("button", name="Cancelar visita").click()
             guest.get_by_role("button", name="No, conservarla").click()
@@ -587,13 +589,10 @@ def main():
             guest.get_by_role("button", name="Cancelar visita").click()
             guest.get_by_role("button", name="Sí, cancelar").click()
             expect(guest.locator('[data-testid="status-banner"]')).to_contain_text("Cita cancelada", timeout=15000)
-            expect(guest.get_by_text("Tu reembolso está en proceso.")).to_be_visible()
-            open_in_agenda(tuesday, GUEST["name"])
-            owner.locator(".detail-panel").get_by_role("button", name="Confirmar reembolso").click()
-            # Asked inside the panel (1.14.1), not in a browser pop-up.
-            owner.locator(".detail-panel").get_by_role("group", name="Confirmar reembolso").get_by_role("button", name="Ya lo devolví").click()
-            expect(owner.locator(".detail-panel").get_by_role("button", name="Confirmar reembolso")).to_have_count(0, timeout=15000)
-            assert sql(f"select a.\"paymentStatus\" from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='{GUEST['e164']}'") == "REFUNDED"
+            expect(guest.get_by_text("reembolso")).to_have_count(0)
+            # A cancelled visit leaves the calendar (nothing waits for a refund any more).
+            assert sql(f"select a.\"paymentStatus\" from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='{GUEST['e164']}'") == "PAID"
+            assert sql(f"select \"anticipoPaid\" from \"Customer\" where \"phoneE164\"='{GUEST['e164']}'") == "t"
         _()
 
         # ---------------- Journey 4: "Mi cuenta" ----------------
@@ -638,10 +637,54 @@ def main():
             guest.locator(".policy-check input").check()
             guest.get_by_role("button", name=BOOK_BUTTON).click()
             guest.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
+            # 1.17: she already left her anticipo, so this cita is confirmed at once, with nothing to pay now.
+            expect(guest.locator('[data-testid="status-banner"]')).to_contain_text("Cita confirmada", timeout=15000)
+            expect(guest.locator(".payment-due")).to_have_count(0)
             open_in_agenda(friday, GUEST["name"])
             expect(owner.locator(".detail-panel")).to_contain_text("Sensible a acrilatos")
+            expect(owner.locator(".detail-panel")).to_contain_text("Con su anticipo")
+            expect(owner.locator(".detail-panel").get_by_test_id("anticipo-chip")).to_have_text(re.compile(r"^Anticipo pagado · \$300"))
             guest.goto(f"{BASE}/customer")
             expect(guest.locator("section", has=guest.get_by_role("heading", name="Próximas citas"))).to_contain_text("Gelish con diseño", timeout=15000)
+        _()
+
+        @step("1.17: “No asistió” comes with “Quitar su anticipo” ticked and its note; Clientes keeps the record, her profile and history")
+        def _():
+            panel = owner.locator(".detail-panel")
+            panel.get_by_role("button", name="No asistió").click()
+            ask = panel.get_by_role("group", name="Marcar no asistió")
+            expect(ask.get_by_label("Quitar su anticipo")).to_be_checked()
+            expect(ask.get_by_label("Por qué se quita")).to_have_value(re.compile(r"^No asistió a su cita del \d+ \w+\.$"))
+            shot(owner, "08c-no-show-anticipo")
+            ask.get_by_role("button", name="Marcar no asistió").click()
+            expect(panel.get_by_test_id("anticipo-chip")).to_have_text("Sin anticipo", timeout=15000)
+            assert sql(f"select \"anticipoPaid\" from \"Customer\" where \"phoneE164\"='{GUEST['e164']}'") == "f"
+            owner.keyboard.press("Escape")
+            tab("Clientes")
+            owner.locator(".filter-search input").fill("Mariana")
+            owner.locator(".filter-bar").get_by_role("button", name="Buscar").click()
+            owner.locator(".list-row", has_text=GUEST["name"]).first.click()
+            detail = owner.locator(".customer-detail")
+            expect(detail.get_by_label("Anticipo pagado")).not_to_be_checked(timeout=15000)
+            detail.locator(".anticipo-history summary").click()
+            expect(detail.locator(".anticipo-history")).to_contain_text("Quitado")
+            expect(detail.locator(".anticipo-history")).to_contain_text("No asistió a su cita del")
+            expect(detail.locator(".anticipo-history")).to_contain_text("Recibido por transferencia")
+            detail.get_by_role("button", name="Editar").click()
+            detail.get_by_label("Bebida preferida").fill("Capuchino")
+            detail.get_by_role("button", name="Almendra").click()
+            detail.get_by_role("button", name="Media").click()
+            detail.get_by_label("Estilo y gustos").fill("Diseños finos, tonos nude")
+            detail.get_by_role("button", name="Guardar perfil").click()
+            expect(detail.get_by_text("Perfil guardado.")).to_be_visible(timeout=15000)
+            expect(detail.locator(".cp-rows")).to_contain_text("Capuchino")
+            expect(detail.locator(".history")).to_contain_text("Gelish con diseño")
+            shot(owner, "08d-clientes-perfil")
+            # Ticking it by hand (she paid at the salon) asks nothing more than an optional note.
+            detail.get_by_label("Anticipo pagado").check()
+            detail.get_by_role("group", name="Marcar anticipo pagado").get_by_role("button", name="Marcar como pagado").click()
+            expect(detail.get_by_text("Anticipo marcado como pagado.")).to_be_visible(timeout=15000)
+            assert sql(f"select \"anticipoPaid\" || ':' || coalesce(\"favoriteDrink\", '') from \"Customer\" where \"phoneE164\"='{GUEST['e164']}'") == "true:Capuchino"
         _()
 
         @step("Logging out and back in takes a new code; an unknown number gets the same answer")

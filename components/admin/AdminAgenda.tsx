@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLoad } from "@/lib/use-load";
 import { adminApi, money, paymentLabels, statusLabels } from "./api";
 import AdminClientCare from "./AdminClientCare";
+import VisitPhotos from "./VisitPhotos";
 import { AppointmentMessages } from "./AdminMessages";
 import { AgendaDay, AgendaLegend, AgendaWeek, addDays, localDay, technicianColors, weekStart, type ColorBy, type DragMove, type MoveCheck } from "./AgendaCalendar";
 import NewVisit from "./NewVisit";
@@ -58,6 +59,11 @@ function appointmentLabel(appointment: AdminAppointment) {
 }
 
 type View = "day" | "week" | "list";
+
+/** 1.17: a cancellation inside the salon's cancellation window counts as late. */
+function insideCutoff(startAt: string, hours: number) {
+  return new Date(startAt).getTime() - Date.now() < hours * 3_600_000;
+}
 
 export default function AdminAgenda({
   today,
@@ -327,12 +333,40 @@ export default function AdminAgenda({
   }
 
   // Cancel, no-show and refund ask inside the panel (no browser pop-ups), for this visit only.
-  const [asking, setAsking] = useState<{ id: string; kind: "CANCELLED" | "NO_SHOW" | "REFUND"; reason: string } | null>(null);
+  // 1.17: with a no-show (or a late cancellation) the box to take away her anticipo comes ticked,
+  // with the note written; staff only confirm, or untick it.
+  type Asking = { id: string; kind: "CANCELLED" | "NO_SHOW" | "REFUND"; reason: string; removeAnticipo?: boolean; anticipoNote?: string };
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [cutoffHours, setCutoffHours] = useState(48);
+  const loadCutoff = useCallback(async () => {
+    const data = await adminApi<{ settings: { cancellationCutoffHours: number } }>("/api/admin/settings").catch(() => null);
+    if (data) setCutoffHours(data.settings.cancellationCutoffHours);
+  }, []);
+  useLoad(loadCutoff);
+  const canTouchAnticipo = role !== "TECHNICIAN";
+  function askFor(kind: "CANCELLED" | "NO_SHOW") {
+    if (!selected) return;
+    const late = insideCutoff(selected.startAt, cutoffHours);
+    const day = new Intl.DateTimeFormat(locale, { timeZone: timezone, day: "numeric", month: "short" }).format(new Date(selected.startAt)).replace(".", "");
+    const offer = canTouchAnticipo && Boolean(selected.customer.anticipoPaid);
+    setAsking({
+      id: selected.id,
+      kind,
+      reason: "",
+      removeAnticipo: offer && (kind === "NO_SHOW" || late),
+      anticipoNote: offer ? (kind === "NO_SHOW" ? `No asistió a su cita del ${day}.` : late ? `Canceló tarde su cita del ${day}.` : `Canceló su cita del ${day}.`) : "",
+    });
+  }
   async function changeStatus(nextStatus: string, given?: string) {
     if (!selected) return;
     let reason = "";
     if ((nextStatus === "CANCELLED" || nextStatus === "NO_SHOW") && given === undefined) {
-      setAsking({ id: selected.id, kind: nextStatus, reason: "" });
+      askFor(nextStatus);
+      return;
+    }
+    const removing = asking && asking.id === selected.id && asking.removeAnticipo ? { removeAnticipo: true, anticipoNote: asking.anticipoNote?.trim() ?? "" } : {};
+    if ("removeAnticipo" in removing && !removing.anticipoNote) {
+      setError("Escribe por qué se quita el anticipo.");
       return;
     }
     if (given !== undefined) {
@@ -350,11 +384,11 @@ export default function AdminAgenda({
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: selected.id, status: nextStatus, reason }),
+          body: JSON.stringify({ id: selected.id, status: nextStatus, reason, ...removing }),
         },
       );
       replace(data.appointment);
-      showNotice("Estado actualizado.");
+      showNotice("removeAnticipo" in removing ? "Estado actualizado. Se quitó su anticipo." : "Estado actualizado.");
       onMessagesChanged?.();
     } catch (reasonValue) {
       setError(userMessage(reasonValue, "No se pudo actualizar la cita."));
@@ -636,10 +670,10 @@ export default function AdminAgenda({
               <div><dt>Total</dt><dd>{money(selected.service.priceCents, locale, currency)}</dd></div>
               <div><dt>Teléfono</dt><dd><a href={`tel:${selected.customer.phoneE164 || selected.customer.phone}`}>{selected.customer.phone}</a></dd></div>
               <div><dt>Correo</dt><dd>{selected.customer.email || "No registrado"}</dd></div>
-              <div><dt>Pago</dt><dd>{paymentLabels[selected.paymentStatus] || selected.paymentStatus}{selected.payment ? ` · ${money(selected.payment.amountCents, locale, currency)}` : ""}</dd></div>
+              <div><dt>Pago</dt><dd>{selected.coveredByAnticipo ? "Con su anticipo" : `${paymentLabels[selected.paymentStatus] || selected.paymentStatus}${selected.payment ? ` · ${money(selected.payment.amountCents, locale, currency)}` : ""}`}</dd></div>
             </dl>
 
-            <AdminClientCare appointment={selected} />
+            <AdminClientCare appointment={selected} locale={locale} currency={currency} />
 
             <section className="visit-segments">
               <h4>Servicios de la visita</h4>
@@ -688,6 +722,8 @@ export default function AdminAgenda({
                 onOther={(appointment) => { replace(appointment); showNotice("La siguiente cita pasó a otra especialista."); }} />
             ) : null}
 
+            {["CONFIRMED", "CHECKED_IN", "IN_SERVICE", "COMPLETED"].includes(selected.status) ? <VisitPhotos key={`photos-${selected.id}`} appointmentId={selected.id} clientName={selected.customer.name} /> : null}
+
             {selected.notes ? <div className="notice"><strong>Notas</strong><p>{selected.notes}</p></div> : null}
             {selected.cancellationReason ? <div className="notice"><strong>Motivo de cancelación</strong><p>{selected.cancellationReason}</p></div> : null}
 
@@ -720,11 +756,23 @@ export default function AdminAgenda({
                   {asking.kind === "REFUND" ? (
                     <p>Confírmalo solo después de devolver el dinero a la clienta.</p>
                   ) : (
-                    <label>{asking.kind === "CANCELLED" ? "Motivo de cancelación" : "Nota sobre la inasistencia (opcional)"}
-                      <input value={asking.reason} autoFocus maxLength={300} onChange={(event) => setAsking({ ...asking, reason: event.target.value })}
-                        onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void changeStatus(asking.kind, asking.reason); } }}
-                        placeholder={asking.kind === "CANCELLED" ? "Por ejemplo, cambio de planes" : ""} />
-                    </label>
+                    <>
+                      <label>{asking.kind === "CANCELLED" ? "Motivo de cancelación" : "Nota sobre la inasistencia (opcional)"}
+                        <input value={asking.reason} autoFocus maxLength={300} onChange={(event) => setAsking({ ...asking, reason: event.target.value })}
+                          onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void changeStatus(asking.kind, asking.reason); } }}
+                          placeholder={asking.kind === "CANCELLED" ? "Por ejemplo, cambio de planes" : ""} />
+                      </label>
+                      {canTouchAnticipo && selected.customer.anticipoPaid ? (
+                        <div className="anticipo-remove">
+                          <label className="checkbox-line"><input type="checkbox" checked={Boolean(asking.removeAnticipo)} onChange={(event) => setAsking({ ...asking, removeAnticipo: event.target.checked })} /><span>Quitar su anticipo</span></label>
+                          {asking.removeAnticipo ? (
+                            <label>Por qué se quita
+                              <input value={asking.anticipoNote ?? ""} maxLength={300} onChange={(event) => setAsking({ ...asking, anticipoNote: event.target.value })} />
+                            </label>
+                          ) : <small className="muted">Su anticipo se queda para su próxima cita.</small>}
+                        </div>
+                      ) : null}
+                    </>
                   )}
                   <div className="action-row">
                     {asking.kind === "REFUND"

@@ -345,7 +345,24 @@ model Customer {
   registeredAt        DateTime?
   sessionsRevokedAt   DateTime?
   phoneVerifiedAt     DateTime?
+  /// 1.17 (GS, 27 Dec): the anticipo is one yes/no per client. Ticked when staff confirm her
+  /// payment; while ticked, her new citas are confirmed at once. Staff untick it, with a note,
+  /// after a no-show or a late cancellation. It is never taken off the bill.
+  anticipoPaid        Boolean                 @default(false)
+  /// What she left (for the record only; there is no partial anticipo).
+  anticipoCents       Int                     @default(0)
+  anticipoChangedAt   DateTime?
+  /// 1.17: optional profile, kept by the team (for better service and, later, recommendations).
+  favoriteDrink       String?
+  nailShape           String?
+  nailLength          String?
+  favoriteColors      String?
+  styleNotes          String?
+  /// She agreed that her before/after photos may be used to improve the service.
+  photoConsent        Boolean                 @default(false)
   appointments        Appointment[]
+  anticipoEvents      CustomerAnticipoEvent[]
+  visitPhotos         VisitPhoto[]
   waitlist            WaitlistEntry[]
   authChallenges      CustomerAuthChallenge[]
   createdAt           DateTime                @default(now())
@@ -381,6 +398,8 @@ model Appointment {
   cancellationReason    String?
   cancellationSource    CancellationSource?
   cancelledAt           DateTime?
+  /// 1.17: confirmed without a new payment because the client already had her anticipo.
+  coveredByAnticipo     Boolean                    @default(false)
   customer              Customer                   @relation(fields: [customerId], references: [id])
   service               Service                    @relation(fields: [serviceId], references: [id])
   technician            Technician                 @relation(fields: [technicianId], references: [id])
@@ -390,6 +409,7 @@ model Appointment {
   payments              Payment[]
   statusHistory         AppointmentStatusHistory[]
   notifications         NotificationOutbox[]
+  photos                VisitPhoto[]
   createdAt             DateTime                   @default(now())
   updatedAt             DateTime                   @updatedAt
 
@@ -449,6 +469,44 @@ model AppointmentStatusHistory {
   createdAt     DateTime           @default(now())
 
   @@index([appointmentId, createdAt])
+}
+
+/// 1.17: every time a client's anticipo is ticked or unticked: who, when and why.
+model CustomerAnticipoEvent {
+  id            String   @id @default(cuid())
+  customerId    String
+  paid          Boolean
+  amountCents   Int      @default(0)
+  note          String?
+  /// The cita it came from (a payment, a no-show, a cancellation), when there is one.
+  appointmentId String?
+  reference     String?
+  actorStaffId  String?
+  actorLabel    String
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+
+  @@index([customerId, createdAt])
+}
+
+/// 1.17: before and after photos of a visit. Private: kept in a non-public bucket and
+/// shown to staff only through short-lived links.
+model VisitPhoto {
+  id               String      @id @default(cuid())
+  appointmentId    String
+  customerId       String
+  /// BEFORE or AFTER
+  kind             String
+  path             String      @unique
+  width            Int
+  height           Int
+  createdByStaffId String?
+  appointment      Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  customer         Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdAt        DateTime    @default(now())
+
+  @@index([appointmentId, createdAt])
+  @@index([customerId, createdAt])
 }
 
 model Payment {

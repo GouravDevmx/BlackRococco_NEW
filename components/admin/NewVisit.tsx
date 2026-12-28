@@ -8,7 +8,7 @@ import type { AdminAppointment, AdminCategory, AdminExtra, AdminService, AdminSe
 import { localMinutes } from "./AgendaCalendar";
 import { whatsappHref, type MessageItem } from "./AdminMessages";
 
-type Found = { id: string; name: string; phone: string; appointmentCount: number; lastAppointment: { bookedServiceName: string } | null };
+type Found = { id: string; name: string; phone: string; appointmentCount: number; anticipoPaid?: boolean; lastAppointment: { bookedServiceName: string } | null };
 type Deposit = "REQUEST" | "PAID" | "WAIVE";
 
 const length = (total: number) => (total < 60 ? `${total} min` : `${Math.floor(total / 60)} h${total % 60 ? ` ${total % 60} min` : ""}`);
@@ -37,6 +37,8 @@ export default function NewVisit({ services, technicians, today, timezone, local
   const [phone, setPhone] = useState("");
   const [found, setFound] = useState<Found[]>([]);
   const [picked, setPicked] = useState<string>("");
+  // 1.17: the client already left her anticipo, so this cita is confirmed without a new one.
+  const [pickedAnticipo, setPickedAnticipo] = useState(false);
   const [serviceIds, setServiceIds] = useState<string[]>([]);
   // 1.15: the menu's extras, those ticked for each service, and those for the whole visit.
   const [extras, setExtras] = useState<AdminExtra[]>([]);
@@ -82,6 +84,10 @@ export default function NewVisit({ services, technicians, today, timezone, local
     }, 300);
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [name, phone, picked, canPay]);
+
+  const digits = (value: string) => value.replace(/\D/g, "").slice(-10);
+  const typedMatch = digits(phone).length === 10 ? found.find((customer) => digits(customer.phone) === digits(phone)) : undefined;
+  const hasAnticipo = pickedAnticipo || Boolean(typedMatch?.anticipoPaid);
 
   const active = useMemo(() => services.filter((service) => service.active), [services]);
   const chosen = serviceIds.map((id) => active.find((service) => service.id === id)).filter((service): service is AdminService => Boolean(service));
@@ -160,8 +166,8 @@ export default function NewVisit({ services, technicians, today, timezone, local
         body: JSON.stringify({
           items: plan.items.map((item) => ({ position: item.position, serviceId: item.serviceId, technicianId: item.technicianId, startAt: item.startAt, extraIds: item.extraIds ?? [] })),
           name, phone, notes,
-          deposit: canPay && depositRule ? deposit : "REQUEST",
-          ...(deposit === "PAID" ? { paymentMethod: method } : {}),
+          deposit: canPay && depositRule && !hasAnticipo ? deposit : "REQUEST",
+          ...(deposit === "PAID" && !hasAnticipo ? { paymentMethod: method } : {}),
         }),
       });
       let message: MessageItem | null = null;
@@ -192,7 +198,7 @@ export default function NewVisit({ services, technicians, today, timezone, local
             <strong>{appointment.customer.name}</strong>
             <span>{appointment.items.map((item) => item.service.name).join(" + ")}</span>
             <span>{new Intl.DateTimeFormat(locale, { timeZone: timezone, weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }).format(new Date(appointment.startAt))}</span>
-            <span className={`status status-${appointment.status.toLowerCase()}`}>{appointment.status === "CONFIRMED" ? "Confirmada" : "Anticipo pendiente"}</span>
+            <span className={`status status-${appointment.status.toLowerCase()}`}>{appointment.status === "CONFIRMED" ? (appointment.coveredByAnticipo ? "Confirmada con su anticipo" : "Confirmada") : "Anticipo pendiente"}</span>
           </div>
           {message ? (
             <a className="button large" href={whatsappHref(message)} target="_blank" rel="noreferrer">Enviar confirmación por WhatsApp</a>
@@ -216,15 +222,15 @@ export default function NewVisit({ services, technicians, today, timezone, local
         <fieldset className="nv-step">
           <legend>Clienta</legend>
           <div className="field-grid two-columns">
-            <label>Nombre<input value={name} onChange={(event) => { setName(event.target.value); setPicked(""); }} required minLength={2} maxLength={100} autoComplete="off" /></label>
-            <label>WhatsApp o teléfono<input value={phone} onChange={(event) => { setPhone(event.target.value); setPicked(""); }} required inputMode="tel" maxLength={30} autoComplete="off" placeholder="33 1234 5678" /></label>
+            <label>Nombre<input value={name} onChange={(event) => { setName(event.target.value); setPicked(""); setPickedAnticipo(false); }} required minLength={2} maxLength={100} autoComplete="off" /></label>
+            <label>WhatsApp o teléfono<input value={phone} onChange={(event) => { setPhone(event.target.value); setPicked(""); setPickedAnticipo(false); }} required inputMode="tel" maxLength={30} autoComplete="off" placeholder="33 1234 5678" /></label>
           </div>
           {found.length ? (
             <ul className="nv-found" aria-label="Clientas encontradas">
               {found.map((customer) => (
                 <li key={customer.id}>
-                  <button type="button" onClick={() => { setName(customer.name); setPhone(customer.phone); setPicked(customer.id); setFound([]); }}>
-                    <strong>{customer.name}</strong><span>{customer.phone}{customer.appointmentCount ? ` · ${customer.appointmentCount} visita${customer.appointmentCount === 1 ? "" : "s"}` : ""}{customer.lastAppointment ? ` · última: ${customer.lastAppointment.bookedServiceName}` : ""}</span>
+                  <button type="button" onClick={() => { setName(customer.name); setPhone(customer.phone); setPicked(customer.id); setPickedAnticipo(Boolean(customer.anticipoPaid)); setFound([]); }}>
+                    <strong>{customer.name}{customer.anticipoPaid ? <em className="anticipo-tag">Anticipo pagado</em> : null}</strong><span>{customer.phone}{customer.appointmentCount ? ` · ${customer.appointmentCount} visita${customer.appointmentCount === 1 ? "" : "s"}` : ""}{customer.lastAppointment ? ` · última: ${customer.lastAppointment.bookedServiceName}` : ""}</span>
                   </button>
                 </li>
               ))}
@@ -311,7 +317,10 @@ export default function NewVisit({ services, technicians, today, timezone, local
         </fieldset>
 
         {/* With the smart deposit a short visit with one specialist asks for nothing (NAIL-501). */}
-        {canPay && depositRule && (!plan || plan.totalDepositCents > 0) ? (
+        {canPay && depositRule && hasAnticipo && (!plan || plan.totalDepositCents > 0) ? (
+          <p className="notice anticipo-note" data-testid="nv-anticipo">Tiene su anticipo pagado: la cita queda confirmada al agendarla.</p>
+        ) : null}
+        {canPay && depositRule && !hasAnticipo && (!plan || plan.totalDepositCents > 0) ? (
           <fieldset className="nv-step">
             <legend>Anticipo</legend>
             <div className="nv-deposit">

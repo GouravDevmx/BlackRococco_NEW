@@ -27,6 +27,8 @@ export type PublicAppointment = {
   endAt: string;
   totalPriceCents: number;
   totalDepositCents: number;
+  /** 1.17: confirmed with the anticipo she already left (nothing to pay now). */
+  coveredByAnticipo?: boolean;
   /** The client still has to transfer the deposit, before paymentDueAt. */
   depositDue: boolean;
   /** When the deposit must be paid by, while the visit is waiting for it. */

@@ -17,7 +17,8 @@ export function smartDepositCondition(rule: DepositRule) {
 export function depositLine(rule: DepositRule, locale = "es-MX", currency = "MXN") {
   const only = smartDepositCondition(rule);
   const when = only ? `, ${only}` : "";
-  if (rule.depositMode === "PERCENT" && rule.depositPercent > 0) return `Para apartar tu cita pedimos un anticipo del ${rule.depositPercent}% del total${when}; el resto lo pagas en el estudio.`;
-  if (rule.depositMode === "FIXED" && rule.depositFixedCents > 0) return `Para apartar tu cita pedimos un anticipo de ${formatMoney(rule.depositFixedCents, locale, currency)}${when}; el resto lo pagas en el estudio.`;
+  // 1.17: the service is paid in full at the studio; the anticipo stays for her next citas.
+  if (rule.depositMode === "PERCENT" && rule.depositPercent > 0) return `Para confirmar tu cita pedimos un anticipo del ${rule.depositPercent}% del total${when}; tu servicio lo pagas en el estudio.`;
+  if (rule.depositMode === "FIXED" && rule.depositFixedCents > 0) return `Para confirmar tu cita pedimos un anticipo de ${formatMoney(rule.depositFixedCents, locale, currency)}${when}; tu servicio lo pagas en el estudio.`;
   return null;
 }

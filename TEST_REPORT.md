@@ -1,4 +1,26 @@
-# Test report — Black Rococó 1.16.0
+# Test report — Black Rococó 1.17.0
+
+1.17.0: the anticipo as one yes/no per client, and a client profile (GS, 27 Dec 23:40 and 23:49).
+- Anticipo: each client has one "Anticipo pagado" box. It ticks itself when staff confirm her payment (with who, when, the amount and "Recibido por transferencia (BR-…)"). While ticked, every new cita of hers, online or in Nueva cita, is confirmed at once with nothing to pay now; citas that were waiting for her transfer are confirmed too, with the usual confirmation message. One anticipo covers any number of citas.
+- It is never taken off the bill and never refunded. Booking now shows "Total — lo pagas en el salón" and "Anticipo para confirmar"; the confirmation says "Anticipo recibido: $300 · en el salón pagas $1,000.50"; the FAQ, the booking promises and the service pages say "para confirmar tu cita … tu servicio lo pagas en el estudio". An on-time cancellation keeps the anticipo; "Reembolso en proceso" and "Confirmar reembolso" no longer appear (old REFUND_PENDING rows became PAID in the migration).
+- "No asistió" opens with "Quitar su anticipo" ticked and the note written ("No asistió a su cita del 1 ene."); a cancellation inside the 48 h window does the same ("Canceló tarde…"), an on-time one leaves it unticked. A note is required to take it away; specialists cannot. In Clientes staff tick or untick it by hand; the "Historial del anticipo" keeps every change.
+- Client profile (all optional): favourite drink, nail shape and length (chips), favourite colours, style notes, allergies, and whether she allows her photos to be used. The cita panel shows the anticipo, drink and style before the service.
+- Before/after photos: two columns in the cita panel (phone camera), up to 8 per visit, kept with her history in Clientes. They live in a private Supabase bucket ("client-photos", created on the first upload) and open through links that expire after an hour; a specialist only sees her own visits.
+- Migration 202701040001: clients with a paid anticipo keep it (latest amount; not if that cita was a no-show), with a "Sistema" record.
+- Accessibility: calendar blocks and week-day headers now take their name from the text they show (axe label-content-name-mismatch on shared, pending visits).
+
+Checks:
+- 50 files, 284 tests in both time zones (new: tests/integration/anticipo.integration.test.ts, 8 tests);
+- journeys 48/48 (new step: no-show takes the anticipo away with its note; Clientes record, profile and manual tick);
+- accessibility sweep 0, plus the cita panel with photos and Clientes detail / edit / untick at computer and phone width: 0;
+- page sweep 0;
+- security probe 41/41 (21 admin routes; specialists refused on PATCH Clientes);
+- acceptance 36/36;
+- upgrade check 8/8, with the backfill checked on the legacy data;
+- source check passed;
+- lint: 0 errors.
+
+## 1.16.0
 
 1.16.0: a lighter booking and a short confirmation (GS, 27 Dec 22:38: "the summary page after confirmation is too much info… we don't need to show who will attend… the calendar is so far down and the extras take that space… make reservation friendlier and easier").
 - Confirmation page: a slim "Te esperamos" heading, the status line, then one card: status chip, the day ("Lunes, 28 de diciembre") and time ("10:00 a.m. – 11:30 a.m."), the services and extras with prices, the total, and — only while it applies — the deposit step in four lines with one "Pedir los datos por WhatsApp" button. Then "Cambiar horario", a "Cancelar visita" link, the policy and the reference. Gone: end time as a separate row, payment row, client row, per-service times, and who does each service.

@@ -37,7 +37,7 @@ export function bannerFor(appointment: Pick<PublicAppointment, "status" | "total
     case "COMPLETED":
       return { title: "Servicio completado", message: "Gracias por visitarnos. Tu referencia permanece disponible aquí." };
     case "CANCELLED":
-      return { title: "Cita cancelada", message: "Conserva esta página para consultar el estado del reembolso, si aplica." };
+      return { title: "Cita cancelada", message: "Cuando quieras, reserva otra fecha." };
     case "NO_SHOW":
       return { title: "Cita cerrada", message: "Comunícate con el salón para agendar una nueva visita." };
     case "PENDING": {

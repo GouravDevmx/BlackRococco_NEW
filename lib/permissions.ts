@@ -6,6 +6,7 @@ export type Permission =
   | "appointments:cancel"
   | "payments:write"
   | "customers:read"
+  | "customers:write"
   | "messages:send"
   | "catalog:write"
   | "team:write"
@@ -18,6 +19,7 @@ const frontDesk: Permission[] = [
   "appointments:cancel",
   "payments:write",
   "customers:read",
+  "customers:write",
   "messages:send",
 ];
 const management: Permission[] = [...frontDesk, "catalog:write", "team:write", "settings:write"];

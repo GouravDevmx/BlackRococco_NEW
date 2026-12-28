@@ -964,17 +964,14 @@ export default function BookingForm({
                   {selectedPlan.items.flatMap((item) => extrasOf(item).map((extra) => (
                     <div key={`${item.position}-${extra.id}`} className="bk-review-extra" data-testid="summary-extra"><dt>+ {extra.name}<small>{extra.wholeVisit ? "para tu visita" : `con ${item.serviceName}`}{extra.durationMinutes ? `, ${minutes(extra.durationMinutes)}` : ""}</small></dt><dd>{extra.priceCents ? money(extra.priceCents) : "Sin costo"}</dd></div>
                   )))}
-                  <div className="total"><dt>Total</dt><dd data-testid="final-total">{money(heldQuote.totalCents)}</dd></div>
+                  <div className="total"><dt>Total<small>lo pagas en el salón</small></dt><dd data-testid="final-total">{money(heldQuote.totalCents)}</dd></div>
                   {heldQuote.depositCents > 0 ? (
-                    <>
-                      <div className="due-now"><dt>Anticipo para apartar</dt><dd data-testid="deposit-due">{money(heldQuote.depositCents)}</dd></div>
-                      <div><dt>Pagas en el salón</dt><dd data-testid="balance-due">{money(heldQuote.balanceCents)}</dd></div>
-                    </>
+                    <div className="due-now"><dt>Anticipo para confirmar</dt><dd data-testid="deposit-due">{money(heldQuote.depositCents)}</dd></div>
                   ) : null}
                 </dl>
                 <p className="bk-quiet">{heldQuote.depositCents > 0
                   ? `Tu cita queda confirmada cuando recibimos el anticipo. Tendrás ${settings.paymentHoldMinutes} minutos para transferirlo.`
-                  : "Sin anticipo: tu cita queda confirmada al reservar y pagas en el salón."}</p>
+                  : "Tu cita queda confirmada al reservar."}</p>
               </section>
               <div className="field-grid">
                 <label>Nombre completo<input name="name" value={name} onChange={(event) => setName(event.target.value)} required minLength={2} maxLength={100} autoComplete="name" /></label>

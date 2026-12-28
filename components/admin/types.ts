@@ -146,7 +146,17 @@ export type AdminAppointment = {
     birthMonth: number | null;
     birthDay: number | null;
     registered: boolean;
+    /** 1.17: her anticipo and the optional profile. */
+    anticipoPaid?: boolean;
+    anticipoCents?: number;
+    favoriteDrink?: string | null;
+    nailShape?: string | null;
+    nailLength?: string | null;
+    favoriteColors?: string | null;
+    styleNotes?: string | null;
   };
+  /** 1.17: confirmed with the anticipo she already had. */
+  coveredByAnticipo?: boolean;
   service: AppointmentServiceSnapshot;
   technician: { id: string; name: string };
   items: AppointmentItem[];

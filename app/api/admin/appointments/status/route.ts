@@ -14,6 +14,9 @@ const schema = z.object({
   id: z.string().min(1),
   status: z.enum(["PENDING", "CONFIRMED", "CHECKED_IN", "IN_SERVICE", "COMPLETED", "CANCELLED", "NO_SHOW"]),
   reason: z.string().trim().max(300).optional(),
+  /** 1.17: on a no-show or cancellation, also take away her anticipo, with this note. */
+  removeAnticipo: z.boolean().optional(),
+  anticipoNote: z.string().trim().max(300).optional(),
 });
 
 export async function PATCH(request: Request) {
@@ -22,6 +25,10 @@ export async function PATCH(request: Request) {
     const user = await requirePermission("appointments:write");
     const parsed = schema.safeParse(await readJson(request));
     if (!parsed.success) throw new AppError("Cambio de estado inválido.", 400, "INVALID_STATUS_REQUEST");
+    const anticipo = parsed.data.removeAnticipo && ["CANCELLED", "NO_SHOW"].includes(parsed.data.status)
+      ? { remove: true, note: parsed.data.anticipoNote }
+      : undefined;
+    if (anticipo) await requirePermission("payments:write");
 
     if (parsed.data.status === "CANCELLED") {
       await requirePermission("appointments:cancel");
@@ -32,6 +39,7 @@ export async function PATCH(request: Request) {
         appointmentId: parsed.data.id,
         reason: parsed.data.reason,
         actor: user,
+        anticipo,
       });
     } else {
       await changeAppointmentStatus({
@@ -39,6 +47,7 @@ export async function PATCH(request: Request) {
         nextStatus: parsed.data.status as AppointmentStatus,
         reason: parsed.data.reason,
         actor: user,
+        anticipo,
       });
     }
 

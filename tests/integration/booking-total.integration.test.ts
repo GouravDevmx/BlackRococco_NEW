@@ -97,7 +97,7 @@ describeDb("booking total", () => {
 
   it("the hold answers with the exact total: $450 with a $150 deposit leaves $300 for the salon", async () => {
     const held = await hold([svc.dep450]);
-    expect(held.quote).toMatchObject({ currency: "MXN", totalCents: 45000, depositCents: 15000, balanceCents: 30000, paymentHoldMinutes: 5 });
+    expect(held.quote).toMatchObject({ currency: "MXN", totalCents: 45000, depositCents: 15000, balanceCents: 45000, paymentHoldMinutes: 5 }); // 1.17: the whole total is paid at the salon
     expect(held.quote.items).toEqual(held.visit.items.map((item) => ({ ...item, bundleId: null, extraIds: [] })));
     const created = await book(held, held.quote.version);
     expect(created.appointment).toMatchObject({ status: "PENDING", totalPriceCents: 45000, totalDepositCents: 15000, depositDue: true });

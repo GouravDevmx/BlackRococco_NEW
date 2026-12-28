@@ -1,9 +1,28 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { requirePermission } from "@/lib/auth";
+import { ANTICIPO_NOTE_MAX, setAnticipo } from "@/lib/booking/anticipo";
+import { notifyConfirmed } from "@/lib/booking/appointment-service";
 import { db } from "@/lib/db";
 import { AppError } from "@/lib/errors";
-import { apiHandler, jsonResponse } from "@/lib/http";
+import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
+import { clientPhotoUrls } from "@/lib/photo-storage";
+import { withSerializableRetry } from "@/lib/transaction";
+
+/** 1.17: the optional profile the team keeps; empty text clears a field. */
+const text = (max: number) => z.string().trim().max(max).nullable().optional().transform((value) => (value === undefined ? undefined : value || null));
+const patchSchema = z.object({
+  id: z.string().trim().min(1).max(100),
+  favoriteDrink: text(80),
+  nailShape: text(40),
+  nailLength: text(40),
+  favoriteColors: text(120),
+  styleNotes: text(600),
+  allergies: text(300),
+  photoConsent: z.boolean().optional(),
+  /** Tick or untick her anticipo; unticking needs a note. */
+  anticipo: z.object({ paid: z.boolean(), note: z.string().trim().max(ANTICIPO_NOTE_MAX).optional() }).optional(),
+});
 
 const querySchema = z.object({
   search: z.string().trim().max(100).default(""),
@@ -24,28 +43,7 @@ export async function GET(request: Request) {
     });
     if (!parsed.success) throw new AppError("Consulta de clientes inválida.", 400, "INVALID_CUSTOMER_QUERY");
 
-    if (parsed.data.id) {
-      const customer = await db.customer.findUnique({
-        where: { id: parsed.data.id },
-        include: {
-          appointments: {
-            orderBy: { startAt: "desc" },
-            take: 50,
-            select: {
-              id: true,
-              reference: true,
-              startAt: true,
-              status: true,
-              bookedServiceName: true,
-              bookedPriceCents: true,
-              technician: { select: { name: true } },
-            },
-          },
-        },
-      });
-      if (!customer) throw new AppError("Cliente no encontrado.", 404, "CUSTOMER_NOT_FOUND");
-      return jsonResponse({ customer });
-    }
+    if (parsed.data.id) return jsonResponse({ customer: await customerDetail(parsed.data.id) });
 
     const search = parsed.data.search;
     const digits = search.replace(/\D/g, "");
@@ -85,6 +83,7 @@ export async function GET(request: Request) {
         phoneE164: customer.phoneE164,
         email: customer.email,
         appointmentCount: customer._count.appointments,
+        anticipoPaid: customer.anticipoPaid,
         lastAppointment: customer.appointments[0]
           ? {
               ...customer.appointments[0],
@@ -99,5 +98,78 @@ export async function GET(request: Request) {
         pages: Math.max(1, Math.ceil(total / parsed.data.pageSize)),
       },
     });
+  });
+}
+
+/** One client: her details, profile, anticipo record, citas (with their photos). */
+async function customerDetail(id: string) {
+  const customer = await db.customer.findUnique({
+    where: { id },
+    include: {
+      appointments: {
+        orderBy: { startAt: "desc" },
+        take: 50,
+        select: {
+          id: true,
+          reference: true,
+          startAt: true,
+          status: true,
+          bookedServiceName: true,
+          bookedPriceCents: true,
+          coveredByAnticipo: true,
+          technician: { select: { name: true } },
+          photos: { orderBy: { createdAt: "asc" }, select: { id: true, kind: true, path: true, width: true, height: true } },
+        },
+      },
+      anticipoEvents: { orderBy: { createdAt: "desc" }, take: 30 },
+    },
+  });
+  if (!customer) throw new AppError("Cliente no encontrado.", 404, "CUSTOMER_NOT_FOUND");
+  const urls = await clientPhotoUrls(customer.appointments.flatMap((appointment) => appointment.photos.map((photo) => photo.path)));
+  return {
+    ...customer,
+    phoneVerifiedAt: undefined,
+    sessionsRevokedAt: undefined,
+    appointments: customer.appointments.map(({ photos, ...appointment }) => ({
+      ...appointment,
+      photos: photos.map(({ path, ...photo }) => ({ ...photo, url: urls.get(path) ?? null })),
+    })),
+    anticipoEvents: customer.anticipoEvents.map((event) => ({
+      id: event.id,
+      paid: event.paid,
+      amountCents: event.amountCents,
+      note: event.note,
+      reference: event.reference,
+      actorLabel: event.actorLabel,
+      createdAt: event.createdAt.toISOString(),
+    })),
+  };
+}
+
+/** 1.17: staff update her profile, or tick / untick her anticipo (with a note). */
+export async function PATCH(request: Request) {
+  return apiHandler(request, async () => {
+    assertSameOrigin(request);
+    const user = await requirePermission("customers:write");
+    const parsed = patchSchema.safeParse(await readJson(request));
+    if (!parsed.success) throw new AppError("Revisa los datos de la clienta.", 400, "INVALID_CUSTOMER_INPUT", { fields: parsed.error.flatten().fieldErrors });
+    const { id, anticipo, ...profile } = parsed.data;
+    if (anticipo) await requirePermission("payments:write");
+    const data = Object.fromEntries(Object.entries(profile).filter(([, value]) => value !== undefined));
+    const confirmed = await withSerializableRetry(async (tx) => {
+      const exists = await tx.customer.findUnique({ where: { id }, select: { id: true } });
+      if (!exists) throw new AppError("Cliente no encontrado.", 404, "CUSTOMER_NOT_FOUND");
+      if (Object.keys(data).length) await tx.customer.update({ where: { id }, data });
+      if (!anticipo) return [];
+      const result = await setAnticipo(tx, {
+        customerId: id,
+        paid: anticipo.paid,
+        note: anticipo.note || (anticipo.paid ? "Marcado a mano en Clientes." : null),
+        actor: { id: user.id, label: user.name?.trim() || "Personal del salón" },
+      });
+      return result.confirmed;
+    });
+    await notifyConfirmed(confirmed);
+    return jsonResponse({ customer: await customerDetail(id), confirmed: confirmed.length });
   });
 }

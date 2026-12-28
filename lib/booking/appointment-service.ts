@@ -21,6 +21,7 @@ import { partsAreContinuous } from "./visit-plan";
 import { fillWaitlistGaps } from "./waitlist";
 import { extrasChange, mergeExtras, storedExtras, withExtras, type ExtraSnapshot } from "./extras";
 import { localToday } from "../timezone";
+import { paymentNote, setAnticipo, type AnticipoActor } from "./anticipo";
 
 async function appointmentByAccess(input: { managementToken?: string; accessToken?: string }) {
   let appointmentId: string | null = null;
@@ -67,7 +68,17 @@ export async function lookupAppointment(referenceInput: string, phoneInput: stri
   return { appointment: publicAppointmentDto(appointment, settings), accessToken };
 }
 
-type StaffActor = { id: string; role: Role; technicianId?: string | null };
+type StaffActor = { id: string; role: Role; technicianId?: string | null; name?: string | null };
+
+/** 1.17: when staff mark a no-show or cancel, they may also take away her anticipo (with a note). */
+export type AnticipoRemoval = { remove: boolean; note?: string | null };
+
+const staffLabel = (actor?: StaffActor): AnticipoActor => ({ id: actor?.id ?? null, label: actor?.name?.trim() || "Personal del salón" });
+
+/** Only front desk and management handle money: a specialist's no-show leaves the anticipo as it is. */
+function assertCanTouchAnticipo(actor?: StaffActor) {
+  if (!actor || actor.role === "TECHNICIAN") throw new AppError("Solo recepción o gerencia pueden quitar el anticipo.", 403, "FORBIDDEN");
+}
 
 async function cancelCore(input: {
   appointmentId: string;
@@ -75,6 +86,7 @@ async function cancelCore(input: {
   reason: string;
   actor?: StaffActor;
   enforceCustomerCutoff: boolean;
+  anticipo?: AnticipoRemoval;
 }) {
   const now = new Date();
   const settings = await getSalonSettings();
@@ -103,17 +115,13 @@ async function cancelCore(input: {
       }
     }
 
-    const paidPayment = appointment.payments.find((payment) => payment.status === "PAID") ?? null;
+    // 1.17: a paid anticipo is never refunded; it stays with her for her next cita.
     const hasPendingPayment = appointment.payments.some((payment) => payment.status === "PENDING");
     await tx.appointment.update({
       where: { id: appointment.id },
       data: {
         status: "CANCELLED",
-        paymentStatus: paidPayment
-          ? "REFUND_PENDING"
-          : hasPendingPayment
-            ? "FAILED"
-            : appointment.paymentStatus,
+        paymentStatus: hasPendingPayment ? "FAILED" : appointment.paymentStatus,
         paymentExpiresAt: null,
         cancellationSource: input.source,
         cancellationReason: input.reason,
@@ -134,13 +142,21 @@ async function cancelCore(input: {
       where: { appointmentId: appointment.id },
       data: { blocksSchedule: false },
     });
-    // A paid deposit waits as REFUND_PENDING until management returns the money.
-    if (paidPayment) {
-      await tx.payment.update({ where: { id: paidPayment.id }, data: { status: "REFUND_PENDING" } });
-    } else if (hasPendingPayment) {
+    if (hasPendingPayment) {
       await tx.payment.updateMany({
         where: { appointmentId: appointment.id, status: "PENDING" },
         data: { status: "FAILED" },
+      });
+    }
+    if (input.anticipo?.remove) {
+      assertCanTouchAnticipo(input.actor);
+      await setAnticipo(tx, {
+        customerId: appointment.customerId,
+        paid: false,
+        note: input.anticipo.note,
+        appointment: { id: appointment.id, reference: appointment.reference },
+        actor: staffLabel(input.actor),
+        now,
       });
     }
     return appointment.id;
@@ -196,6 +212,7 @@ export async function cancelAppointmentByStaff(input: {
   appointmentId: string;
   reason: string;
   actor: StaffActor;
+  anticipo?: AnticipoRemoval;
 }) {
   return cancelCore({
     appointmentId: input.appointmentId,
@@ -203,6 +220,7 @@ export async function cancelAppointmentByStaff(input: {
     reason: input.reason.trim() || "Cancelada por el salón.",
     actor: input.actor,
     enforceCustomerCutoff: false,
+    anticipo: input.anticipo,
   });
 }
 
@@ -211,6 +229,7 @@ export async function changeAppointmentStatus(input: {
   nextStatus: AppointmentStatus;
   reason?: string;
   actor: StaffActor;
+  anticipo?: AnticipoRemoval;
 }) {
   if (input.nextStatus === "CANCELLED") {
     throw new AppError("Usa la operación de cancelación.", 400, "USE_CANCELLATION_OPERATION");
@@ -263,6 +282,16 @@ export async function changeAppointmentStatus(input: {
         where: { appointmentId: current.id },
         data: { blocksSchedule: false },
       });
+      if (input.anticipo?.remove) {
+        assertCanTouchAnticipo(input.actor);
+        await setAnticipo(tx, {
+          customerId: current.customerId,
+          paid: false,
+          note: input.anticipo.note,
+          appointment: { id: current.id, reference: current.reference },
+          actor: staffLabel(input.actor),
+        });
+      }
     }
     return tx.appointment.update({
       where: { id: current.id },
@@ -288,7 +317,7 @@ export async function confirmManualPayment(input: {
   method: "CASH" | "CARD" | "TRANSFER";
   actor: StaffActor;
 }) {
-  const appointment = await withSerializableRetry(async (tx) => {
+  const { appointment, confirmed } = await withSerializableRetry(async (tx) => {
     const current = await tx.appointment.findUnique({
       where: { id: input.appointmentId },
       include: { payments: { orderBy: { createdAt: "desc" } } },
@@ -305,7 +334,16 @@ export async function confirmManualPayment(input: {
       where: { id: payment.id },
       data: { status: "PAID", method: input.method },
     });
-    return tx.appointment.update({
+    // 1.17: her anticipo is now on file; her other waiting citas are confirmed with it.
+    const anticipo = await setAnticipo(tx, {
+      customerId: current.customerId,
+      paid: true,
+      amountCents: payment.amountCents,
+      note: paymentNote(input.method, current.reference),
+      appointment: { id: current.id, reference: current.reference },
+      actor: staffLabel(input.actor),
+    });
+    const updated = await tx.appointment.update({
       where: { id: current.id },
       data: {
         status: "CONFIRMED",
@@ -323,12 +361,26 @@ export async function confirmManualPayment(input: {
       },
       include: appointmentInclude,
     });
+    return { appointment: updated, confirmed: anticipo.confirmed };
   });
 
   const settings = await getSalonSettings();
   await enqueueAppointmentNotification("PAYMENT_RECEIVED", appointment, settings).catch(() => undefined);
+  await notifyConfirmed(confirmed, settings);
   await afterResponse(() => processNotificationOutbox(5));
   return appointment;
+}
+
+/** Citas confirmed because her anticipo arrived: each gets its usual confirmation message. */
+export async function notifyConfirmed(ids: string[], settings?: Awaited<ReturnType<typeof getSalonSettings>>) {
+  if (!ids.length) return;
+  const salon = settings ?? (await getSalonSettings());
+  const citas = await db.appointment.findMany({ where: { id: { in: ids } }, include: appointmentInclude });
+  for (const cita of citas) {
+    await enqueueAppointmentNotification("BOOKING_CONFIRMED", cita, salon).catch((error) =>
+      console.error("NOTIFICATION_QUEUE_ERROR", { appointmentId: cita.id, error }),
+    );
+  }
 }
 
 export async function markRefundComplete(input: { appointmentId: string; actor: StaffActor }) {
