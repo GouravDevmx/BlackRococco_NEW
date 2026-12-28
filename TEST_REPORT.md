@@ -1,4 +1,22 @@
-# Test report — Black Rococó 1.15.1
+# Test report — Black Rococó 1.15.2
+
+1.15.2: extras without a separate tab (GS, 27 Dec 21:30: "the extras are in another tab so they can get missed… show them to each client based on her service, without moving to another tab").
+- The "Extras" tab and its "¿Algo extra?" link are gone.
+- Right under each chosen service: its extras ("Agrega a tu Gelish liso"); the whole-visit extras ("Para toda tu visita": masaje, bebida) sit under the first chosen service. The same inside a chosen bundle.
+- At the top of the time step, before any hora: a card with every extra for her services and the whole-visit ones ("¿Agregas algún extra?", or "Tus extras" once she picked some). Ticking or unticking there updates the total and the times offered right away.
+- Journey: no Extras tab; ticks under the service; the card on the time step shows them checked; unticking there changes the first time from "hasta +90 min" to "+60 min" and back.
+
+Checks:
+- 49 files, 276 tests in both time zones;
+- journeys 47/47;
+- accessibility sweep 0 (plus both booking steps with extras, computer and phone: 0);
+- page sweep 0;
+- security probe 41/41;
+- acceptance 36/36;
+- source check passed;
+- lint: 0 errors.
+
+## 1.15.1
 
 1.15.1: round 7 second pass — Lighthouse against round 2, and a visual review of every public page and admin section at 390, 768, 1024 and 1440 px.
 - Lighthouse (phone settings, local copy; scores move ±5 between runs): home 91 → 90–95, booking 98 → 93–94, servicios 98 → 93–94, galería 94 → 94–98, a service page 95–98. Accessibility and best practices 100 everywhere. SEO 100 except galería (66 on purpose: kept out of Google until it has photos).

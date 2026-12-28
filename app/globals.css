@@ -1871,3 +1871,10 @@ body { background: var(--paper); }
 @media (max-width: 640px) {
   .panel-title:has(> .button):has(> div > p) { flex-direction: column; align-items: flex-start; }
 }
+/* 1.15.2: the extras card at the top of the time step (no separate Extras tab any more). */
+.bk-extras-card { display: grid; gap: 6px; margin: 4px 0 22px; padding: 18px 20px 12px; border: 1px solid var(--gold-soft); border-radius: var(--radius-large); background: linear-gradient(180deg, #fbf6ef, var(--surface)); }
+.bk-extras-card h3 { margin: 0; font-size: 1.3rem; }
+.bk-extras-card > .bk-quiet { margin-bottom: 6px; }
+.bk-extras-card .bk-extras { padding-left: 14px; }
+.bk-extras-card .bk-extras + .bk-extras { margin-top: 8px; }
+.bk-item .bk-extras + .bk-extras { margin-top: 6px; }

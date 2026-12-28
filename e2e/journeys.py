@@ -1254,7 +1254,7 @@ def main():
             page.close()
         _()
 
-        @step("On the booking page the extras are checkboxes under the service and in their own “Extras” tab; ticking them changes the total and the time before choosing the hora, and the visit keeps them")
+        @step("Extras show right under the chosen service and again at the top of the time step (no separate tab): ticking them changes the total and the times before choosing the hora")
         def _():
             visit_day = next_weekday(4, after=11)
             ctx = browser.new_context(**phone)
@@ -1263,29 +1263,46 @@ def main():
             bar_total = page.get_by_test_id("bar-total")
             expect(bar_total).to_have_text("$450")
             expect(page.get_by_test_id("visit-length")).to_have_text("1 h")
-            expect(page.get_by_test_id("extras-promo")).to_contain_text("¿Algo extra?")
+            expect(page.get_by_role("tab", name=re.compile("^Extras"))).to_have_count(0)  # GS: a separate tab gets missed
             row = page.locator(".bk-item", has_text="Manicure gel")
-            extras = row.locator("fieldset.bk-extras")
+            extras = row.locator("fieldset.bk-extras").first
             expect(extras.locator("legend")).to_have_text("Agrega a tu Manicure gel")
             expect(extras).to_contain_text("+$150, +30 min")
             extras.get_by_label(re.compile("Retiro de gel previo")).check()
             expect(bar_total).to_have_text("$600")
             expect(page.get_by_test_id("visit-length")).to_have_text("1 h 30 min")
             expect(page.locator(".bk-bar")).to_contain_text("+ Retiro de gel previo")
-            page.get_by_role("tab", name=re.compile("^Extras")).click()
-            tab_panel = page.get_by_test_id("extras-tab")
-            expect(tab_panel.get_by_label(re.compile("Retiro de gel previo"))).to_be_checked()
-            tab_panel.get_by_label(re.compile("Bebida de cortesía")).check()
-            expect(page.get_by_role("tab", name=re.compile("^Extras"))).to_contain_text("2")
+            # The whole-visit extras sit under the first chosen service, in the same place.
+            visit = row.locator("fieldset.bk-extras", has_text="Para toda tu visita")
+            visit.get_by_label(re.compile("Bebida de cortesía")).check()
             expect(page.locator(".bk-bar")).to_contain_text("Bebida de cortesía")
             expect(bar_total).to_have_text("$600")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal scrolling with extras"
             shot(page, "14c-booking-extras")
             page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
+            card = page.get_by_test_id("extras-card")
+            expect(card).to_contain_text("Tus extras")
+            expect(card.get_by_label(re.compile("Retiro de gel previo"))).to_be_checked()
+            expect(card.get_by_label(re.compile("Bebida de cortesía"))).to_be_checked()
             first = page.locator(".visit-plan-option").first
             expect(first).to_be_visible(timeout=20000)
             start = dt.datetime.fromisoformat((first.get_attribute("data-start") or "").replace("Z", "+00:00")) - dt.timedelta(hours=6)
             expect(first).to_contain_text(f"hasta {start + dt.timedelta(minutes=90):%I:%M}")
+            # Changing an extra here, before the hora, changes the times offered.
+            def ends_after(minutes: int):
+                option = page.locator(".visit-plan-option").first
+                expect(option).to_be_visible(timeout=20000)
+                page.wait_for_timeout(400)
+                begin = dt.datetime.fromisoformat((option.get_attribute("data-start") or "").replace("Z", "+00:00")) - dt.timedelta(hours=6)
+                expect(option).to_contain_text(f"hasta {begin + dt.timedelta(minutes=minutes):%I:%M}")
+                return option
+            card.get_by_label(re.compile("Retiro de gel previo")).uncheck()
+            expect(bar_total).to_have_text("$450")
+            ends_after(60)
+            card.get_by_label(re.compile("Retiro de gel previo")).check()
+            expect(bar_total).to_have_text("$600")
+            first = ends_after(90)
+            shot(page, "14c2-time-step-extras")
             first.click()
             expect(page.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)
             expect(page.get_by_test_id("summary-extra")).to_have_count(2)

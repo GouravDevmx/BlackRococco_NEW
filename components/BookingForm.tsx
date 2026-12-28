@@ -41,7 +41,6 @@ class ServerMessage extends Error {}
 const SLOT_GONE_CODES = new Set(["HOLD_EXPIRED", "HOLD_MISMATCH", "SLOT_TAKEN", "SLOT_HELD", "PAST_SLOT"]);
 const MAX_SERVICES = 6;
 const BUNDLES_TAB = "paquetes";
-const EXTRAS_TAB = "extras";
 /** The key of a visit line for its extras: the same service inside a bundle or alone are different lines. */
 const lineKey = (line: { serviceId: string; bundleId: string | null }) => `${line.bundleId ?? ""}:${line.serviceId}`;
 /** The services, bundles and extras as one string ("serviceId:bundleId:extra+extra"), the key of every request. */
@@ -596,15 +595,10 @@ export default function BookingForm({
   }
 
   const showingBundles = categoryId === BUNDLES_TAB && bundles.length > 0;
-  const showingExtras = categoryId === EXTRAS_TAB && extras.length > 0;
   const category = categories.find((item) => item.id === categoryId) || categories[0];
   const tabs = [...categories.map((item) => ({ id: item.id, name: item.name, chosen: categoryServices(item).filter((service) => serviceIds.includes(service.id) && !inBundle.has(service.id)).length })),
-    ...(bundles.length ? [{ id: BUNDLES_TAB, name: "Paquetes", chosen: bundleIds.length }] : []),
-    // 1.15: the extras' own tab, only on this page.
-    ...(extras.length ? [{ id: EXTRAS_TAB, name: "Extras", chosen: extrasCount }] : [])];
-  const activeTab = showingBundles ? BUNDLES_TAB : showingExtras ? EXTRAS_TAB : category.id;
-  // Extras she can still add to what she chose: offered with one of her services, or for the whole visit.
-  const extrasAvailable = lines.some((line) => offeredWith(line.serviceId).length) || (lines.length > 0 && visitWide.length > 0);
+    ...(bundles.length ? [{ id: BUNDLES_TAB, name: "Paquetes", chosen: bundleIds.length }] : [])];
+  const activeTab = showingBundles ? BUNDLES_TAB : category.id;
   const extraLabel = (extra: BookingExtra) => [extra.priceCents ? `+${money(extra.priceCents)}` : "Sin costo", extra.durationMinutes ? `+${minutes(extra.durationMinutes)}` : ""].filter(Boolean).join(", ");
   // Checkboxes, Uber Eats style: right under a chosen service, what can go with it.
   const extraChoices = (line: { serviceId: string; bundleId: string | null; extraIds: string[] }, legend: string) => {
@@ -635,6 +629,23 @@ export default function BookingForm({
       ))}
     </fieldset>
   );
+  // 1.15.2: GS, 27 Dec 21:30 — a separate "Extras" tab was easy to miss. The extras show right
+  // under each chosen service (the whole-visit ones under the first), and again at the top of the
+  // time step, so every client sees the ones for her services before choosing a time.
+  const firstLine = lines[0];
+  const isFirst = (line: { serviceId: string; bundleId: string | null }) => Boolean(firstLine) && lineKey(firstLine) === lineKey(line);
+  const extrasCard = () => {
+    const groups = lines.filter((line) => offeredWith(line.serviceId).length);
+    if (!lines.length || (!groups.length && !visitWide.length)) return null;
+    return (
+      <section className="bk-extras-card" aria-labelledby="extras-card-title" data-testid="extras-card">
+        <h3 id="extras-card-title">{extrasCount ? "Tus extras" : "¿Agregas algún extra?"}</h3>
+        <p className="bk-quiet">Se suman al precio y al tiempo de tu visita. Elígelos antes de tu hora.</p>
+        {groups.map((line) => extraChoices(line, line.bundleId ? `Con ${services.get(line.serviceId)?.name} (paquete ${bundleById.get(line.bundleId)?.name ?? ""})` : `Con ${services.get(line.serviceId)?.name ?? ""}`))}
+        {visitWide.length ? visitChoices() : null}
+      </section>
+    );
+  };
   const popular = new Set(popularIds);
   const menuIndex = new Map([...services.keys()].map((id, index) => [id, index]));
   // Selling more, from real menu data: the bundle that saves the most for what she chose…
@@ -678,6 +689,7 @@ export default function BookingForm({
           <span className="bk-check" aria-hidden="true">{chosen || bundled ? "✓" : "+"}</span>
         </button>
         {chosen ? extraChoices(lines.find((line) => line.serviceId === service.id && !line.bundleId)!, `Agrega a tu ${service.name}`) : null}
+        {chosen && visitWide.length && isFirst({ serviceId: service.id, bundleId: null }) ? visitChoices() : null}
       </li>
     );
   };
@@ -704,6 +716,7 @@ export default function BookingForm({
           <span className="bk-check" aria-hidden="true">{chosen ? "✓" : "+"}</span>
         </button>
         {chosen ? lines.filter((line) => line.bundleId === bundle.id).map((line) => extraChoices(line, `Agrega a ${services.get(line.serviceId)?.name ?? "este servicio"}`)) : null}
+        {chosen && visitWide.length && firstLine?.bundleId === bundle.id ? visitChoices() : null}
       </li>
     );
   };
@@ -757,22 +770,7 @@ export default function BookingForm({
                   <span className="bk-promo-cta">Ver paquetes</span>
                 </button>
               ) : null}
-              {!offer && lines.length && extrasAvailable && !extrasCount && !showingExtras ? (
-                <button type="button" className="bk-promo" onClick={() => setCategoryId(EXTRAS_TAB)} data-testid="extras-promo">
-                  <span><strong>¿Algo extra?</strong> Agrega {[...new Set([...lines.flatMap((line) => offeredWith(line.serviceId)), ...visitWide].map((extra) => extra.name.toLowerCase()))].slice(0, 3).join(", ")} antes de elegir tu horario</span>
-                  <span className="bk-promo-cta">Ver extras</span>
-                </button>
-              ) : null}
-              {showingExtras ? (
-                <div className="bk-sub" data-testid="extras-tab">
-                  <p className="bk-quiet">{lines.length
-                    ? "Se suman al precio y al tiempo de tu visita; los ves en el total antes de elegir tu horario."
-                    : "Primero elige tus servicios: aquí verás lo que puedes agregarles."}</p>
-                  {lines.map((line) => extraChoices(line, line.bundleId ? `${services.get(line.serviceId)?.name} (paquete ${bundleById.get(line.bundleId)?.name ?? ""})` : services.get(line.serviceId)?.name ?? ""))}
-                  {visitWide.length ? visitChoices() : null}
-                  {lines.length && !extrasAvailable ? <p className="bk-quiet">Por ahora no hay extras para los servicios que elegiste.</p> : null}
-                </div>
-              ) : showingBundles ? (
+              {showingBundles ? (
                 <div className="bk-sub">
                   <p className="bk-quiet">Servicios juntos a un precio especial. Manos y pies se hacen al mismo tiempo, con dos especialistas.</p>
                   <ul className="bk-list">{bundles.map(bundleRow)}</ul>
@@ -794,6 +792,7 @@ export default function BookingForm({
           {step === "time" ? (
             <section className="bk-panel">
               <h2 className="bk-title">¿Cuándo te esperamos?</h2>
+              {extrasCard()}
               {specialists.length ? (
                 <fieldset className="bk-field">
                   <legend>{together ? `Con quién (${partName(parts[0])})` : "Con quién"}</legend>
