@@ -317,7 +317,9 @@ with sync_playwright() as p:
         page.goto(f"{BASE}/booking?service={state['gel'] if service == 'PRUEBA Gel' else state['rubber']}&date={day.isoformat()}")
         page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
         if technician_name:
-            page.locator(".bk-chips button", has_text=technician_name).click()
+            # 1.16: the specialist picker opens on request.
+            page.get_by_role("button", name="¿Prefieres a alguien?").click()
+            page.locator(".bk-who-chips button", has_text=technician_name).click()
         page.locator(".visit-plan-option").first.wait_for(timeout=20000)
 
     def details(page, name, phone):
@@ -329,7 +331,8 @@ with sync_playwright() as p:
     @step("The booking button stays off until a time is held and the policy is accepted; a too-short phone number is explained right under the field and nothing is booked")
     def _():
         open_booking(lucia, "PRUEBA Gel", "PRUEBA Ana", wednesday)
-        expect(lucia.locator(".bk-bar").get_by_role("button", name="Elige un horario")).to_be_disabled()  # no time held yet
+        # No time held yet: the bar button is off (on phones it is hidden too, since tapping a time moves on).
+        expect(lucia.locator(".bk-bar .bk-bar-actions button.button")).to_be_disabled()
         lucia.locator(f'.visit-plan-option[data-start="{utc_iso(wednesday, 11)}"]').click()
         expect(lucia.locator(".hold-banner")).to_be_visible(timeout=15000)
         details(lucia, "PRUEBA Lucía", "33 4444 00")

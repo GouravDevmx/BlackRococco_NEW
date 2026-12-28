@@ -110,6 +110,8 @@ export default function BookingForm({
   const [extraPicks, setExtraPicks] = useState<Record<string, string[]>>({});
   const [visitExtraIds, setVisitExtraIds] = useState<string[]>([]);
   const [technicianId, setTechnicianId] = useState("");
+  // 1.16: the salon assigns the specialist; a client who prefers someone opens the picker.
+  const [pickWho, setPickWho] = useState(false);
   const [date, setDateValue] = useState(initialDate || today);
   // A day the client picked herself (or came with in the link) is kept even when it is full;
   // only the automatic "today" moves on to the first day with times.
@@ -634,16 +636,34 @@ export default function BookingForm({
   // time step, so every client sees the ones for her services before choosing a time.
   const firstLine = lines[0];
   const isFirst = (line: { serviceId: string; bundleId: string | null }) => Boolean(firstLine) && lineKey(firstLine) === lineKey(line);
-  const extrasCard = () => {
-    const groups = lines.filter((line) => offeredWith(line.serviceId).length);
-    if (!lines.length || (!groups.length && !visitWide.length)) return null;
+  // 1.16 (GS, 27 Dec 22:38): on the time step the extras are one row of chips, so the days and
+  // times stay high on the screen. Each chip toggles the extra for its service (or the visit).
+  const extrasChips = () => {
+    const options = lines.flatMap((line) => offeredWith(line.serviceId).map((extra) => ({ line, extra })));
+    if (!lines.length || (!options.length && !visitWide.length)) return null;
+    const several = new Set(options.map(({ line }) => lineKey(line))).size > 1;
     return (
-      <section className="bk-extras-card" aria-labelledby="extras-card-title" data-testid="extras-card">
-        <h3 id="extras-card-title">{extrasCount ? "Tus extras" : "¿Agregas algún extra?"}</h3>
-        <p className="bk-quiet">Se suman al precio y al tiempo de tu visita. Elígelos antes de tu hora.</p>
-        {groups.map((line) => extraChoices(line, line.bundleId ? `Con ${services.get(line.serviceId)?.name} (paquete ${bundleById.get(line.bundleId)?.name ?? ""})` : `Con ${services.get(line.serviceId)?.name ?? ""}`))}
-        {visitWide.length ? visitChoices() : null}
-      </section>
+      <div className="bk-field bk-extras-row" role="group" aria-labelledby="extras-row-label" data-testid="extras-card">
+        <p className="bk-legend" id="extras-row-label">Extras <span className="bk-quiet-inline">se suman al precio y al tiempo</span></p>
+        <div className="bk-chips bk-chips-row">
+          {options.map(({ line, extra }) => {
+            const on = line.extraIds.includes(extra.id);
+            return (
+              <button type="button" key={`${lineKey(line)}-${extra.id}`} aria-pressed={on} onClick={() => toggleExtra(line, extra.id)} data-extra={extra.id}>
+                <span aria-hidden="true">{on ? "✓" : "+"}</span> {extra.name}{several ? ` (${services.get(line.serviceId)?.name})` : ""} <small>{extraLabel(extra)}</small>
+              </button>
+            );
+          })}
+          {visitWide.map((extra) => {
+            const on = chosenVisitExtras.includes(extra.id);
+            return (
+              <button type="button" key={`visit-${extra.id}`} aria-pressed={on} onClick={() => toggleVisitExtra(extra.id)} data-extra={extra.id}>
+                <span aria-hidden="true">{on ? "✓" : "+"}</span> {extra.name} <small>{extraLabel(extra)}</small>
+              </button>
+            );
+          })}
+        </div>
+      </div>
     );
   };
   const popular = new Set(popularIds);
@@ -791,13 +811,13 @@ export default function BookingForm({
 
           {step === "time" ? (
             <section className="bk-panel">
-              <h2 className="bk-title">¿Cuándo te esperamos?</h2>
-              {extrasCard()}
-              {specialists.length ? (
+              <h2 className="bk-title bk-title-time">¿Cuándo te esperamos?</h2>
+              {extrasChips()}
+              {specialists.length && (pickWho || chosenTechnician) ? (
                 <fieldset className="bk-field">
                   <legend>{together ? `Con quién (${partName(parts[0])})` : "Con quién"}</legend>
                   {together ? <p className="bk-quiet">{parts.slice(1).map(partName).join(" y ")} lo hace otra especialista al mismo tiempo.</p> : null}
-                  <div className="bk-chips bk-chips-row">
+                  <div className="bk-chips bk-chips-row bk-who-chips">
                     {[{ id: "", name: "Sin preferencia" }, ...specialists].map((technician) => (
                       <button type="button" key={technician.id || "any"} aria-pressed={chosenTechnician === technician.id} onClick={() => setTechnicianId(technician.id)}>{technician.name}</button>
                     ))}
@@ -820,14 +840,19 @@ export default function BookingForm({
                     );
                   })}
                 </div>
-                {dayKinds.key === dotsKey && Object.keys(dayKinds.kinds).length ? (
-                  <p className="bk-dots-legend" aria-hidden="true">
-                    {parts.length > 1 ? <><span><i className="bk-dot dot-duo" />Al mismo tiempo</span><span><i className="bk-dot dot-sequential" />Uno después de otro</span></> : <span><i className="bk-dot dot-open" />Con horario</span>}
-                    <span><i className="bk-dot dot-full" />Lleno o cerrado</span>
-                  </p>
-                ) : null}
-                <label className="bk-other-date">Otra fecha<input type="date" min={today} max={maxDate} value={date} onChange={(event) => event.target.value && setDate(event.target.value)} /></label>
+                <div className="bk-days-foot">
+                  {dayKinds.key === dotsKey && Object.keys(dayKinds.kinds).length ? (
+                    <p className="bk-dots-legend" aria-hidden="true">
+                      {parts.length > 1 ? <><span><i className="bk-dot dot-duo" />Al mismo tiempo</span><span><i className="bk-dot dot-sequential" />Uno después de otro</span></> : <span><i className="bk-dot dot-open" />Con horario</span>}
+                      <span><i className="bk-dot dot-full" />Lleno o cerrado</span>
+                    </p>
+                  ) : <span />}
+                  <label className="bk-other-date"><span className="bk-other-date-text">Otra fecha</span><input type="date" aria-label="Otra fecha" min={today} max={maxDate} value={date} onChange={(event) => event.target.value && setDate(event.target.value)} /></label>
+                </div>
               </fieldset>
+              {specialists.length > 1 && !pickWho && !chosenTechnician ? (
+                <p className="bk-who-line"><button type="button" className="text-button" onClick={() => setPickWho(true)}>¿Prefieres a alguien?</button> <span>Si no, el estudio te asigna una especialista.</span></p>
+              ) : null}
               <div className="bk-field" aria-live="polite">
                 <p className="bk-legend">{dayLabel(date, { weekday: "long", day: "numeric", month: "long" })}</p>
                 {/* Real count of the times on screen: a short list is worth saying. */}
@@ -928,13 +953,13 @@ export default function BookingForm({
                   {chosenBundles.map((bundle) => (
                     <div key={bundle.id}>
                       <dt>Paquete {bundle.name}
-                        {selectedPlan.items.filter((item) => item.bundleId === bundle.id).map((item) => <small key={item.position}>{item.serviceName}: con {item.technicianName}, {timeOf(item.startAt)} a {timeOf(item.endAt)}</small>)}
+                        <small>{selectedPlan.items.filter((item) => item.bundleId === bundle.id).map((item) => item.serviceName).join(" + ")}</small>
                       </dt>
                       <dd>{money(bundle.priceCents)}</dd>
                     </div>
                   ))}
                   {selectedPlan.items.filter((item) => !item.bundleId).map((item) => (
-                    <div key={item.position}><dt>{item.serviceName}<small>con {item.technicianName}, {timeOf(item.startAt)} a {timeOf(item.endAt)}</small></dt><dd>{money(item.priceCents - extrasOf(item).reduce((sum, extra) => sum + extra.priceCents, 0))}</dd></div>
+                    <div key={item.position}><dt>{item.serviceName}</dt><dd>{money(item.priceCents - extrasOf(item).reduce((sum, extra) => sum + extra.priceCents, 0))}</dd></div>
                   ))}
                   {selectedPlan.items.flatMap((item) => extrasOf(item).map((extra) => (
                     <div key={`${item.position}-${extra.id}`} className="bk-review-extra" data-testid="summary-extra"><dt>+ {extra.name}<small>{extra.wholeVisit ? "para tu visita" : `con ${item.serviceName}`}{extra.durationMinutes ? `, ${minutes(extra.durationMinutes)}` : ""}</small></dt><dd>{extra.priceCents ? money(extra.priceCents) : "Sin costo"}</dd></div>

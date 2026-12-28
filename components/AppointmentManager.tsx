@@ -46,7 +46,7 @@ export function bannerFor(appointment: Pick<PublicAppointment, "status" | "total
       return {
         title: "Reserva recibida · aún no confirmada",
         message: appointment.totalDepositCents > 0
-          ? `Apartamos tu horario. Tu cita se confirma cuando recibimos el anticipo de ${deposit}; abajo ves cómo pagarlo y hasta cuándo.`
+          ? `Apartamos tu horario. Se confirma al recibir el anticipo de ${deposit}.`
           : "Apartamos tu horario. Te avisaremos en cuanto el estudio la confirme.",
       };
     }

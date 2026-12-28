@@ -85,7 +85,7 @@ export default function CustomerProfile({
             <div>
               <span className={`status status-${item.status.toLowerCase()}`}>{appointmentStatusLabels[item.status] || item.status}</span>
               <h3>{title(item)}</h3>
-              <p>{when(item)}, con {item.technician.name}</p>
+              <p>{when(item)}</p>
               {item.depositDue ? <p className="notice notice-warm">Falta tu anticipo de {formatMoney(item.totalDepositCents, item.salon.locale, item.salon.currency)}. {item.manualPaymentInstructions || "El estudio te enviará los datos para pagarlo."}</p> : null}
             </div>
             {item.canCancel ? (

@@ -7,13 +7,13 @@ export const metadata: Metadata = { title: "Tu reserva" };
 export default function ManageAppointmentPage() {
   return (
     <main>
-      <section className="page-hero compact-hero">
+      {/* 1.16: a slim heading, so the visit summary starts on the first screen. */}
+      <section className="page-hero compact-hero slim-hero">
         <div className="container narrow">
-          <span className="eyebrow">Tu reserva</span>
-          <h1>Te esperamos.</h1>
+          <h1>Te esperamos</h1>
         </div>
       </section>
-      <div className="container section"><AppointmentManager /></div>
+      <div className="container section manage-section"><AppointmentManager /></div>
     </main>
   );
 }

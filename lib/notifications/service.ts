@@ -83,7 +83,7 @@ function copyFor(type: NotificationType, appointment: NotificationAppointment, s
       };
     case "BOOKING_CONFIRMED":
       return {
-        message: `Hola ${name}, tu cita ${reference} en ${settings.name} está confirmada: ${service} con ${technician}, ${dateEnd}${linkLine}`,
+        message: `Hola ${name}, tu cita ${reference} en ${settings.name} está confirmada: ${service}, ${dateEnd}${linkLine}`,
         parameters: [name, reference, service, technician, date, ...(link ? [link] : [])],
       };
     case "PAYMENT_RECEIVED":
@@ -93,13 +93,13 @@ function copyFor(type: NotificationType, appointment: NotificationAppointment, s
       };
     case "BOOKING_RESCHEDULED":
       return {
-        message: `Hola ${name}, cambiamos tu cita ${reference}: ${service} con ${technician}, ${dateEnd}`,
+        message: `Hola ${name}, cambiamos tu cita ${reference}: ${service}, ${dateEnd}`,
         parameters: [name, reference, service, technician, date],
       };
     case "REMINDER":
       // NAIL-502: confirm by replying, change by writing back, cancel from her own page.
       return {
-        message: `Hola ${name}, te recordamos tu cita en ${settings.name} mañana: ${service} con ${technician}, ${dateEnd} Responde «Sí» para confirmar. Si necesitas cambiar el horario, respóndenos por aquí.${link ? ` Para ver o cancelar tu cita: ${link}` : ""}`,
+        message: `Hola ${name}, te recordamos tu cita en ${settings.name} mañana: ${service}, ${dateEnd} Responde «Sí» para confirmar. Si necesitas cambiar el horario, respóndenos por aquí.${link ? ` Para ver o cancelar tu cita: ${link}` : ""}`,
         parameters: [name, service, technician, date, ...(link ? [link] : [])],
       };
     case "REBOOK_REMINDER": {

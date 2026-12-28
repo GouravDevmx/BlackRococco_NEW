@@ -411,6 +411,9 @@ def main():
         def _():
             guest.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
             expect(guest.get_by_role("heading", name="¿Cuándo te esperamos?")).to_be_visible()
+            # 1.16: the salon assigns the specialist; the picker opens only when she asks for it.
+            expect(guest.locator(".bk-field", has_text="Con quién")).to_have_count(0)
+            guest.get_by_role("button", name="¿Prefieres a alguien?").click()
             field = guest.locator(".bk-field", has_text="Con quién (Manos)")
             expect(field).to_contain_text("Pies lo hace otra especialista al mismo tiempo.")
             expect(field.locator("button")).to_have_text(["Sin preferencia", "Camila", "Lucía", "Mariana", "Sofía"])
@@ -452,9 +455,12 @@ def main():
             guest.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
             state["manage_url"] = guest.url
             expect(guest.locator('[data-testid="status-banner"]')).to_contain_text("Reserva recibida · aún no confirmada", timeout=15000)
-            expect(guest.locator(".payment-due")).to_contain_text("paga el anticipo de $300")
+            expect(guest.locator(".payment-due")).to_contain_text("anticipo de $300")
             expect(guest.locator(".appointment-price")).to_contain_text("$1,000.50")
-            expect(guest.locator("dt", has_text="Inicio").locator("xpath=following-sibling::dd")).to_contain_text(state["guest_clock"])
+            expect(guest.locator(".vs-time")).to_contain_text(state["guest_clock"])
+            # 1.16: a short summary; who does each service is decided at the salon.
+            for name in ["Camila", "Lucía", "Mariana", "Sofía"]:
+                expect(guest.locator(".visit-summary")).not_to_contain_text(name)
             saved = sql(f"select a.\"bookedPriceCents\", a.\"bookedDepositCents\", a.status from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='{GUEST['e164']}'")
             assert saved == "100050|30000|PENDING", saved
             together = sql(f"select count(distinct i.\"startAt\") || '|' || count(distinct i.\"technicianId\") || '|' || a.\"bookedDurationMinutes\" from \"AppointmentItem\" i join \"Appointment\" a on a.id=i.\"appointmentId\" join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='{GUEST['e164']}' group by a.\"bookedDurationMinutes\"")
@@ -783,7 +789,7 @@ def main():
             slots.get_by_role("button", name=BOOK_BUTTON).click()
             slots.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
             assert saved_start("+523355556601") == second_start
-            expect(slots.locator("dt", has_text="Inicio").locator("xpath=following-sibling::dd")).to_contain_text(second_clock, timeout=15000)
+            expect(slots.locator(".vs-time")).to_contain_text(second_clock, timeout=15000)
         _()
 
         @step("As staff mark arrival, service and completion, the client's banner and status chip agree at each step")
@@ -797,7 +803,7 @@ def main():
             expect(panel.locator("summary", has_text="Confirmar depósito")).to_have_count(0, timeout=15000)
             slots.goto(manage_url)
             banner = slots.locator('[data-testid="status-banner"]')
-            chip = slots.locator(".appointment-heading .status")
+            chip = slots.locator(".vs-when .status")
             expect(banner).to_contain_text("Cita confirmada", timeout=15000)
             for button, title, label in [
                 ("Llegó", "Ya estás en el salón", "Llegó al salón"),
@@ -842,7 +848,8 @@ def main():
             expect(slots.get_by_text("Failed to fetch")).to_have_count(0)
             expect(slots.locator(".visit-plan-option.selected")).to_have_count(0)
             expect(slots.locator(".hold-banner")).to_have_count(0)
-            expect(slots.locator(".bk-bar").get_by_role("button", name="Elige un horario")).to_be_disabled()
+            # On phones the greyed-out bar button is hidden (1.16); it stays disabled until a time is held.
+            expect(slots.locator(".bk-bar .bk-bar-actions button.button")).to_be_disabled()
             expect(slots.locator(f'.visit-plan-option[data-start="{second_start}"]').first).to_be_visible()  # a dropped connection does not remove the time
             slots.wait_for_timeout(800)
             assert held_at(first_start) == "0", "the earlier hold was kept after the client chose another time"
@@ -887,7 +894,7 @@ def main():
             slots.get_by_role("button", name=BOOK_BUTTON).click()
             slots.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
             assert saved_start("+523355556612") == second_start
-            expect(slots.locator("dt", has_text="Inicio").locator("xpath=following-sibling::dd")).to_contain_text(second_clock, timeout=15000)
+            expect(slots.locator(".vs-time")).to_contain_text(second_clock, timeout=15000)
         _()
 
         @step("Going back and forth between 10:00 and 10:30 ends on the last choice, with one hold and no error")
@@ -1176,11 +1183,12 @@ def main():
             expect(page.locator(".bk-dots-legend")).to_contain_text("Al mismo tiempo")
             shot(page, "13a-booking-day-dots")
             # With a chosen specialist each time still shows once (no look-alike duplicates).
-            page.locator(".bk-chips-row button").nth(1).click()
+            page.get_by_role("button", name="¿Prefieres a alguien?").click()
+            page.locator(".bk-who-chips button").nth(1).click()
             expect(page.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
             starts = page.locator(".visit-plan-option").evaluate_all("els => els.map(e => e.dataset.start)")
             assert len(starts) == len(set(starts)), f"duplicate time cards: {starts}"
-            page.locator(".bk-chips-row button").nth(0).click()
+            page.locator(".bk-who-chips button").nth(0).click()
             expect(page.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
             page.get_by_role("button", name=re.compile("Avísame si se libera")).click()
             page.locator(".bk-wait").get_by_label("Nombre").fill("Renata Espera")
@@ -1281,9 +1289,9 @@ def main():
             shot(page, "14c-booking-extras")
             page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
             card = page.get_by_test_id("extras-card")
-            expect(card).to_contain_text("Tus extras")
-            expect(card.get_by_label(re.compile("Retiro de gel previo"))).to_be_checked()
-            expect(card.get_by_label(re.compile("Bebida de cortesía"))).to_be_checked()
+            retiro = card.get_by_role("button", name=re.compile("Retiro de gel previo"))
+            expect(retiro).to_have_attribute("aria-pressed", "true")
+            expect(card.get_by_role("button", name=re.compile("Bebida de cortesía"))).to_have_attribute("aria-pressed", "true")
             first = page.locator(".visit-plan-option").first
             expect(first).to_be_visible(timeout=20000)
             start = dt.datetime.fromisoformat((first.get_attribute("data-start") or "").replace("Z", "+00:00")) - dt.timedelta(hours=6)
@@ -1296,10 +1304,11 @@ def main():
                 begin = dt.datetime.fromisoformat((option.get_attribute("data-start") or "").replace("Z", "+00:00")) - dt.timedelta(hours=6)
                 expect(option).to_contain_text(f"hasta {begin + dt.timedelta(minutes=minutes):%I:%M}")
                 return option
-            card.get_by_label(re.compile("Retiro de gel previo")).uncheck()
+            retiro.click()
+            expect(retiro).to_have_attribute("aria-pressed", "false")
             expect(bar_total).to_have_text("$450")
             ends_after(60)
-            card.get_by_label(re.compile("Retiro de gel previo")).check()
+            retiro.click()
             expect(bar_total).to_have_text("$600")
             first = ends_after(90)
             shot(page, "14c2-time-step-extras")
@@ -1314,8 +1323,10 @@ def main():
             shot(page, "14d-booking-extras-details")
             page.get_by_role("button", name=BOOK_BUTTON).click()
             page.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
-            expect(page.locator(".appointment-card h2")).to_contain_text("Manicure gel con Retiro de gel previo y Bebida de cortesía")
-            expect(page.locator(".segment-extras")).to_contain_text("+ Retiro de gel previo")
+            lines = page.get_by_test_id("visit-lines")
+            expect(lines).to_contain_text("Manicure gel")
+            expect(lines).to_contain_text("+ Retiro de gel previo")
+            expect(lines).to_contain_text("+ Bebida de cortesía")
             ctx.close()
             saved = sql("select a.\"bookedPriceCents\" || '|' || i.\"bookedPriceCents\" || '|' || i.\"extrasPriceCents\" || '|' || i.\"extrasMinutes\" || '|' || a.\"bookedDurationMinutes\" from \"Appointment\" a join \"AppointmentItem\" i on i.\"appointmentId\"=a.id join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='+523355556611'")
             assert saved == "60000|45000|15000|30|90", saved

@@ -1,4 +1,23 @@
-# Test report — Black Rococó 1.15.2
+# Test report — Black Rococó 1.16.0
+
+1.16.0: a lighter booking and a short confirmation (GS, 27 Dec 22:38: "the summary page after confirmation is too much info… we don't need to show who will attend… the calendar is so far down and the extras take that space… make reservation friendlier and easier").
+- Confirmation page: a slim "Te esperamos" heading, the status line, then one card: status chip, the day ("Lunes, 28 de diciembre") and time ("10:00 a.m. – 11:30 a.m."), the services and extras with prices, the total, and — only while it applies — the deposit step in four lines with one "Pedir los datos por WhatsApp" button. Then "Cambiar horario", a "Cancelar visita" link, the policy and the reference. Gone: end time as a separate row, payment row, client row, per-service times, and who does each service.
+- No specialist names for clients: the "Tus datos" summary, the confirmation page, the account history ("Mi cuenta") and the WhatsApp texts (confirmation, change, reminder) no longer say "con Lucía". The salon assigns specialists in the agenda as before.
+- Time step: extras are one row of chips ("✓ Retiro de gel previo +$150, +30 min") instead of a card; the specialist picker opens only with "¿Prefieres a alguien?"; the day legend and "Otra fecha" share one line; on phones the step title (the step list already says "Horario"), the greyed-out bar button and the long notice padding give their room back. On a 390 × 844 phone the first row of times is now on the first screen.
+- Booking header on phones is shorter.
+- Journeys and acceptance follow the new screens (specialist picker on request, the hidden bar button, the summary card).
+
+Checks:
+- 49 files, 276 tests in both time zones;
+- journeys 47/47;
+- accessibility sweep 0 (plus both booking steps with extras, computer and phone: 0);
+- page sweep 0;
+- security probe 41/41;
+- acceptance 36/36;
+- source check passed;
+- lint: 0 errors.
+
+## 1.15.2
 
 1.15.2: extras without a separate tab (GS, 27 Dec 21:30: "the extras are in another tab so they can get missed… show them to each client based on her service, without moving to another tab").
 - The "Extras" tab and its "¿Algo extra?" link are gone.

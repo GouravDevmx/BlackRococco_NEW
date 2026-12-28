@@ -1878,3 +1878,72 @@ body { background: var(--paper); }
 .bk-extras-card .bk-extras { padding-left: 14px; }
 .bk-extras-card .bk-extras + .bk-extras { margin-top: 8px; }
 .bk-item .bk-extras + .bk-extras { margin-top: 6px; }
+/* 1.16: the confirmation page as a short summary (GS, 27 Dec 22:38): when, what, total, next step. */
+.slim-hero { padding: clamp(22px, 4vw, 40px) 0 clamp(14px, 2.5vw, 24px); }
+.slim-hero h1 { margin: 0; font-size: clamp(2rem, 5vw, 3rem); }
+.manage-section { padding-top: clamp(16px, 3vw, 28px); }
+.manage-container { width: min(620px, 100%); gap: 12px; }
+.success-banner { padding: 14px 16px; }
+.success-banner strong { display: block; }
+.visit-summary { display: grid; gap: 14px; padding: clamp(20px, 4vw, 30px); }
+.vs-when { display: grid; justify-items: start; gap: 4px; }
+.vs-when .status { margin-bottom: 4px; }
+.vs-day { margin: 0; font-size: clamp(1.6rem, 4.5vw, 2.1rem); line-height: 1.1; }
+.vs-day::first-letter { text-transform: uppercase; }
+.vs-time { margin: 0; color: var(--muted); font-size: 1.05rem; }
+.vs-lines { display: grid; gap: 0; margin: 4px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.vs-lines li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.vs-lines li span:last-child { white-space: nowrap; }
+.vs-lines li.is-extra { padding: 6px 0 6px 12px; color: var(--muted); font-size: 0.93rem; }
+.vs-total { display: flex; justify-content: space-between; align-items: baseline; margin: 0; font-weight: 600; }
+.vs-total .appointment-price { order: 0; font-family: var(--font-display); font-size: 1.6rem; font-weight: 500; }
+.visit-summary .payment-due { display: grid; gap: 6px; margin: 0; }
+.visit-summary .payment-due p { margin: 0; }
+.visit-summary .payment-due .button { justify-self: start; margin-top: 4px; }
+.vs-how { font-size: 0.92rem; }
+.vs-paid { margin: 0; color: var(--green); font-weight: 600; }
+.vs-where { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--muted); }
+.vs-where .icon { flex: none; width: 18px; height: 18px; margin-top: 2px; }
+.visit-summary .vs-actions { margin-top: 2px; align-items: center; }
+.vs-cancel { color: var(--red); }
+.visit-summary .fine-print { margin: 0; }
+.visit-summary .fine-print.reference strong { letter-spacing: 0.02em; }
+/* 1.16: a lighter time step (GS, 27 Dec 22:38): extras as one row of chips, the specialist picker
+   only on request, the date legend and "Otra fecha" on one line, so the days and times sit high. */
+.bk-extras-row { gap: 8px; }
+.bk-extras-row .bk-legend { margin: 0; }
+.bk-quiet-inline { margin-left: 6px; color: var(--muted); font-size: 0.85rem; font-weight: 400; }
+.bk-extras-row .bk-chips button { display: inline-flex; align-items: baseline; gap: 6px; padding: 8px 14px; }
+.bk-extras-row .bk-chips button small { color: var(--muted); font-size: 0.8rem; }
+.bk-extras-row .bk-chips button[aria-pressed="true"] small { color: rgba(255, 255, 255, 0.78); }
+.bk-days-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
+.bk-days-foot .bk-dots-legend { margin: 0; }
+.bk-days-foot .bk-other-date input { min-height: 36px; padding: 4px 10px; font-size: 0.88rem; }
+.bk-who-line { margin: -6px 0 0; color: var(--muted); font-size: 0.9rem; }
+@media (max-width: 640px) {
+  .bk-panel { gap: 16px; }
+  .bk-title { font-size: 1.6rem; }
+  .bk-extras-row .bk-chips.bk-chips-row { flex-wrap: nowrap; overflow-x: auto; padding: 2px 0 6px; scrollbar-width: none; }
+  .bk-extras-row .bk-chips.bk-chips-row > button { flex: 0 0 auto; }
+  /* Tapping a time already moves on, so the bar's greyed-out button just takes room on phones. */
+  .bk-bar .bk-bar-actions .button:disabled { display: none; }
+}
+/* 1.16: on phones the booking header is short, so the menu starts higher. */
+@media (max-width: 640px) {
+  .booking-hero { padding: 20px 0 16px; }
+  .booking-hero h1 { font-size: 1.9rem; margin-bottom: 4px; }
+  .booking-hero > .container > p:not(.booking-help) { font-size: 0.95rem; }
+  .booking-promises { gap: 4px 14px; margin-top: 10px; font-size: 0.8rem; }
+  .booking-help { margin-top: 8px; font-size: 0.85rem; }
+}
+@media (max-width: 640px) {
+  /* 1.16: the step list already says "Horario"; the title stays for screen readers. */
+  .bk-title-time { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .bk > .notice { padding: 10px 14px; font-size: 0.9rem; }
+  .bk-other-date-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .bk-days-foot { flex-wrap: nowrap; }
+  .bk-days-foot .bk-dots-legend { gap: 4px 10px; font-size: 0.75rem; }
+  .bk-days-foot .bk-other-date input { width: 132px; padding: 4px 6px; }
+  .bk-who-line span { display: none; }
+}
+.slim-hero .container.narrow { width: min(620px, calc(100% - 28px)); }
