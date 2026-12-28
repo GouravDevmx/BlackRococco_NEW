@@ -326,9 +326,8 @@ with sync_playwright() as p:
         expect(page.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)
         page.get_by_label("Nombre completo").fill(name)
         page.get_by_label("Teléfono", exact=True).fill(phone)
-        page.locator(".policy-check input").check()
 
-    @step("The booking button stays off until a time is held and the policy is accepted; a too-short phone number is explained right under the field and nothing is booked")
+    @step("The bar button stays off until a time is held; a too-short phone number is explained right under the field, and tapping “Reservar mi cita” then books nothing")
     def _():
         open_booking(lucia, "PRUEBA Gel", "PRUEBA Ana", wednesday)
         # No time held yet: the bar button is off (on phones it is hidden too, since tapping a time moves on).
@@ -340,7 +339,11 @@ with sync_playwright() as p:
         hint = lucia.get_by_test_id("phone-hint")
         expect(hint).to_contain_text("10 dígitos", timeout=10000)
         expect(lucia.get_by_label("Teléfono", exact=True)).to_have_attribute("aria-invalid", "true")
-        expect(submit).to_be_disabled()
+        # 1.17.1: the button is always active (no policy checkbox); a tap says what is missing.
+        expect(submit).to_be_enabled()
+        submit.click()
+        expect(lucia.locator(".bk > .alert.error")).to_contain_text("10 dígitos", timeout=10000)
+        expect(lucia).not_to_have_url(re.compile(r"/appointment/manage"))
         shot(lucia, "02a-short-phone-hint")
         assert sql('select count(*) from "Appointment"') == "0"
 
@@ -349,7 +352,7 @@ with sync_playwright() as p:
         lucia.get_by_label("Teléfono", exact=True).fill("33 4444 0001")
         expect(lucia.get_by_test_id("phone-hint")).to_have_count(0)
         expect(lucia.get_by_test_id("summary-when")).to_have_attribute("data-start", utc_iso(wednesday, 11), timeout=15000)
-        lucia.get_by_role("button", name=re.compile("Confirmar reserva|Reservar y pagar anticipo")).click()
+        lucia.get_by_role("button", name="Reservar mi cita").click()
         lucia.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
         expect(lucia.locator('[data-testid="status-banner"]')).to_be_visible(timeout=15000)
         state["lucia_url"] = lucia.url
@@ -384,7 +387,7 @@ with sync_playwright() as p:
         expect(marta.locator(".hold-banner")).to_be_visible(timeout=15000)
         details(marta, "PRUEBA Marta", "33 4444 0002")
         expect(marta.get_by_test_id("deposit-due")).to_have_text("$150", timeout=15000)
-        marta.get_by_role("button", name="Reservar y pagar anticipo").click()
+        marta.get_by_role("button", name="Reservar mi cita").click()
         marta.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
         body = marta.locator("body")
         expect(body).to_contain_text("$150", timeout=15000)
@@ -401,7 +404,7 @@ with sync_playwright() as p:
         sofia.locator(f'.visit-plan-option[data-start="{start}"]').click()
         expect(sofia.locator(".hold-banner")).to_be_visible(timeout=15000)
         details(sofia, "PRUEBA Sofía", "33 4444 0003")
-        sofia.get_by_role("button", name=re.compile("Confirmar reserva|Reservar y pagar anticipo")).click()
+        sofia.get_by_role("button", name="Reservar mi cita").click()
         sofia.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
         sofia.get_by_role("button", name="Cancelar visita").click()
         sofia.get_by_role("button", name="Sí, cancelar").click()

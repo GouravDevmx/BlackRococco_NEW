@@ -24,7 +24,7 @@ DB_URL = os.environ["DB_URL"]
 TOKEN = os.environ["ADMIN_BOOTSTRAP_TOKEN"]
 OWNER = {"name": "Rebeca Dueña", "email": "owner@blackrococo.test", "password": "Rococo-Segura-2026!"}
 GUEST = {"name": "Mariana López", "phone": "33 3333 4444", "e164": "+523333334444"}
-BOOK_BUTTON = re.compile("Confirmar reserva|Reservar y pagar anticipo")
+BOOK_BUTTON = re.compile("Reservar mi cita")
 
 results: list[tuple[str, bool, str]] = []
 
@@ -350,8 +350,8 @@ def main():
             expect(guest.locator(".bk-cats button")).to_have_text(["Manos", "Pies", "Paquetes"])
             expect(guest.locator(".bk-sub h3")).to_have_text(["Gel", "Extensiones", "Retiro de producto", "Gelish"])
             expect(guest.locator(".bk-bar")).to_be_hidden()
-            # Before choosing, a quiet pointer to the bundles with their real saving.
-            expect(guest.locator(".bk-promo")).to_contain_text("Paquetes desde $900 · ahorra hasta $100.50")
+            # 1.17.1: no packages box above the menu; "Paquetes" is a tab like the others.
+            expect(guest.locator(".bk-promo")).to_have_count(0)
             assert guest.evaluate("document.documentElement.scrollWidth <= innerWidth")
             shot(guest, "03-booking-menu")
         _()
@@ -366,12 +366,10 @@ def main():
             expect(guest.locator(".bk-cats button", has_text="Manos")).to_contain_text("1")
             expect(guest.locator(".bk-bar")).to_contain_text("Gelish con diseño")
             expect(guest.locator(".bk-bar")).to_contain_text("$450.50")
-            # The bundle that contains it offers the rest for less: $900 − $450.50 instead of $550.
-            expect(guest.locator(".bk-offer")).to_contain_text("Agrega Pedicure spa por solo $449.50 más")
-            expect(guest.locator(".bk-offer")).to_contain_text("Con el paquete Manos y pies pagas $900 y ahorras $100.50.")
-            expect(guest.locator(".bk-promo")).to_have_count(0)
-            # Pedicure spa (1 h 15 min) would make a 1 h visit longer, so no "sin alargar" nudge here.
-            expect(guest.locator(".bk-nudge")).to_have_count(0)
+            # The bundle that contains it offers the rest for less ($900 − $450.50 instead of $550),
+            # as the one suggestion, in the bar (1.17.1): no card at the top of the list.
+            expect(guest.locator(".bk-offer")).to_have_count(0)
+            expect(guest.locator(".bk-bar .bk-nudge")).to_have_text("+ Pedicure spa por solo $449.50 (ahorras $100.50)")
             shot(guest, "04-booking-service")
         _()
 
@@ -383,8 +381,7 @@ def main():
             expect(bar).to_contain_text("Gelish con diseño + Pedicure spa")
             expect(guest.get_by_test_id("visit-length")).to_have_text("1 h 15 min, al mismo tiempo")
             expect(bar).to_contain_text("$1,000.50")
-            expect(guest.locator(".bk-offer")).to_contain_text("Ahorra $100.50 con el paquete Manos y pies")
-            expect(guest.locator(".bk-offer").get_by_role("button", name="Cambiar al paquete")).to_be_visible()
+            expect(guest.locator(".bk-bar .bk-nudge")).to_have_text("Ahorra $100.50: cambia al paquete Manos y pies")
         _()
 
         @step("A long Manos service suggests Pies at no extra time: the bar says so and Pies marks what fits")
@@ -417,7 +414,7 @@ def main():
             field = guest.locator(".bk-field", has_text="Con quién (Manos)")
             expect(field).to_contain_text("Pies lo hace otra especialista al mismo tiempo.")
             expect(field.locator("button")).to_have_text(["Sin preferencia", "Camila", "Lucía", "Mariana", "Sofía"])
-            guest.locator(".bk-other-date input").fill(tuesday)
+            guest.locator(".bk-day-more input").fill(tuesday)
             expect(guest.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
             expect(guest.locator(".bk-period h3").first).to_have_text("Mañana")
             starts = [option.get_attribute("data-start") for option in guest.locator(".visit-plan-option").all()]
@@ -429,7 +426,9 @@ def main():
             start = dt.datetime.fromisoformat(state["guest_start"].replace("Z", "+00:00")) - dt.timedelta(hours=6)
             ends = start + dt.timedelta(minutes=75)
             expect(first).to_contain_text(f"hasta {ends:%I:%M}")
-            expect(first).to_contain_text("Ahorras 1 h")  # 2 h 15 min one after the other, 1 h 15 min together (NAIL-401)
+            # 1.17.1: "a la vez" is said once above the times, not "Ahorras 1 h" on every card.
+            expect(guest.locator(".bk-together-note")).to_have_text("Manos y Pies a la vez, con dos especialistas.")
+            expect(first).not_to_contain_text("Ahorras")
             assert len(set((first.get_attribute("data-technicians") or "").split(","))) == 2, "manos and pies need two specialists"
             shot(guest, "05-booking-times")
             first.click()
@@ -443,15 +442,18 @@ def main():
             guest.get_by_label("Nombre completo").fill(GUEST["name"])
             guest.get_by_label("Teléfono", exact=True).fill(GUEST["phone"])
             expect(guest.get_by_test_id("summary-when")).to_have_attribute("data-start", state["guest_start"])
-            expect(guest.locator(".bk-together")).to_contain_text("Manos y Pies al mismo tiempo: 1 h 15 min en total")
+            # The time range sits in the heading (1.17.1).
+            expect(guest.get_by_test_id("summary-when")).to_contain_text(re.compile(r"\d{1,2}:\d{2} [ap]\.m\. – \d{1,2}:\d{2} [ap]\.m\."))
             expect(guest.get_by_test_id("final-total")).to_have_text("$1,000.50")
             expect(guest.get_by_test_id("deposit-due")).to_have_text("$300")
             # 1.17: the anticipo is not taken off; the whole total is paid at the salon.
             expect(guest.locator(".price-summary .total")).to_contain_text("lo pagas en el salón")
             expect(guest.get_by_test_id("balance-due")).to_have_count(0)
-            button = guest.get_by_role("button", name="Reservar y pagar anticipo")
-            expect(button).to_be_disabled()
-            guest.locator(".policy-check input").check()
+            # 1.17.1: no checkbox; the policy is one line under an always-active button.
+            button = guest.get_by_role("button", name="Reservar mi cita")
+            expect(button).to_be_enabled()
+            expect(guest.locator(".policy-check")).to_have_count(0)
+            expect(guest.locator(".bk-policy-line")).to_contain_text("Al reservar aceptas la política del estudio")
             shot(guest, "06-booking-details")
             button.click()
             guest.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
@@ -495,7 +497,7 @@ def main():
                 expect(page.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
                 expect(page.locator(".bk-none")).to_have_count(0)
                 # A day she taps herself is respected, even when it has nothing.
-                page.locator(".bk-other-date input").fill(sunday)
+                page.locator(".bk-day-more input").fill(sunday)
                 expect(page.locator(".bk-none")).to_contain_text("No quedan horarios este día", timeout=20000)
                 page.close()
             finally:
@@ -513,7 +515,7 @@ def main():
             expect(alert).to_contain_text("x", timeout=15000)
             guest.unroute("**/api/public/availability")
             guest.route("**/api/public/availability", lambda route: route.abort())
-            guest.locator(".bk-other-date input").fill(thursday)
+            guest.locator(".bk-day-more input").fill(thursday)
             expect(alert).to_contain_text("No pudimos consultar los horarios. Revisa tu conexión", timeout=15000)
             expect(guest.get_by_text("Failed to fetch")).to_have_count(0)
             guest.unroute("**/api/public/availability")
@@ -535,7 +537,7 @@ def main():
             expect(page.get_by_test_id("visit-length")).to_have_text("1 h 15 min, al mismo tiempo")
             expect(page.locator(".bk-bar")).to_contain_text("$900")
             page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
-            page.locator(".bk-other-date input").fill(wednesday)
+            page.locator(".bk-day-more input").fill(wednesday)
             page.locator(".visit-plan-option").first.click(timeout=20000)
             expect(page.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)
             expect(page.locator(".bk-review")).to_contain_text("Paquete Manos y pies")
@@ -543,8 +545,7 @@ def main():
             expect(page.get_by_test_id("deposit-due")).to_have_text("$300")
             page.get_by_label("Nombre completo").fill("Paquete Clienta")
             page.get_by_label("Teléfono", exact=True).fill("33 3333 5555")
-            page.locator(".policy-check input").check()
-            page.get_by_role("button", name="Reservar y pagar anticipo").click()
+            page.get_by_role("button", name="Reservar mi cita").click()
             page.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
             saved = sql("select a.\"bookedServiceName\" || '|' || a.\"bookedPriceCents\" || '|' || a.\"bookedDurationMinutes\" || '|' || (select sum(i.\"bookedPriceCents\") from \"AppointmentItem\" i where i.\"appointmentId\"=a.id and i.\"bookedBundleName\"='Manos y pies') from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='+523333335555'")
             assert saved == "Paquete Manos y pies|90000|75|90000", saved
@@ -629,12 +630,11 @@ def main():
             guest.wait_for_url(re.compile(r"/booking\?service="))
             expect(guest.locator(".bk-bar")).to_contain_text("Gelish con diseño")
             guest.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
-            guest.locator(".bk-other-date input").fill(friday)
+            guest.locator(".bk-day-more input").fill(friday)
             guest.locator(".visit-plan-option").first.click(timeout=20000)
             expect(guest.locator(".hold-banner")).to_be_visible(timeout=15000)
             guest.get_by_label("Nombre completo").fill(GUEST["name"])
             guest.get_by_label("Teléfono", exact=True).fill(GUEST["phone"])
-            guest.locator(".policy-check input").check()
             guest.get_by_role("button", name=BOOK_BUTTON).click()
             guest.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
             # 1.17: she already left her anticipo, so this cita is confirmed at once, with nothing to pay now.
@@ -799,7 +799,6 @@ def main():
             expect(slots.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)
             slots.get_by_label("Nombre completo").fill(name)
             slots.get_by_label("Teléfono", exact=True).fill(phone_number)
-            slots.locator(".policy-check input").check()
 
         def saved_start(e164: str) -> str:
             return sql(f"select to_char(a.\"startAt\", 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='{e164}'")
@@ -868,7 +867,7 @@ def main():
             slots.evaluate("window.__delayedServed = false; window.__holdScript = ['delay']")
             first.click()
             slots.wait_for_function("window.__delayedServed === true", timeout=15000)
-            slots.locator(".bk-other-date input").fill(thursday)
+            slots.locator(".bk-day-more input").fill(thursday)
             expect(slots.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
             slots.evaluate("window.__releaseDelayed()")
             slots.wait_for_timeout(1500)
@@ -1047,15 +1046,13 @@ def main():
                     targets = {
                         "summary": page.locator(".price-summary"),
                         "total": page.get_by_test_id("final-total"),
-                        "policy text": page.locator(".policy-check span"),
-                        "checkbox": page.locator(".policy-check input"),
                         "submit": page.locator("form button.button.large"),
+                        "policy line": page.locator(".bk-policy-line"),
                     }
                     for name, locator in targets.items():
                         hits = locator.first.evaluate(covered_js)
                         assert not hits, f"{width}px{' keyboard' if keyboard_open else ''}: {name} covered by {hits}"
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), f"{width}px: horizontal scrolling"
-                page.locator(".policy-check input").check()
                 expect(page.get_by_role("button", name=BOOK_BUTTON)).to_be_enabled()
                 if width == 390:
                     page.set_viewport_size({"width": 390, "height": 844})
@@ -1138,7 +1135,6 @@ def main():
             expect(page.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)
             page.get_by_label("Nombre completo").fill("Lucía Herramientas")
             page.get_by_label("Teléfono", exact=True).fill("33 5555 6699")
-            page.locator(".policy-check input").check()
             page.get_by_role("button", name=BOOK_BUTTON).click()
             page.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
             ctx.close()
@@ -1214,16 +1210,18 @@ def main():
             assert sql("select a.status from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='+523355556699'") == "CANCELLED"
         _()
 
-        @step("Booking shows a dot per day (violet both at once, blue one after the other, gray full), and “Avísame si se libera” puts her on the waitlist, which staff see in Mensajes")
+        @step("Booking marks each day simply (a dot when there are times, “Cerrado” or “Lleno” in words, no legend), and “Avísame si se libera” puts her on the waitlist, which staff see in Mensajes")
         def _():
             ctx = browser.new_context(**phone)
             page = ctx.new_page()
             page.goto(f"{BASE}/booking?service=seed-manicure-gel,seed-pedicure-spa&date={next_weekday(2, after=10)}")
             page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
             expect(page.locator(".visit-plan-option").first).to_be_visible(timeout=20000)
-            expect(page.locator(".bk-days .bk-dot.dot-duo").first).to_be_visible(timeout=15000)
-            expect(page.locator(".bk-days .bk-dot.dot-closed, .bk-days .bk-dot.dot-full").first).to_be_visible()  # Sunday is closed
-            expect(page.locator(".bk-dots-legend")).to_contain_text("Al mismo tiempo")
+            expect(page.locator(".bk-days .bk-dot.dot-open").first).to_be_visible(timeout=15000)
+            expect(page.locator(".bk-days .bk-day-full").first).to_have_text(re.compile("Cerrado|Lleno"))  # Sunday is closed
+            expect(page.locator(".bk-dots-legend")).to_have_count(0)
+            # Any other day sits behind the last button of the row; a day past the row shows there.
+            expect(page.locator(".bk-day-more")).to_be_visible()
             shot(page, "13a-booking-day-dots")
             # With a chosen specialist each time still shows once (no look-alike duplicates).
             page.get_by_role("button", name="¿Prefieres a alguien?").click()
@@ -1305,7 +1303,7 @@ def main():
             page.close()
         _()
 
-        @step("Extras show right under the chosen service and again at the top of the time step (no separate tab): ticking them changes the total and the times before choosing the hora")
+        @step("Extras show right under the chosen service (no separate tab, not repeated on the time step): ticking them changes the total and the times before choosing the hora")
         def _():
             visit_day = next_weekday(4, after=11)
             ctx = browser.new_context(**phone)
@@ -1331,10 +1329,9 @@ def main():
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal scrolling with extras"
             shot(page, "14c-booking-extras")
             page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
-            card = page.get_by_test_id("extras-card")
-            retiro = card.get_by_role("button", name=re.compile("Retiro de gel previo"))
-            expect(retiro).to_have_attribute("aria-pressed", "true")
-            expect(card.get_by_role("button", name=re.compile("Bebida de cortesía"))).to_have_attribute("aria-pressed", "true")
+            # 1.17.1: the extras are not repeated above the days; the bar keeps them in its count.
+            expect(page.get_by_test_id("extras-card")).to_have_count(0)
+            expect(page.locator(".bk-bar")).to_contain_text("2 extras")
             first = page.locator(".visit-plan-option").first
             expect(first).to_be_visible(timeout=20000)
             start = dt.datetime.fromisoformat((first.get_attribute("data-start") or "").replace("Z", "+00:00")) - dt.timedelta(hours=6)
@@ -1347,11 +1344,15 @@ def main():
                 begin = dt.datetime.fromisoformat((option.get_attribute("data-start") or "").replace("Z", "+00:00")) - dt.timedelta(hours=6)
                 expect(option).to_contain_text(f"hasta {begin + dt.timedelta(minutes=minutes):%I:%M}")
                 return option
-            retiro.click()
-            expect(retiro).to_have_attribute("aria-pressed", "false")
+            def toggle_retiro(on: bool):
+                page.locator(".bk-bar").get_by_role("button", name="Cambiar").click()
+                box = page.locator(".bk-item", has_text="Manicure gel").locator("fieldset.bk-extras").first.get_by_label(re.compile("Retiro de gel previo"))
+                box.check() if on else box.uncheck()
+                page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
+            toggle_retiro(False)
             expect(bar_total).to_have_text("$450")
             ends_after(60)
-            retiro.click()
+            toggle_retiro(True)
             expect(bar_total).to_have_text("$600")
             first = ends_after(90)
             shot(page, "14c2-time-step-extras")
@@ -1362,7 +1363,6 @@ def main():
             expect(page.get_by_test_id("final-total")).to_have_text("$600")
             page.get_by_label("Nombre completo").fill("Paula Extras")
             page.get_by_label("Teléfono", exact=True).fill("33 5555 6611")
-            page.locator(".policy-check input").check()
             shot(page, "14d-booking-extras-details")
             page.get_by_role("button", name=BOOK_BUTTON).click()
             page.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)

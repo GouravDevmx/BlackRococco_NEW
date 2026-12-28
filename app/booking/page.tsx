@@ -4,6 +4,7 @@ import { popularServiceIds } from "@/lib/booking/availability-service";
 import { bookingExtras } from "@/lib/booking/extras";
 import { db } from "@/lib/db";
 import { contactChannel } from "@/lib/contact";
+import { cancellationWindow } from "@/lib/policy-copy";
 import { formatMoney } from "@/lib/format-money";
 import { publicCatalog } from "@/lib/public-catalog";
 import { getSalonSettings } from "@/lib/settings";
@@ -28,6 +29,18 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
   const today = localToday(settings.timezone);
   const maxDate = addLocalDays(today, settings.bookingHorizonDays);
   const initialDate = query.date && isValidLocalDate(query.date) && query.date >= today && query.date <= maxDate ? query.date : undefined;
+  // The same cancellation words as the booking summary and the visit page ("hasta 2 días antes").
+  const cancelWindow = settings.cancellationCutoffHours > 0 ? cancellationWindow(settings.cancellationCutoffHours).replace(" de tu cita", "") : "";
+  const deposit = settings.depositMode === "PERCENT" && settings.depositPercent > 0
+    ? `del ${settings.depositPercent}%`
+    : settings.depositMode === "FIXED" && settings.depositFixedCents > 0 ? `de ${formatMoney(settings.depositFixedCents, settings.locale, settings.currency)}` : "";
+  const promises = [
+    "Precio exacto antes de confirmar",
+    cancelWindow ? `Cancela en línea ${cancelWindow}` : "Cancela en línea",
+    ...(deposit ? [settings.depositSmart ? `Anticipo ${deposit} solo en citas largas o con dos especialistas` : `Anticipo ${deposit} para confirmar tu cita`] : []),
+    "Atención solo con cita",
+  ];
+  const short = [...(deposit ? [`Anticipo ${deposit}`] : ["Precio exacto"]), ...(cancelWindow ? [`cancela ${cancelWindow}`] : [])];
   const help = contactChannel({ whatsapp: settings.whatsapp, phone: settings.phone, message: `Hola, tengo una duda antes de reservar en ${settings.name}.` });
 
   return (
@@ -35,15 +48,12 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
       <section className="page-hero compact-hero booking-hero">
         <div className="container">
           <h1>Reserva tu cita</h1>
-          <p>Elige tu servicio, el día y la hora. Toma menos de dos minutos.</p>
-          {/* Promises taken from the salon's real rules. */}
+          <p className="booking-lead">Elige tu servicio, el día y la hora. Toma menos de dos minutos.</p>
+          {/* Promises taken from the salon's real rules. On phones they shrink to one line (1.17.1). */}
           <ul className="booking-promises" aria-label="Así reservas">
-            <li>Precio exacto antes de confirmar</li>
-            <li>{settings.cancellationCutoffHours > 0 ? `Cancela en línea hasta ${settings.cancellationCutoffHours} h antes` : "Cancela en línea"}</li>
-            {settings.depositMode === "PERCENT" && settings.depositPercent > 0 ? <li>{settings.depositSmart ? `Anticipo del ${settings.depositPercent}% solo en citas largas o con dos especialistas` : `Anticipo del ${settings.depositPercent}% para confirmar tu cita`}</li> : null}
-            {settings.depositMode === "FIXED" && settings.depositFixedCents > 0 ? <li>{settings.depositSmart ? `Anticipo de ${formatMoney(settings.depositFixedCents, settings.locale, settings.currency)} solo en citas largas o con dos especialistas` : `Anticipo de ${formatMoney(settings.depositFixedCents, settings.locale, settings.currency)} para confirmar tu cita`}</li> : null}
-            <li>Atención solo con cita</li>
+            {promises.map((promise) => <li key={promise}>{promise}</li>)}
           </ul>
+          <p className="booking-promises-line">{short.join(" · ")}</p>
           {help.kind !== "none" ? (
             <p className="booking-help">¿Dudas? <a href={help.href} target={help.kind === "whatsapp" ? "_blank" : undefined} rel="noreferrer">{help.kind === "whatsapp" ? "Escríbenos por WhatsApp" : "Llámanos"}</a></p>
           ) : null}

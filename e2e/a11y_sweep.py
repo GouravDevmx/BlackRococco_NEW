@@ -57,7 +57,6 @@ with sync_playwright() as p:
         audit(page, f"{tag} booking:details")
         page.get_by_label("Nombre completo").fill("Prueba Accesible")
         page.get_by_label("Teléfono", exact=True).fill("3312345678" if tag == "phone" else "3387654321")
-        page.locator(".policy-check input").check()
         page.get_by_role("button", name=re.compile("^Reservar")).click()
         page.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
         page.wait_for_timeout(800)

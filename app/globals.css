@@ -2004,3 +2004,42 @@ body { background: var(--paper); }
 .vp-head { flex-wrap: wrap; row-gap: 2px; }
 .vp-add { white-space: nowrap; }
 .notice.anticipo-note { color: var(--green); border-color: #c9d9cf; background: var(--green-soft); }
+
+/* 1.17.1 (GS, 28 Dec): a calmer booking on phones — less text, one suggestion, no legend. */
+.booking-promises-line { display: none; }
+.bk-day-full { font-style: normal; font-size: 0.68rem; line-height: 7px; color: inherit; }
+.bk-days button.day-full:not([aria-pressed="true"]) { color: #6f6862; background: #f7f5f2; border-style: dashed; }
+.bk-day-more { position: relative; display: grid; flex: 0 0 68px; justify-items: center; align-content: center; gap: 2px; padding: 10px 4px; border: 1px dashed var(--line-strong); border-radius: var(--radius); background: #fff; color: var(--ink); cursor: pointer; }
+.bk-day-more small { font-size: 0.74rem; text-transform: capitalize; color: var(--muted); }
+.bk-day-more strong { font-size: 0.82rem; font-weight: 600; line-height: 1.1; text-align: center; }
+.bk-day-more.chosen { border: 1px solid var(--ink); background: var(--ink); color: #fff; }
+.bk-day-more.chosen small { color: var(--gold-soft); }
+.bk-day-more input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.bk-day-more:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
+.bk-together-note { margin: -4px 0 4px; font-size: 0.88rem; }
+.bk-review .summary-when span { display: block; margin-top: 2px; color: var(--muted); font-family: var(--font-body); font-size: 0.95rem; }
+.bk-details .hold-banner { display: block; margin: 0; padding: 0; border: 0; background: none; color: var(--green); font-size: 0.85rem; text-align: center; }
+.bk-policy-line { margin: 0; color: var(--muted); font-size: 0.8rem; line-height: 1.45; text-align: center; }
+@media (max-width: 640px) {
+  .booking-lead, .booking-promises { display: none; }
+  .booking-promises-line { display: block; margin: 6px 0 0; color: var(--on-noir-muted); font-size: 0.82rem; }
+  .booking-help { margin-top: 4px; }
+  .booking-hero { padding: 16px 0 14px; }
+  .booking-hero h1 { font-size: 1.7rem; margin-bottom: 0; }
+  .bk-title-service { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .bk-panel { gap: 14px; }
+  /* The time step's bar: what she chose, the total and "Cambiar", in two short lines. */
+  .bk-bar.on-time { flex-wrap: nowrap; gap: 12px; padding-top: 10px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .bk-bar.on-time .bk-bar-text { display: grid; gap: 0; flex: 1 1 auto; }
+  .bk-bar.on-time .bk-bar-text strong { font-size: 0.92rem; }
+  .bk-bar.on-time .bk-bar-actions { flex: 0 0 auto; margin-left: 0; }
+  .bk-nudge { font-size: 0.85rem; padding: 8px 10px; text-align: left; }
+}
+@media (max-width: 640px) {
+  .bk-title-details { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .bk-bar.on-time .bk-bar-text { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; row-gap: 0; }
+  .bk-bar.on-time .bk-bar-text strong { flex: 1 0 100%; }
+}
+/* "Más fechas" stays in view at the right end of the day row while it scrolls. */
+.bk-day-more { position: sticky; right: 0; z-index: 1; box-shadow: -10px 0 12px -6px rgba(250, 248, 245, 0.95); }
+.bk-day-more:not(.chosen) { background: #fff; }

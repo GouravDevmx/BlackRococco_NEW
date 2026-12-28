@@ -1,4 +1,22 @@
-# Test report — Black Rococó 1.17.0
+# Test report — Black Rococó 1.17.1
+
+1.17.1: a calmer booking on phones (GS, 28 Dec 11:26: "too much text and confusing options").
+- Reviewed on a 390 × 844 phone with a copy of the live menu; 15 findings, all changed.
+- Servicio: header is the title plus one line ("Anticipo del 30% · cancela hasta 2 días antes"); no big heading, no packages box; services without a subcategory go last under "Más servicios"; one suggestion only, in the bar (the bundle that saves money, else "Agrega pies sin alargar tu visita"); extras stay under the chosen service (descriptions equal to the name are not repeated).
+- Horario: extras no longer repeated as chips; days show one dot when there are times and "Lleno"/"Cerrado" in words, no legend; "Más fechas" at the end of the day row (stays in view) replaces the date box; "Manos y Pies a la vez, con dos especialistas." once instead of "Ahorras 1 h" on every card; "Ver N horarios más"; shorter waitlist link; two-line bar with "Cambiar".
+- Tus datos: time range in the heading; no policy checkbox (one line under the button says what she accepts); button "Reservar mi cita", always active, a short phone number is pointed out and focused; small timer line; same cancellation words everywhere ("hasta 2 días antes").
+- Computers keep the side summary; the same simplifications apply there.
+
+Checks:
+- 284 tests in both time zones;
+- journeys 48/48 (updated for the new wording and the extras flow);
+- accessibility sweep 0 (contrast of full days fixed during the run);
+- page sweep 0;
+- security probe 41/41;
+- acceptance 36/36 (the short-phone step now taps the button and checks nothing is booked);
+- source check passed; lint 0 errors.
+
+## 1.17.0
 
 1.17.0: the anticipo as one yes/no per client, and a client profile (GS, 27 Dec 23:40 and 23:49).
 - Anticipo: each client has one "Anticipo pagado" box. It ticks itself when staff confirm her payment (with who, when, the amount and "Recibido por transferencia (BR-…)"). While ticked, every new cita of hers, online or in Nueva cita, is confirmed at once with nothing to pay now; citas that were waiting for her transfer are confirmed too, with the usual confirmation message. One anticipo covers any number of citas.
