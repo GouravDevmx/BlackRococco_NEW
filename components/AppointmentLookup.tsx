@@ -44,10 +44,9 @@ export default function AppointmentLookup({ initialReference = "" }: { initialRe
     }
   }
 
+  // The visit card already asks "¿Cancelar tu visita?" in the page: no browser pop-ups on top.
   async function cancel() {
-    const reason = window.prompt("Motivo de cancelación (opcional):", "Cambio de planes");
-    if (reason === null) return;
-    if (!window.confirm("¿Confirmas que deseas cancelar esta cita?")) return;
+    const reason = "Cancelada por la clienta en línea";
     setCancelling(true);
     setError("");
     try {

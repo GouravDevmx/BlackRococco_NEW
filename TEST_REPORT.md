@@ -1,4 +1,21 @@
-# Test report — Black Rococó 1.14.1
+# Test report — Black Rococó 1.14.2
+
+1.14.2: no more browser pop-ups (found in the live walkthrough: they look out of place and stop automated testing).
+- Agenda: "Cancelar" asks for the reason inside the visit panel (the button stays off until there is one); "No asistió" takes an optional note there; "Confirmar reembolso" asks "Confírmalo solo después de devolver el dinero" with "Ya lo devolví".
+- Equipo: removing a time off asks "Eliminar / No" next to it.
+- Client lookup ("Consultar o cancelar"): the visit card's own "¿Cancelar tu visita?" is the only question; the two browser boxes after it are gone.
+- The journeys now fail on any browser pop-up instead of accepting it; an admin cancel through the panel is part of the agenda journey; acceptance marks a no-show through the panel.
+
+Checks:
+- 47 files, 263 tests in both time zones;
+- journeys 44/44;
+- accessibility sweep 0;
+- page sweep 0;
+- security probe 41/41;
+- acceptance 36/36;
+- lint: 0 errors.
+
+## 1.14.1
 
 1.14.1: flaws found while rebuilding the live data through the admin and booking screens (GS, 27 Dec, 17:14: "clean all old data and create new test data through the GUI").
 - Booking: with a chosen specialist, look-alike duplicate time cards (two "11:30 a.m. hasta 1:00 p.m.") — each time now shows once, as with "Sin preferencia".

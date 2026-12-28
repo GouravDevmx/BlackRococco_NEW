@@ -197,8 +197,9 @@ export default function AdminTeam({ locale, timezone }: { locale: string; timezo
     }
   }
 
+  const [removingOff, setRemovingOff] = useState<string | null>(null);
   async function removeTimeOff(id: string) {
-    if (!window.confirm("¿Eliminar este bloqueo de agenda?")) return;
+    setRemovingOff(null);
     try {
       await adminApi("/api/admin/time-off", {
         method: "DELETE",
@@ -253,7 +254,12 @@ export default function AdminTeam({ locale, timezone }: { locale: string; timezo
             <div className="panel-title"><div><h3>{technician.name}</h3></div><span className={`status ${technician.active ? "status-confirmed" : "status-cancelled"}`}>{technician.active ? "Activa" : "Inactiva"}</span></div>
             <div><small className="label">Servicios</small><div className="tag-list">{technician.services.map((relation) => <span className="tag" key={relation.serviceId}>{services.find((service) => service.id === relation.serviceId)?.name || "Servicio"}</span>)}</div></div>
             <div><small className="label">Horario</small><div className="schedule-summary">{scheduleSummary(technician.schedules).map((line) => <span key={line}>{line}</span>)}</div></div>
-            {technician.timeOff.length ? <div><small className="label">Próximas ausencias</small>{technician.timeOff.map((item) => <div className="time-off" key={item.id}><span>{new Intl.DateTimeFormat(locale, { timeZone: timezone, dateStyle: "medium", timeStyle: "short" }).format(new Date(item.startAt))} – {new Intl.DateTimeFormat(locale, { timeZone: timezone, dateStyle: "medium", timeStyle: "short" }).format(new Date(item.endAt))}<small>{item.reason || "Sin motivo"}</small></span><button className="icon-button danger" type="button" onClick={() => removeTimeOff(item.id)}>×</button></div>)}</div> : null}
+            {technician.timeOff.length ? <div><small className="label">Próximas ausencias</small>{technician.timeOff.map((item) => <div className="time-off" key={item.id}><span>{new Intl.DateTimeFormat(locale, { timeZone: timezone, dateStyle: "medium", timeStyle: "short" }).format(new Date(item.startAt))} – {new Intl.DateTimeFormat(locale, { timeZone: timezone, dateStyle: "medium", timeStyle: "short" }).format(new Date(item.endAt))}<small>{item.reason || "Sin motivo"}</small></span>{removingOff === item.id ? (
+                <span className="time-off-confirm" role="group" aria-label="Eliminar bloqueo">
+                  <button type="button" className="button small danger-ghost" onClick={() => void removeTimeOff(item.id)}>Eliminar</button>
+                  <button type="button" className="text-button" onClick={() => setRemovingOff(null)}>No</button>
+                </span>
+              ) : <button className="icon-button danger" type="button" aria-label="Eliminar bloqueo de agenda" onClick={() => setRemovingOff(item.id)}>×</button>}</div>)}</div> : null}
             <div className="action-row"><button className="button secondary" type="button" onClick={() => { setEditingId(technician.id); setCreating(false); setDraft(draftFrom(technician)); }}>Editar</button><button className="button ghost" type="button" onClick={() => setTimeOffFor(timeOffFor === technician.id ? null : technician.id)}>Bloquear agenda</button></div>
             {timeOffFor === technician.id ? <form className="subpanel form-stack" onSubmit={(event) => createTimeOff(event, technician.id)}><h4>Nueva ausencia</h4><label>Desde<input name="startLocal" type="datetime-local" required /></label><label>Hasta<input name="endLocal" type="datetime-local" required /></label><label>Motivo<input name="reason" maxLength={300} /></label><button className="button" disabled={saving}>Guardar bloqueo</button></form> : null}
           </article>

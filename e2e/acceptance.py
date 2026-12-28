@@ -588,8 +588,11 @@ with sync_playwright() as p:
         if panel.get_by_role("button", name="Confirmada").count():
             panel.get_by_role("button", name="Confirmada").click()
             expect(desk.locator("body")).to_contain_text("Estado actualizado", timeout=15000)
-        state["dialog_text"] = "No llegó ni avisó"
         panel.get_by_role("button", name="No asistió").click()
+        # The note is asked inside the panel (1.14.1), not in a browser pop-up.
+        ask = panel.get_by_role("group", name="Marcar no asistió")
+        ask.get_by_label("Nota sobre la inasistencia (opcional)").fill("No llegó ni avisó")
+        ask.get_by_role("button", name="Marcar no asistió").click()
         expect(panel).to_contain_text("No asistió", timeout=15000)
         # The button itself says "No asistió", so wait for the saved status rather than the text.
         status = ""

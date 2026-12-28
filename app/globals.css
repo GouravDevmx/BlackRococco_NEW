@@ -1808,3 +1808,9 @@ body { background: var(--paper); }
 .time-grid .visit-plan-option strong { white-space: nowrap; font-size: clamp(1.05rem, 1rem + 0.35vw, 1.3rem); }
 @media (max-width: 620px) { .time-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .time-grid .visit-plan-option strong { font-size: 1.12rem; } }
 @media (max-width: 360px) { .time-grid .visit-plan-option strong { font-size: 1rem; } }
+/* 1.14.1 — in-panel confirmations instead of browser pop-ups */
+.ask-box { flex-basis: 100%; display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: #fff; }
+.ask-box p { margin: 0; }
+.ask-box label { display: grid; gap: 6px; font-weight: 600; font-size: 0.88rem; }
+.ask-box input { min-height: 42px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; font: inherit; font-weight: 400; }
+.time-off-confirm { display: inline-flex; align-items: center; gap: 10px; }

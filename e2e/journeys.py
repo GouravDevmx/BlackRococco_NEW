@@ -94,7 +94,8 @@ def main():
         owner_ctx = browser.new_context(viewport={"width": 1366, "height": 900}, locale="es-MX", timezone_id="America/Mexico_City")
         phone = dict(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="es-MX", timezone_id="America/Mexico_City")
         owner = owner_ctx.new_page()
-        owner.on("dialog", lambda dialog: dialog.accept())
+        # Any browser pop-up is a failure: the app asks inside the page (1.14.1).
+        owner.on("dialog", lambda dialog: (dialog.dismiss(), results.append(("browser pop-up: " + dialog.message, False, "the app must ask inside the page"))))
 
         def tab(name: str):
             if owner.locator(".drawer").count():
@@ -583,6 +584,8 @@ def main():
             expect(guest.get_by_text("Tu reembolso está en proceso.")).to_be_visible()
             open_in_agenda(tuesday, GUEST["name"])
             owner.locator(".detail-panel").get_by_role("button", name="Confirmar reembolso").click()
+            # Asked inside the panel (1.14.1), not in a browser pop-up.
+            owner.locator(".detail-panel").get_by_role("group", name="Confirmar reembolso").get_by_role("button", name="Ya lo devolví").click()
             expect(owner.locator(".detail-panel").get_by_role("button", name="Confirmar reembolso")).to_have_count(0, timeout=15000)
             assert sql(f"select a.\"paymentStatus\" from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='{GUEST['e164']}'") == "REFUNDED"
         _()
@@ -1150,6 +1153,15 @@ def main():
             assert minutes(sql(start_sql)) - minutes(first_start) == 45
             # The drop didn't also open the visit panel.
             expect(owner.locator(".detail-panel")).to_have_count(0)
+            # Cancelling asks for the reason inside the panel (no browser pop-up), and needs one.
+            blocks.first.click()
+            panel.locator(".detail-actions").get_by_role("button", name="Cancelar", exact=True).click()
+            ask = panel.get_by_role("group", name="Cancelar la cita")
+            expect(ask.get_by_role("button", name="Cancelar la cita")).to_be_disabled()
+            ask.get_by_label("Motivo de cancelación").fill("Cambio de planes")
+            ask.get_by_role("button", name="Cancelar la cita").click()
+            expect(panel.locator(".status").first).to_have_text("Cancelada", timeout=15000)
+            assert sql("select a.status from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='+523355556699'") == "CANCELLED"
         _()
 
         @step("Booking shows a dot per day (violet both at once, blue one after the other, gray full), and “Avísame si se libera” puts her on the waitlist, which staff see in Mensajes")

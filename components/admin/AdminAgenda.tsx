@@ -310,21 +310,23 @@ export default function AdminAgenda({
     setAppointments((current) => current.map((item) => (item.id === appointment.id ? appointment : item)));
   }
 
-  async function changeStatus(nextStatus: string) {
+  // Cancel, no-show and refund ask inside the panel (no browser pop-ups), for this visit only.
+  const [asking, setAsking] = useState<{ id: string; kind: "CANCELLED" | "NO_SHOW" | "REFUND"; reason: string } | null>(null);
+  async function changeStatus(nextStatus: string, given?: string) {
     if (!selected) return;
     let reason = "";
-    if (nextStatus === "CANCELLED" || nextStatus === "NO_SHOW") {
-      const response = window.prompt(
-        nextStatus === "CANCELLED" ? "Motivo de cancelación:" : "Nota sobre la inasistencia:",
-        "",
-      );
-      if (response === null) return;
-      reason = response.trim();
+    if ((nextStatus === "CANCELLED" || nextStatus === "NO_SHOW") && given === undefined) {
+      setAsking({ id: selected.id, kind: nextStatus, reason: "" });
+      return;
+    }
+    if (given !== undefined) {
+      reason = given.trim();
       if (nextStatus === "CANCELLED" && !reason) {
         setError("Indica el motivo de cancelación.");
         return;
       }
     }
+    setAsking(null);
     setError("");
     try {
       const data = await adminApi<{ appointment: AdminAppointment }>(
@@ -363,11 +365,13 @@ export default function AdminAgenda({
     }
   }
 
-  async function confirmRefund() {
+  async function confirmRefund(sure = false) {
     if (!selected) return;
-    if (!window.confirm("Confirma esta acción solo después de devolver el dinero a la clienta.")) {
+    if (!sure) {
+      setAsking({ id: selected.id, kind: "REFUND", reason: "" });
       return;
     }
+    setAsking(null);
     setError("");
     try {
       const data = await adminApi<{ appointment: AdminAppointment }>(
@@ -676,6 +680,25 @@ export default function AdminAgenda({
               ) : null}
               {selected.paymentStatus === "REFUND_PENDING" && ["OWNER", "MANAGER"].includes(role) ? (
                 <button className="button secondary" type="button" onClick={() => void confirmRefund()}>Confirmar reembolso</button>
+              ) : null}
+              {asking && asking.id === selected.id ? (
+                <div className="ask-box" role="group" aria-label={asking.kind === "REFUND" ? "Confirmar reembolso" : asking.kind === "CANCELLED" ? "Cancelar la cita" : "Marcar no asistió"}>
+                  {asking.kind === "REFUND" ? (
+                    <p>Confírmalo solo después de devolver el dinero a la clienta.</p>
+                  ) : (
+                    <label>{asking.kind === "CANCELLED" ? "Motivo de cancelación" : "Nota sobre la inasistencia (opcional)"}
+                      <input value={asking.reason} autoFocus maxLength={300} onChange={(event) => setAsking({ ...asking, reason: event.target.value })}
+                        onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void changeStatus(asking.kind, asking.reason); } }}
+                        placeholder={asking.kind === "CANCELLED" ? "Por ejemplo, cambio de planes" : ""} />
+                    </label>
+                  )}
+                  <div className="action-row">
+                    {asking.kind === "REFUND"
+                      ? <button type="button" className="button small" onClick={() => void confirmRefund(true)}>Ya lo devolví</button>
+                      : <button type="button" className={`button small ${asking.kind === "CANCELLED" ? "danger-ghost" : ""}`} disabled={asking.kind === "CANCELLED" && !asking.reason.trim()} onClick={() => void changeStatus(asking.kind, asking.reason)}>{asking.kind === "CANCELLED" ? "Cancelar la cita" : "Marcar no asistió"}</button>}
+                    <button type="button" className="text-button" onClick={() => setAsking(null)}>Volver</button>
+                  </div>
+                </div>
               ) : null}
               {["PENDING", "CONFIRMED"].includes(selected.status) ? (
                 <button className="button ghost" type="button" onClick={() => setRescheduleOpen((value) => !value)}>Reprogramar</button>
