@@ -111,6 +111,9 @@ type AppointmentServiceSnapshot = {
   depositCents: number;
   /** Booked as part of this bundle (its price is shared by the bundle's services). */
   bundleName?: string | null;
+  /** 1.15: extras done with it, as sold; their price comes on top of priceCents. */
+  extras?: { id: string; name: string; priceCents: number; minutes: number; wholeVisit: boolean }[];
+  extrasPriceCents?: number;
 };
 
 type AppointmentItem = {
@@ -182,6 +185,8 @@ type AvailabilityPlanItem = {
   technicianName: string;
   startAt: string;
   endAt: string;
+  /** 1.15: the extras done with it. */
+  extraIds?: string[];
 };
 
 export type AvailabilityPlan = {
@@ -192,4 +197,17 @@ export type AvailabilityPlan = {
   totalPriceCents: number;
   totalDepositCents: number;
   items: AvailabilityPlanItem[];
+};
+
+/** 1.15: an extra of the menu, ticked only on the booking page (and in Nueva cita). */
+export type AdminExtra = {
+  id: string;
+  name: string;
+  description: string | null;
+  priceCents: number;
+  durationMinutes: number;
+  active: boolean;
+  sortOrder: number;
+  wholeVisit: boolean;
+  serviceIds: string[];
 };

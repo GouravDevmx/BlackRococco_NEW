@@ -6,7 +6,7 @@ import { assertBookableVisitPlan, type ValidatedVisitPlan } from "./slot-policy"
 import { sameVisit, type VisitRef } from "./visit-match";
 
 /** Bump when the pricing rules change, so totals shown under old rules cannot be booked. */
-const PRICING_RULES_VERSION = "2026-12-28";
+const PRICING_RULES_VERSION = "2027-01-03";
 
 /** What a client reviews before booking. Money in minor units (centavos). */
 export type BookingQuote = {
@@ -20,7 +20,7 @@ export type BookingQuote = {
   /** When the short pre-booking hold on this time ends. */
   holdExpiresAt: string;
   /** The visit this total is for, as held on the server. The form only accepts a total for the visit on screen. */
-  items: { position: number; serviceId: string; technicianId: string; startAt: string; bundleId: string | null }[];
+  items: { position: number; serviceId: string; technicianId: string; startAt: string; bundleId: string | null; extraIds: string[] }[];
 };
 
 /**
@@ -47,7 +47,7 @@ function quoteVersion(holdTokenHash: string, plan: ValidatedVisitPlan) {
   const canonical = JSON.stringify([
     PRICING_RULES_VERSION,
     holdTokenHash,
-    plan.items.map((item) => [item.position, item.service.id, item.technician.id, item.startAt.toISOString(), item.bundleId, item.priceCents]),
+    plan.items.map((item) => [item.position, item.service.id, item.technician.id, item.startAt.toISOString(), item.bundleId, item.priceCents, item.extras.map((extra) => extra.id)]),
     plan.settings.currency,
     plan.totalPriceCents,
     plan.totalDepositCents,
@@ -70,6 +70,7 @@ export function quoteFor(holdTokenHash: string, plan: ValidatedVisitPlan, holdEx
       technicianId: item.technician.id,
       startAt: item.startAt.toISOString(),
       bundleId: item.bundleId,
+      extraIds: item.extras.map((extra) => extra.id),
     })),
   };
 }
@@ -85,8 +86,8 @@ export function assertQuoteVersion(accepted: string, holdTokenHash: string, plan
 }
 
 /** The visit a hold row describes. */
-export function heldVisit(hold: { items: { position: number; serviceId: string; technicianId: string; startAt: Date; bundleId: string | null }[] }): VisitRef {
-  return { items: hold.items.map(({ position, serviceId, technicianId, startAt, bundleId }) => ({ position, serviceId, technicianId, startAt, bundleId })) };
+export function heldVisit(hold: { items: { position: number; serviceId: string; technicianId: string; startAt: Date; bundleId: string | null; extraIds?: string[] }[] }): VisitRef {
+  return { items: hold.items.map(({ position, serviceId, technicianId, startAt, bundleId, extraIds }) => ({ position, serviceId, technicianId, startAt, bundleId, extraIds: extraIds ?? [] })) };
 }
 
 /** Loads a live hold and validates its selection. A hold at its expiry instant is unusable. */
@@ -110,6 +111,7 @@ export async function loadHeldPlan(
       technicianId: item.technicianId,
       startAt: item.startAt,
       bundleId: item.bundleId,
+      extraIds: item.extraIds,
     })),
     ownHoldTokenHash: hold.tokenHash,
     lock,

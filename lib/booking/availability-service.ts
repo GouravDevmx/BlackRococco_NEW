@@ -7,6 +7,7 @@ import { getSalonSettings } from "../settings";
 import { addLocalDays, compareLocalDates, dayOfWeekForLocalDate, isValidLocalDate, localDayBounds, localToday, zonedDateTimeToUtc } from "../timezone";
 import { loadVisitBundles } from "./bundles";
 import { depositApplies, priceVisit, splitCents, visitShape, type DepositRule } from "./pricing";
+import { resolveExtras } from "./extras";
 import { buildVisitPlans, stationUse, type PlanService, type RequestedService, type StationLimits, type VisitMode, type VisitPlan } from "./visit-plan";
 
 type AvailabilityPlanItem = {
@@ -20,6 +21,8 @@ type AvailabilityPlanItem = {
   technicianId: string;
   technicianName: string;
   bundleId: string | null;
+  /** 1.15: extras chosen with this service (in its minutes and price). */
+  extraIds: string[];
   startAt: string;
   endAt: string;
 };
@@ -54,7 +57,7 @@ function serializePlan(plan: VisitPlan): AvailabilityPlan {
   const canonical = [
     plan.startAt.toISOString(),
     plan.endAt.toISOString(),
-    ...plan.items.map((item) => `${item.position}:${item.serviceId}:${item.technicianId}:${item.startAt.toISOString()}:${item.endAt.toISOString()}`),
+    ...plan.items.map((item) => `${item.position}:${item.serviceId}:${item.technicianId}:${item.startAt.toISOString()}:${item.endAt.toISOString()}:${item.extraIds.join(",")}`),
   ].join("|");
   return {
     id: createHash("sha256").update(canonical).digest("base64url").slice(0, 24),
@@ -78,6 +81,7 @@ function serializePlan(plan: VisitPlan): AvailabilityPlan {
       technicianId: item.technicianId,
       technicianName: item.technicianName,
       bundleId: item.bundleId,
+      extraIds: item.extraIds,
       startAt: item.startAt.toISOString(),
       endAt: item.endAt.toISOString(),
     })),
@@ -235,11 +239,14 @@ async function prepareVisit(services: RequestedService[], date: string, now: Dat
   // cleaned up by the next hold, booking or the maintenance job. No write per page view.
 
   const bundles = await loadVisitBundles(db, services);
+  // 1.15: the extras of each service lengthen its block and add to the price.
+  const chosen = await resolveExtras(db, services.map((request, position) => ({ position, serviceId: request.serviceId, extraIds: request.extraIds })));
   const priced = priceVisit(
-    services.map((request) => ({
+    services.map((request, index) => ({
       serviceId: request.serviceId,
       priceCents: serviceRows.find((service) => service.id === request.serviceId)!.priceCents,
       bundleId: request.bundleId,
+      extraCents: chosen.get(index)?.priceCents ?? 0,
     })),
     bundles,
     settings,
@@ -250,9 +257,10 @@ async function prepareVisit(services: RequestedService[], date: string, now: Dat
       id: service.id,
       name: service.name,
       category: categoryLabel(service),
-      priceCents: priced.prices[index],
+      priceCents: priced.prices[index] + (chosen.get(index)?.priceCents ?? 0),
       durationMinutes: service.durationMinutes,
       depositCents: priced.deposits[index],
+      extraMinutes: chosen.get(index)?.minutes ?? 0,
       ...planFields(service),
     };
   });

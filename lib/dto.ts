@@ -1,3 +1,4 @@
+import { storedExtras } from "./booking/extras";
 import type { Prisma, Role, SalonSettings } from "@prisma/client";
 import { maskedPhone } from "./phone";
 import { allowedNextStatuses, canCustomerCancel } from "./status-policy";
@@ -28,6 +29,9 @@ function itemDtos(appointment: AppointmentRecord, staff = false) {
       priceCents: item.bookedPriceCents,
       depositCents: item.bookedDepositCents,
       bundleName: item.bookedBundleName,
+      /** 1.15: extras done with it, as sold (their price is on top of priceCents). */
+      extras: storedExtras(item.extras).map(({ id, name, priceCents, minutes, wholeVisit }) => ({ id, name, priceCents, minutes, wholeVisit: wholeVisit ?? false })),
+      extrasPriceCents: item.extrasPriceCents,
     },
     technician: { id: item.technicianId, name: item.technician.name },
   }));

@@ -103,7 +103,8 @@ function blocksOf(appointments: AdminAppointment[], timezone: string, showCancel
           itemId: item.id,
           technicianId: item.technician.id,
           technicianName: item.technician.name,
-          serviceName: item.service.name,
+          // 1.15: the extras show on the block ("Gelish liso + Retiro de gel").
+          serviceName: [item.service.name, ...(item.service.extras ?? []).map((extra) => extra.name)].join(" + "),
           start,
           end,
           day: localDay(item.startAt, timezone),

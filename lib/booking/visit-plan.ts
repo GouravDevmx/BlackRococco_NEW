@@ -6,6 +6,8 @@ export type RequestedService = {
   technicianId?: string | null;
   /** Set when the service is booked as part of a bundle. */
   bundleId?: string | null;
+  /** 1.15: extras chosen with this service (they lengthen its block, same specialist). */
+  extraIds?: string[];
 };
 
 export type PlanService = {
@@ -23,6 +25,8 @@ export type PlanService = {
   stage?: number;
   /** Cleanup after the service: the specialist stays busy, the client never sees it. */
   bufferMinutes?: number;
+  /** 1.15: minutes of the extras chosen with it, on top of whoever does it (priceCents already includes their price). */
+  extraMinutes?: number;
   /** False for services that can't share the visit with another area at the same time (acrylics). */
   parallelOk?: boolean;
 };
@@ -62,6 +66,8 @@ type VisitPlanItem = {
   technicianId: string;
   technicianName: string;
   bundleId: string | null;
+  /** 1.15: extras chosen with this service (already counted in its minutes and price). */
+  extraIds: string[];
   startAt: Date;
   endAt: Date;
   /** Cleanup after this service (0 when the same specialist goes straight on with this client). */
@@ -135,13 +141,13 @@ type Group = { key: string; order: number; firstPosition: number; items: Selecti
  * Services grouped by body area, in the order the visit is planned (longest part first).
  * Inside a part: removals first, then the services in the order she chose them, then art.
  */
-export function visitGroups<T extends { service: { groupKey: string; groupOrder: number; durationMinutes: number; name?: string; stage?: number | null }; position: number }>(selections: T[]) {
+export function visitGroups<T extends { service: { groupKey: string; groupOrder: number; durationMinutes: number; name?: string; stage?: number | null; extraMinutes?: number }; position: number }>(selections: T[]) {
   const groups = new Map<string, { key: string; order: number; firstPosition: number; items: T[]; minutes: number }>();
   for (const selection of [...selections].sort((left, right) => left.position - right.position)) {
     const key = selection.service.groupKey;
     const group = groups.get(key) ?? { key, order: selection.service.groupOrder, firstPosition: selection.position, items: [], minutes: 0 };
     group.items.push(selection);
-    group.minutes += selection.service.durationMinutes;
+    group.minutes += selection.service.durationMinutes + (selection.service.extraMinutes ?? 0);
     groups.set(key, group);
   }
   for (const group of groups.values()) {
@@ -252,7 +258,7 @@ export function buildVisitPlans(input: BuildInput): VisitPlan[] {
   const bufferBeforeClose = input.bufferBeforeClose ?? true;
   const canRunTogether = groups.length > 1 && selections.every((item) => item.service.parallelOk !== false);
   const technicianById = new Map(input.technicians.map((technician) => [technician.id, technician]));
-  const durationFor = (technician: PlanTechnician, service: PlanService) => technician.durations?.[service.id] ?? service.durationMinutes;
+  const durationFor = (technician: PlanTechnician, service: PlanService) => (technician.durations?.[service.id] ?? service.durationMinutes) + (service.extraMinutes ?? 0);
   const orphan = (gap: number) => gap > 0 && gap <= ORPHAN_GAP_MINUTES && gap < (input.minBookableMinutes ?? ORPHAN_GAP_MINUTES + 1);
 
   const candidateStarts = new Set<number>();
@@ -404,6 +410,7 @@ export function buildVisitPlans(input: BuildInput): VisitPlan[] {
           technicianId: technician.id,
           technicianName: technician.name,
           bundleId: selection.request.bundleId ?? null,
+          extraIds: selection.request.extraIds ?? [],
           startAt: at(startMinute),
           endAt: at(startMinute + minutes),
           bufferMinutes: 0,

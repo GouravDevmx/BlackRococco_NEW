@@ -28,6 +28,20 @@ export type CatalogBundle = {
   photos: CatalogPhoto[];
 };
 
+/**
+ * 1.15: an extra the client can tick on the booking page (never on the home page): with some
+ * services (Retiro de gel, Diseño…) or once for the whole visit (masaje de cabeza, una bebida).
+ */
+export type BookingExtra = {
+  id: string;
+  name: string;
+  description: string | null;
+  priceCents: number;
+  durationMinutes: number;
+  wholeVisit: boolean;
+  serviceIds: string[];
+};
+
 /** Every bookable service of a category, direct ones first. */
 export function categoryServices(category: CatalogCategory) {
   return [...category.services, ...category.subcategories.flatMap((sub) => sub.services)];

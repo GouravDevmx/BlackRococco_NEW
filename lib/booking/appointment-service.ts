@@ -1,5 +1,5 @@
 import { afterResponse } from "../after-response";
-import type { AppointmentStatus, Role } from "@prisma/client";
+import type { AppointmentStatus, Prisma, Role } from "@prisma/client";
 import { createAppointmentAccessToken, verifyAppointmentAccessToken } from "../auth";
 import { db } from "../db";
 import { appointmentInclude, publicAppointmentDto } from "../dto";
@@ -19,6 +19,7 @@ import { withSerializableRetry } from "../transaction";
 import { assertBookableVisitPlan, type VisitPlanRequestItem } from "./slot-policy";
 import { partsAreContinuous } from "./visit-plan";
 import { fillWaitlistGaps } from "./waitlist";
+import { extrasChange, mergeExtras, storedExtras, withExtras, type ExtraSnapshot } from "./extras";
 import { localToday } from "../timezone";
 
 async function appointmentByAccess(input: { managementToken?: string; accessToken?: string }) {
@@ -403,8 +404,9 @@ export async function rescheduleAppointment(input: {
           );
         }
 
+        // 1.15: each service keeps its extras as sold, unless staff drop or add one.
         const plan = await assertBookableVisitPlan(tx, {
-          items: requestedItems,
+          items: await keepExtras(tx, existingItems, requestedItems),
           excludeAppointmentId: current.id,
           allowInactiveService: true,
           lock: true,
@@ -424,6 +426,37 @@ export async function rescheduleAppointment(input: {
           // the price stays as booked.
         }
         const primary = plan.items[0];
+        const rows = plan.items.map((item) => {
+          const snapshot = existingByService.get(item.service.id)!;
+          return {
+            position: item.position,
+            serviceId: item.service.id,
+            technicianId: item.technician.id,
+            startAt: item.startAt,
+            endAt: item.endAt,
+            bookedServiceName: snapshot.bookedServiceName ?? item.service.name,
+            bookedServiceCategory: snapshot.bookedServiceCategory ?? item.categoryName,
+            bookedPriceCents: snapshot.bookedPriceCents,
+            bookedDurationMinutes: item.durationMinutes,
+            bookedDepositCents: snapshot.bookedDepositCents,
+            // Kept, so a bundle still reads as one ("Paquete Novia") after a move.
+            bookedBundleName: snapshot.bookedBundleName,
+            bufferMinutes: item.bufferMinutes,
+            blocksSchedule: true,
+            extraIds: item.extras.map((extra) => extra.id),
+            extras: item.extras.length ? item.extras : undefined,
+            extrasPriceCents: item.extrasPriceCents,
+            extrasMinutes: item.extrasMinutes,
+          };
+        });
+        // When staff drop or add an extra, the price and the visit's name follow, and the history says so.
+        const changes = existingItems
+          .map((before) => extrasChange(storedExtras(before.extras), plan.items.find((item) => item.service.id === before.serviceId)?.extras ?? []))
+          .filter(Boolean);
+        const total = rows.reduce((sum, row) => sum + row.bookedPriceCents + row.extrasPriceCents, 0);
+        if (changes.length) {
+          await tx.payment.updateMany({ where: { appointmentId: current.id, status: "PENDING", amountCents: { gt: total } }, data: { amountCents: total } });
+        }
         return tx.appointment.update({
           where: { id: current.id },
           data: {
@@ -432,25 +465,15 @@ export async function rescheduleAppointment(input: {
             startAt: plan.startAt,
             endAt: plan.endAt,
             bookedDurationMinutes: plan.visitDurationMinutes,
+            ...(changes.length ? {
+              bookedPriceCents: total,
+              bookedDepositCents: Math.min(current.bookedDepositCents, total),
+              bookedServiceName: bookedVisitName(rows),
+              statusHistory: { create: { fromStatus: current.status, toStatus: current.status, actorStaffId: input.actor.id, reason: `Extras: ${changes.join("; ")}.` } },
+            } : {}),
             items: {
               deleteMany: {},
-              create: plan.items.map((item) => {
-                const snapshot = existingByService.get(item.service.id);
-                return {
-                  position: item.position,
-                  serviceId: item.service.id,
-                  technicianId: item.technician.id,
-                  startAt: item.startAt,
-                  endAt: item.endAt,
-                  bookedServiceName: snapshot?.bookedServiceName ?? item.service.name,
-                  bookedServiceCategory: snapshot?.bookedServiceCategory ?? item.categoryName,
-                  bookedPriceCents: snapshot!.bookedPriceCents,
-                  bookedDurationMinutes: item.durationMinutes,
-                  bookedDepositCents: snapshot!.bookedDepositCents,
-                  bufferMinutes: item.bufferMinutes,
-                  blocksSchedule: true,
-                };
-              }),
+              create: rows,
             },
           },
           include: appointmentInclude,
@@ -475,7 +498,24 @@ export async function rescheduleAppointment(input: {
 }
 
 /** "Paquete Novia + Retiro" from the services left in a visit, as booked. */
-function bookedVisitName(items: { bookedServiceName: string; bookedBundleName: string | null }[]) {
+/**
+ * 1.15: the services of a visit being moved, each with the extras it keeps: as sold, unless the
+ * request lists the extras it should now have (staff dropping or adding one).
+ */
+async function keepExtras<T extends VisitPlanRequestItem>(
+  tx: Prisma.TransactionClient,
+  existing: { serviceId: string; extras: Prisma.JsonValue | null }[],
+  items: T[],
+  drop: (item: T, extra: ExtraSnapshot) => boolean = () => false,
+) {
+  return Promise.all(items.map(async (item) => {
+    const before = existing.find((entry) => entry.serviceId === item.serviceId);
+    const extras = (await mergeExtras(tx, storedExtras(before?.extras), item.extraIds, item.serviceId)).filter((extra) => !drop(item, extra));
+    return { ...item, extraIds: undefined, extras };
+  }));
+}
+
+function bookedVisitName(items: { bookedServiceName: string; bookedBundleName: string | null; extras?: unknown }[]) {
   const names: string[] = [];
   const bundles = new Set<string>();
   for (const item of items) {
@@ -484,7 +524,7 @@ function bookedVisitName(items: { bookedServiceName: string; bookedBundleName: s
       bundles.add(item.bookedBundleName);
     } else names.push(item.bookedServiceName);
   }
-  return names.join(" + ");
+  return withExtras(names.join(" + "), items.flatMap((item) => storedExtras(item.extras)));
 }
 
 /**
@@ -512,7 +552,7 @@ export async function removeAppointmentItem(input: { appointmentId: string; item
     await tx.appointmentItem.delete({ where: { id: target.id } });
     const startAt = new Date(Math.min(...rest.map((item) => item.startAt.getTime())));
     const endAt = new Date(Math.max(...rest.map((item) => item.endAt.getTime())));
-    const total = rest.reduce((sum, item) => sum + item.bookedPriceCents, 0);
+    const total = rest.reduce((sum, item) => sum + item.bookedPriceCents + item.extrasPriceCents, 0);
     // A deposit not yet paid never asks for more than the visit now costs.
     await tx.payment.updateMany({ where: { appointmentId: current.id, status: "PENDING", amountCents: { gt: total } }, data: { amountCents: total } });
     const primary = rest[0];
@@ -533,7 +573,7 @@ export async function removeAppointmentItem(input: { appointmentId: string; item
             fromStatus: current.status,
             toStatus: current.status,
             actorStaffId: input.actor.id,
-            reason: `Se quitó ${target.bookedServiceName} de la visita.`,
+            reason: `Se quitó ${withExtras(target.bookedServiceName, storedExtras(target.extras))} de la visita.`,
           },
         },
       },
@@ -571,7 +611,7 @@ export async function previewAppointmentMove(input: { appointmentId: string; ite
   let problem: { message: string; code: string } | null = null;
   let plan: { startAt: Date; endAt: Date; items: { technician: { id: string }; startAt: Date; blockedUntil: Date; service: { id: string } }[] } | null = null;
   try {
-    plan = await db.$transaction((tx) => assertBookableVisitPlan(tx, { items: input.items, excludeAppointmentId: current.id, allowInactiveService: true, staff: true }));
+    plan = await db.$transaction(async (tx) => assertBookableVisitPlan(tx, { items: await keepExtras(tx, current.items, input.items), excludeAppointmentId: current.id, allowInactiveService: true, staff: true }));
   } catch (error) {
     if (!(error instanceof AppError)) throw error;
     problem = { message: error.message, code: error.code };
@@ -579,12 +619,14 @@ export async function previewAppointmentMove(input: { appointmentId: string; ite
   // The visits it would run into, for each moved service (also when the check above failed).
   const collisions: MoveCollision[] = [];
   const settings = await getSalonSettings();
-  for (const item of input.items) {
+  const withExtrasKept = await keepExtras(db, current.items, input.items).catch(() => input.items.map((item) => ({ ...item, extras: [] as ExtraSnapshot[] })));
+  for (const item of withExtrasKept) {
     const service = current.items.find((existing) => existing.serviceId === item.serviceId);
     if (!service) continue;
     const startAt = new Date(item.startAt);
     const technician = await db.technician.findUnique({ where: { id: item.technicianId }, include: { services: { where: { serviceId: item.serviceId }, select: { durationMinutes: true } } } });
-    const duration = technician?.services[0]?.durationMinutes ?? service.bookedDurationMinutes;
+    const extraMinutes = (item.extras ?? []).reduce((sum, extra) => sum + extra.minutes, 0);
+    const duration = (technician?.services[0]?.durationMinutes ?? service.bookedDurationMinutes - service.extrasMinutes) + extraMinutes;
     const blockedUntil = new Date(startAt.getTime() + (duration + service.bufferMinutes) * 60_000);
     const hits = await db.appointmentItem.findMany({
       where: { technicianId: item.technicianId, blocksSchedule: true, appointmentId: { not: current.id }, startAt: { lt: blockedUntil }, blockedUntil: { gt: startAt } },
@@ -627,11 +669,12 @@ export async function previewAppointmentMove(input: { appointmentId: string; ite
     }
   }
   // NAIL-703 "Trim": a shorter service of the same category that would end before the next visit.
-  const trims: { itemId: string; serviceId: string; serviceName: string; durationMinutes: number; priceCents: number }[] = [];
+  // 1.15 also: dropping the service's extras (Diseño, Cristales…) when that alone makes it fit.
+  const trims: { itemId: string; serviceId: string; serviceName: string; durationMinutes: number; priceCents: number; dropExtraIds?: string[] }[] = [];
   if (collisions.length) {
     for (const item of input.items) {
       const own = current.items.find((existing) => existing.serviceId === item.serviceId);
-      if (!own || own.bookedBundleName) continue;
+      if (!own) continue;
       const startAt = new Date(item.startAt).getTime();
       const next = await db.appointmentItem.findFirst({
         where: { technicianId: item.technicianId, blocksSchedule: true, appointmentId: { not: current.id }, startAt: { gt: new Date(startAt) } },
@@ -641,6 +684,24 @@ export async function previewAppointmentMove(input: { appointmentId: string; ite
       const hit = collisions.some((collision) => next && collision.startAt === next.startAt.toISOString());
       if (!next || !hit) continue;
       const room = Math.floor((next.startAt.getTime() - startAt) / 60_000);
+      const ownExtras = storedExtras(own.extras).filter((extra) => !extra.wholeVisit);
+      if (ownExtras.length) {
+        const technician = await db.technician.findUnique({ where: { id: item.technicianId }, include: { services: { where: { serviceId: item.serviceId }, select: { durationMinutes: true } } } });
+        const base = technician?.services[0]?.durationMinutes ?? own.bookedDurationMinutes - own.extrasMinutes;
+        const kept = storedExtras(own.extras).filter((extra) => extra.wholeVisit);
+        const minutes = base + kept.reduce((sum, extra) => sum + extra.minutes, 0);
+        if (minutes + own.bufferMinutes <= room) {
+          trims.push({
+            itemId: own.id,
+            serviceId: own.serviceId,
+            serviceName: `${own.bookedServiceName} sin ${ownExtras.map((extra) => extra.name).join(" ni ")}`,
+            durationMinutes: minutes,
+            priceCents: own.bookedPriceCents + kept.reduce((sum, extra) => sum + extra.priceCents, 0),
+            dropExtraIds: ownExtras.map((extra) => extra.id),
+          });
+        }
+      }
+      if (own.bookedBundleName) continue;
       const category = await db.service.findUnique({ where: { id: item.serviceId }, select: { categoryId: true, subcategoryId: true } });
       const options = await db.service.findMany({
         where: { categoryId: category?.categoryId, active: true, archivedAt: null, id: { not: item.serviceId }, technicians: { some: { technicianId: item.technicianId } } },
@@ -694,7 +755,9 @@ export async function swapServiceAndMove(input: { appointmentId: string; itemId:
         const sameOthers = requested.length === existing.length && others.every((item) => requested.find((entry) => entry.position === item.position)?.serviceId === item.serviceId);
         const swapped = requested.find((entry) => entry.position === target.position);
         if (!sameOthers || swapped?.serviceId !== to.id) throw new AppError("Solo puede cambiar el servicio elegido.", 409, "RESCHEDULE_SERVICE_CHANGE_NOT_ALLOWED");
-        const plan = await assertBookableVisitPlan(tx, { items: requested, excludeAppointmentId: current.id, allowInactiveService: true, lock: true, staff: true });
+        // The other services keep their extras; the swapped one keeps only whole-visit ones (a drink).
+        const withKept = await keepExtras(tx, existing, requested.map((item) => ({ ...item, extraIds: undefined })), (item, extra) => item.position === target.position && !extra.wholeVisit);
+        const plan = await assertBookableVisitPlan(tx, { items: withKept, excludeAppointmentId: current.id, allowInactiveService: true, lock: true, staff: true });
         const byPosition = new Map(existing.map((item) => [item.position, item]));
         const rows = plan.items.map((item) => {
           const snapshot = byPosition.get(item.position)!;
@@ -713,9 +776,13 @@ export async function swapServiceAndMove(input: { appointmentId: string; itemId:
             bookedDepositCents: isSwap ? Math.min(snapshot.bookedDepositCents, to.priceCents) : snapshot.bookedDepositCents,
             bufferMinutes: item.bufferMinutes,
             blocksSchedule: true,
+            extraIds: item.extras.map((extra) => extra.id),
+            extras: item.extras.length ? item.extras : undefined,
+            extrasPriceCents: item.extrasPriceCents,
+            extrasMinutes: item.extrasMinutes,
           };
         });
-        const total = rows.reduce((sum, row) => sum + row.bookedPriceCents, 0);
+        const total = rows.reduce((sum, row) => sum + row.bookedPriceCents + row.extrasPriceCents, 0);
         await tx.payment.updateMany({ where: { appointmentId: current.id, status: "PENDING", amountCents: { gt: total } }, data: { amountCents: total } });
         const primary = plan.items[0];
         return tx.appointment.update({

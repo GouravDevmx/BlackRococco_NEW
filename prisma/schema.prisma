@@ -213,6 +213,7 @@ model Service {
   photos           ServicePhoto[]
   technicians      TechnicianService[]
   appointments     Appointment[]
+  extraLinks       ServiceExtraLink[]
   appointmentItems AppointmentItem[]
   bookingHolds     BookingHold[]
   bookingHoldItems BookingHoldItem[]
@@ -413,6 +414,11 @@ model AppointmentItem {
   bookedDepositCents    Int
   /// The bundle this service was booked in, as named then (its price is part of the bundle price).
   bookedBundleName      String?
+  /// 1.15: extras chosen with this service, as sold (id, name, priceCents, minutes).
+  extraIds         String[]  @default([])
+  extras           Json?
+  extrasPriceCents Int       @default(0)
+  extrasMinutes    Int       @default(0)
   /// 1.12: cleanup after this service. The database keeps blockedUntil = endAt + bufferMinutes
   /// (trigger); the specialist is busy until then. Never null once saved.
   bufferMinutes         Int                 @default(0)
@@ -489,6 +495,8 @@ model BookingHoldItem {
   position      Int
   startAt       DateTime
   endAt         DateTime
+  /// 1.15: extras chosen with this service.
+  extraIds      String[] @default([])
   /// 1.12: the database keeps blockedUntil = endAt + bufferMinutes; the specialist is held until then.
   bufferMinutes Int         @default(0)
   blockedUntil  DateTime?
@@ -575,5 +583,33 @@ model WaitlistEntry {
 
   @@unique([phoneE164, date])
   @@index([date, status])
+}
+
+/// 1.15: an add-on chosen only on the booking page (not on the menu): its own price and minutes.
+model ServiceExtra {
+  id              String             @id @default(cuid())
+  name            String
+  description     String?
+  priceCents      Int                @default(0)
+  durationMinutes Int                @default(0)
+  active          Boolean            @default(true)
+  sortOrder       Int                @default(0)
+  /// Offered once for the whole visit (a head massage, a drink) instead of with some services.
+  wholeVisit      Boolean            @default(false)
+  services        ServiceExtraLink[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @default(now()) @updatedAt
+
+  @@index([active, sortOrder])
+}
+
+model ServiceExtraLink {
+  extraId   String
+  serviceId String
+  extra     ServiceExtra @relation(fields: [extraId], references: [id], onDelete: Cascade)
+  service   Service      @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([extraId, serviceId])
+  @@index([serviceId])
 }
 

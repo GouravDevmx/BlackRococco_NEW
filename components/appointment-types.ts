@@ -12,6 +12,9 @@ type PublicAppointmentItem = {
     depositCents: number;
     /** Booked as part of this bundle (its price is shared by the bundle's services). */
     bundleName?: string | null;
+    /** 1.15: extras done with it, as sold; their price comes on top of priceCents. */
+    extras?: { id: string; name: string; priceCents: number; minutes: number; wholeVisit: boolean }[];
+    extrasPriceCents?: number;
   };
   technician: { id: string; name: string };
 };

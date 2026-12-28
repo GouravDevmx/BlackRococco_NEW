@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { extraIdsSchema } from "@/lib/booking/visit-schema";
 import { createOrMoveHold, releaseHold } from "@/lib/booking/hold-service";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
 import { enforceRateLimit } from "@/lib/rate-limit";
@@ -10,6 +11,7 @@ const itemSchema = z.object({
   technicianId: z.string().min(1).max(100),
   startAt: z.string().datetime({ offset: true }),
   bundleId: z.string().min(1).max(100).nullable().optional(),
+  extraIds: extraIdsSchema,
 });
 const createSchema = z.object({
   token: z.string().min(32).max(200),

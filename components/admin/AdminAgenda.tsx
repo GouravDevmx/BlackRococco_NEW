@@ -287,6 +287,22 @@ export default function AdminAgenda({
     const data = await adminApi<{ preview: MovePreview }>("/api/admin/appointments/reschedule", json("PATCH", { id: move.appointment.id, items: movedItems(move, true), dryRun: true }));
     return previewCheck(data.preview, locale, timezone);
   }
+  // 1.15: "Quitar extra" in the visit panel: the service gets shorter and the price follows.
+  const [removingExtra, setRemovingExtra] = useState<string | null>(null);
+  async function removeExtra(itemId: string, extraId: string) {
+    if (!selected) return;
+    setError("");
+    try {
+      const data = await adminApi<{ appointment: AdminAppointment }>("/api/admin/appointments/reschedule", json("PATCH", { id: selected.id, items: withoutExtras(selected, itemId, [extraId]) }));
+      setRemovingExtra(null);
+      replace(data.appointment);
+      showNotice("Extra quitado. El precio y el tiempo de la visita ya cambiaron.");
+      onMessagesChanged?.();
+    } catch (reason) {
+      setError(userMessage(reason, "No se pudo quitar el extra."));
+    }
+  }
+
   async function removeItem(itemId: string) {
     if (!selected) return;
     setError("");
@@ -631,6 +647,24 @@ export default function AdminAgenda({
                 <article key={item.id} className="visit-segment" style={{ ["--tech-line" as string]: technicianColors(technicians).get(item.technician.id)?.line }}>
                   <div><strong>{item.service.name}</strong><span><i className="tech-dot" aria-hidden="true" />{item.technician.name}</span></div>
                   <div><time>{timeOnly(item.startAt, locale, timezone)}–{timeOnly(item.endAt, locale, timezone)}</time><span>{item.service.bundleName ? `Paquete ${item.service.bundleName}` : money(item.service.priceCents, locale, currency)}</span></div>
+                  {(item.service.extras ?? []).length ? (
+                    <ul className="segment-extras" aria-label={`Extras de ${item.service.name}`}>
+                      {(item.service.extras ?? []).map((extra) => (
+                        <li key={extra.id}>
+                          <span>+ {extra.name}{extra.minutes ? ` · ${extra.minutes} min` : ""}{extra.wholeVisit ? " · toda la visita" : ""}</span>
+                          <strong>{extra.priceCents ? money(extra.priceCents, locale, currency) : "Sin costo"}</strong>
+                          {["PENDING", "CONFIRMED", "CHECKED_IN"].includes(selected.status) ? (
+                            removingExtra === `${item.id}:${extra.id}` ? (
+                              <span className="segment-remove" role="group" aria-label={`Quitar ${extra.name}`}>
+                                <button type="button" className="button small danger-ghost" onClick={() => void removeExtra(item.id, extra.id)}>Sí, quitar</button>
+                                <button type="button" className="text-button" onClick={() => setRemovingExtra(null)}>No</button>
+                              </span>
+                            ) : <button type="button" className="text-button" onClick={() => setRemovingExtra(`${item.id}:${extra.id}`)}>Quitar extra</button>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                   {selected.items.length > 1 && ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_SERVICE"].includes(selected.status) ? (
                     removing === item.id ? (
                       <div className="segment-remove" role="group" aria-label={`Quitar ${item.service.name}`}>
@@ -1063,7 +1097,7 @@ type MovePreview = {
   problem: { message: string; code: string } | null;
   collisions: { appointmentId: string; itemId: string; customerName: string; serviceName: string; startAt: string; endAt: string; technicianName: string; reassignTo: { id: string; name: string } | null }[];
   /** NAIL-703 trim: shorter services of the same category that end before the next visit. */
-  trims?: { itemId: string; serviceId: string; serviceName: string; durationMinutes: number; priceCents: number }[];
+  trims?: { itemId: string; serviceId: string; serviceName: string; durationMinutes: number; priceCents: number; dropExtraIds?: string[] }[];
   endAt: string | null;
 };
 
@@ -1079,6 +1113,25 @@ function shifted(appointment: AdminAppointment, minutes: number) {
     technicianId: item.technician.id,
     startAt: new Date(new Date(item.startAt).getTime() + minutes * 60_000).toISOString(),
   }));
+}
+
+/**
+ * 1.15: the visit with some extras of one service taken off (and moved `late` minutes): that
+ * service gets shorter, and the parts that came after it in the visit start that much earlier.
+ */
+function withoutExtras(appointment: AdminAppointment, itemId: string, dropIds: string[], late = 0) {
+  const target = appointment.items.find((item) => item.id === itemId);
+  const freed = (target?.service.extras ?? []).filter((extra) => dropIds.includes(extra.id)).reduce((sum, extra) => sum + extra.minutes, 0);
+  return appointment.items.map((item) => {
+    const after = target && item.id !== target.id && new Date(item.startAt).getTime() >= new Date(target.endAt).getTime();
+    return {
+      position: item.position,
+      serviceId: item.service.id,
+      technicianId: item.technician.id,
+      startAt: new Date(new Date(item.startAt).getTime() + (late - (after ? freed : 0)) * 60_000).toISOString(),
+      extraIds: (item.service.extras ?? []).map((extra) => extra.id).filter((id) => item.id !== itemId || !dropIds.includes(id)),
+    };
+  });
 }
 
 /**
@@ -1126,6 +1179,13 @@ function LateArrival({ appointment, locale, timezone, currency, known, onMoved, 
   async function trim(option: NonNullable<MovePreview["trims"]>[number]) {
     setBusy(true); setError("");
     try {
+      // 1.15: taking off the extras (Diseño, Cristales…) keeps the service, just shorter.
+      if (option.dropExtraIds?.length) {
+        const data = await adminApi<{ appointment: AdminAppointment }>("/api/admin/appointments/reschedule", json("PATCH", { id: appointment.id, items: withoutExtras(appointment, option.itemId, option.dropExtraIds, minutes) }));
+        setPreview(null); setMinutes(0); setBusy(false);
+        onMoved(data.appointment);
+        return;
+      }
       const items = shifted(appointment, minutes).map((item) => {
         const part = appointment.items.find((entry) => entry.position === item.position);
         return part?.id === option.itemId ? { ...item, serviceId: option.serviceId } : item;
@@ -1191,9 +1251,9 @@ function LateArrival({ appointment, locale, timezone, currency, known, onMoved, 
               ) : null}
               {preview.trims?.length ? (
                 <div className="late-trims">
-                  <p>O cámbialo a un servicio más corto, que termina antes de la siguiente cita:</p>
+                  <p>{preview.trims.some((option) => option.dropExtraIds?.length) ? "O hazlo más corto, para que termine antes de la siguiente cita:" : "O cámbialo a un servicio más corto, que termina antes de la siguiente cita:"}</p>
                   {preview.trims.map((option) => (
-                    <button key={option.serviceId} type="button" className="button small secondary" onClick={() => void trim(option)} disabled={busy}>
+                    <button key={`${option.itemId}-${option.serviceId}-${option.dropExtraIds?.join("+") ?? ""}`} type="button" className="button small secondary" onClick={() => void trim(option)} disabled={busy}>
                       {option.serviceName} · {option.durationMinutes} min · {money(option.priceCents, locale, currency)}
                     </button>
                   ))}

@@ -15,12 +15,12 @@ function money(cents: number, currency: string, locale: string) {
 function calendarUrl(appointment: PublicAppointment) {
   const compact = (value: string) =>
     new Date(value).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const serviceNames = appointment.items.map((item) => item.service.name).join(" + ");
+  const serviceNames = appointment.items.map((item) => [item.service.name, ...(item.service.extras ?? []).map((extra) => extra.name)].join(" + ")).join(" + ");
   const params = new URLSearchParams({
     action: "TEMPLATE",
     text: `${serviceNames || appointment.service.name} — ${appointment.salon.name}`,
     dates: `${compact(appointment.startAt)}/${compact(appointment.endAt)}`,
-    details: `Reserva ${appointment.reference}. ${appointment.items.map((item) => `${item.service.name} con ${item.technician.name}`).join("; ")}`,
+    details: `Reserva ${appointment.reference}. ${appointment.items.map((item) => `${[item.service.name, ...(item.service.extras ?? []).map((extra) => extra.name)].join(" + ")} con ${item.technician.name}`).join("; ")}`,
     ...(appointment.salon.address ? { location: appointment.salon.address } : {}),
   });
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
@@ -81,7 +81,10 @@ export default function AppointmentDetails({
   const netPrice = appointment.totalPriceCents;
   const balance = Math.max(0, netPrice - appointment.totalDepositCents);
   const expiredUnpaid = appointment.status === "CANCELLED" && /falta de pago/i.test(appointment.cancellationReason || "");
-  const title = appointment.items.map((item) => item.service.name).join(" + ") || appointment.service.name;
+  // 1.15: "Gelish liso con Retiro de gel y Cristales".
+  const extraNames = appointment.items.flatMap((item) => (item.service.extras ?? []).map((extra) => extra.name));
+  const baseTitle = appointment.items.map((item) => item.service.name).join(" + ") || appointment.service.name;
+  const title = extraNames.length ? `${baseTitle} con ${extraNames.length > 1 ? `${extraNames.slice(0, -1).join(", ")} y ${extraNames[extraNames.length - 1]}` : extraNames[0]}` : baseTitle;
 
   return (
     <article className="appointment-card" aria-live="polite">
@@ -112,6 +115,13 @@ export default function AppointmentDetails({
           <article className="visit-segment" key={item.id}>
             <div><strong>{item.service.name}</strong><span>{item.technician.name}</span></div>
             <div><time>{timeFormatter.format(new Date(item.startAt))}–{timeFormatter.format(new Date(item.endAt))}</time><span>{item.service.bundleName ? `En el paquete ${item.service.bundleName}` : money(item.service.priceCents, appointment.salon.currency, appointment.salon.locale)}</span></div>
+            {(item.service.extras ?? []).length ? (
+              <ul className="segment-extras" aria-label={`Extras de ${item.service.name}`}>
+                {(item.service.extras ?? []).map((extra) => (
+                  <li key={extra.id}><span>+ {extra.name}{extra.wholeVisit ? " (para tu visita)" : ""}</span><strong>{extra.priceCents ? money(extra.priceCents, appointment.salon.currency, appointment.salon.locale) : "Sin costo"}</strong></li>
+                ))}
+              </ul>
+            ) : null}
           </article>
         ))}
         {bundleTotals(appointment.items).map((bundle) => (

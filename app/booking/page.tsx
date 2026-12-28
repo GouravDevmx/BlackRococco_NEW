@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import BookingForm from "@/components/BookingForm";
 import { popularServiceIds } from "@/lib/booking/availability-service";
+import { bookingExtras } from "@/lib/booking/extras";
+import { db } from "@/lib/db";
 import { contactChannel } from "@/lib/contact";
 import { formatMoney } from "@/lib/format-money";
 import { publicCatalog } from "@/lib/public-catalog";
@@ -15,11 +17,13 @@ export const metadata: Metadata = {
 };
 
 export default async function BookingPage({ searchParams }: { searchParams: Promise<{ service?: string; paquete?: string; date?: string }> }) {
-  const [{ categories, technicians, bundles }, settings, query, popular] = await Promise.all([
+  const [{ categories, technicians, bundles }, settings, query, popular, extras] = await Promise.all([
     publicCatalog(),
     getSalonSettings(),
     searchParams,
     popularServiceIds().catch(() => [] as string[]),
+    // 1.15: extras live only on this page, never on the home page.
+    bookingExtras(db).catch(() => []),
   ]);
   const today = localToday(settings.timezone);
   const maxDate = addLocalDays(today, settings.bookingHorizonDays);
@@ -49,6 +53,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
         <BookingForm
           categories={categories}
           bundles={bundles}
+          extras={extras}
           technicians={technicians}
           settings={{
             timezone: settings.timezone,

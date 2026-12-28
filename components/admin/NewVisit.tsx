@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoad } from "@/lib/use-load";
 import { userMessage } from "@/lib/user-message";
 import { adminApi, money } from "./api";
-import type { AdminAppointment, AdminCategory, AdminService, AdminSettings, AdminTechnician, AvailabilityPlan, Role } from "./types";
+import type { AdminAppointment, AdminCategory, AdminExtra, AdminService, AdminSettings, AdminTechnician, AvailabilityPlan, Role } from "./types";
 import { localMinutes } from "./AgendaCalendar";
 import { whatsappHref, type MessageItem } from "./AdminMessages";
 
@@ -38,6 +38,10 @@ export default function NewVisit({ services, technicians, today, timezone, local
   const [found, setFound] = useState<Found[]>([]);
   const [picked, setPicked] = useState<string>("");
   const [serviceIds, setServiceIds] = useState<string[]>([]);
+  // 1.15: the menu's extras, those ticked for each service, and those for the whole visit.
+  const [extras, setExtras] = useState<AdminExtra[]>([]);
+  const [extraPicks, setExtraPicks] = useState<Record<string, string[]>>({});
+  const [visitExtraIds, setVisitExtraIds] = useState<string[]>([]);
   const [technicianId, setTechnicianId] = useState(initial.technicianId ?? "");
   const [date, setDate] = useState(initial.date < today ? today : initial.date);
   const [plans, setPlans] = useState<AvailabilityPlan[]>([]);
@@ -53,11 +57,12 @@ export default function NewVisit({ services, technicians, today, timezone, local
 
   const loadSetup = useCallback(async () => {
     try {
-      const [main, current] = await Promise.all([
+      const [main, current, menuExtras] = await Promise.all([
         adminApi<{ categories: AdminCategory[] }>("/api/admin/categories"),
         adminApi<{ settings: AdminSettings }>("/api/admin/settings"),
+        adminApi<{ extras: AdminExtra[] }>("/api/admin/extras").catch(() => ({ extras: [] as AdminExtra[] })),
       ]);
-      setCategories(main.categories); setSettings(current.settings);
+      setCategories(main.categories); setSettings(current.settings); setExtras(menuExtras.extras.filter((extra) => extra.active));
     } catch (reason) {
       setError(userMessage(reason, "No se pudo cargar el menú."));
     }
@@ -81,7 +86,15 @@ export default function NewVisit({ services, technicians, today, timezone, local
   const active = useMemo(() => services.filter((service) => service.active), [services]);
   const chosen = serviceIds.map((id) => active.find((service) => service.id === id)).filter((service): service is AdminService => Boolean(service));
   const firstCategory = chosen[0]?.categoryId;
-  const requestKey = `${serviceIds.join(",")}|${technicianId}|${date}`;
+  const offeredWith = (serviceId: string) => extras.filter((extra) => !extra.wholeVisit && extra.serviceIds.includes(serviceId));
+  const visitWide = extras.filter((extra) => extra.wholeVisit);
+  // Each service with its extras; the whole-visit ones ride on the first service.
+  const extrasFor = (serviceId: string, index: number) => [
+    ...(extraPicks[serviceId] ?? []).filter((id) => offeredWith(serviceId).some((extra) => extra.id === id)),
+    ...(index === 0 ? visitExtraIds.filter((id) => visitWide.some((extra) => extra.id === id)) : []),
+  ];
+  const pickedExtras = serviceIds.flatMap((serviceId, index) => extrasFor(serviceId, index)).map((id) => extras.find((extra) => extra.id === id)).filter((extra): extra is AdminExtra => Boolean(extra));
+  const requestKey = `${serviceIds.map((serviceId, index) => `${serviceId}:${extrasFor(serviceId, index).join("+")}`).join(",")}|${technicianId}|${date}`;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -95,10 +108,10 @@ export default function NewVisit({ services, technicians, today, timezone, local
         body: JSON.stringify({
           date,
           // The chosen specialist does the first category (for example Manos); others are assigned.
-          services: serviceIds.map((serviceId) => {
+          services: serviceIds.map((serviceId, index) => {
             const service = active.find((item) => item.id === serviceId);
             const offers = technicians.find((item) => item.id === technicianId)?.services.some((item) => item.serviceId === serviceId);
-            return { serviceId, technicianId: technicianId && service?.categoryId === firstCategory && offers ? technicianId : null };
+            return { serviceId, extraIds: extrasFor(serviceId, index), technicianId: technicianId && service?.categoryId === firstCategory && offers ? technicianId : null };
           }),
         }),
       })
@@ -145,7 +158,7 @@ export default function NewVisit({ services, technicians, today, timezone, local
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          items: plan.items.map((item) => ({ position: item.position, serviceId: item.serviceId, technicianId: item.technicianId, startAt: item.startAt })),
+          items: plan.items.map((item) => ({ position: item.position, serviceId: item.serviceId, technicianId: item.technicianId, startAt: item.startAt, extraIds: item.extraIds ?? [] })),
           name, phone, notes,
           deposit: canPay && depositRule ? deposit : "REQUEST",
           ...(deposit === "PAID" ? { paymentMethod: method } : {}),
@@ -236,7 +249,36 @@ export default function NewVisit({ services, technicians, today, timezone, local
               </div>
             </div>
           ))}
-          {chosen.length ? <p className="muted">{chosen.map((service) => service.name).join(" + ")} · {money(chosen.reduce((total, service) => total + service.priceCents, 0), locale, currency)}</p> : null}
+          {chosen.some((service) => offeredWith(service.id).length) || (chosen.length && visitWide.length) ? (
+            <div className="nv-cat nv-extras">
+              <span>Extras</span>
+              {chosen.map((service) => offeredWith(service.id).length ? (
+                <div className="bundle-chips" key={service.id} role="group" aria-label={`Extras de ${service.name}`}>
+                  {offeredWith(service.id).map((extra) => {
+                    const on = (extraPicks[service.id] ?? []).includes(extra.id);
+                    return (
+                      <button type="button" key={extra.id} className={`chip ${on ? "on" : ""}`} aria-pressed={on} onClick={() => setExtraPicks((current) => ({ ...current, [service.id]: on ? (current[service.id] ?? []).filter((id) => id !== extra.id) : [...(current[service.id] ?? []), extra.id] }))}>
+                        + {extra.name} <small>{chosen.length > 1 ? `con ${service.name}` : extra.durationMinutes ? length(extra.durationMinutes) : ""}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null)}
+              {visitWide.length ? (
+                <div className="bundle-chips" role="group" aria-label="Extras para toda la visita">
+                  {visitWide.map((extra) => {
+                    const on = visitExtraIds.includes(extra.id);
+                    return (
+                      <button type="button" key={extra.id} className={`chip ${on ? "on" : ""}`} aria-pressed={on} onClick={() => setVisitExtraIds((current) => (on ? current.filter((id) => id !== extra.id) : [...current, extra.id]))}>
+                        + {extra.name} <small>toda la visita</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {chosen.length ? <p className="muted">{chosen.map((service) => service.name).join(" + ")}{pickedExtras.length ? ` con ${pickedExtras.map((extra) => extra.name).join(", ")}` : ""} · {money(chosen.reduce((total, service) => total + service.priceCents, 0) + pickedExtras.reduce((total, extra) => total + extra.priceCents, 0), locale, currency)}</p> : null}
         </fieldset>
 
         <fieldset className="nv-step">

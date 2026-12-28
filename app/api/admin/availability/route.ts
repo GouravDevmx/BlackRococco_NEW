@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { extraIdsSchema } from "@/lib/booking/visit-schema";
 import { requirePermission } from "@/lib/auth";
 import { getAvailability } from "@/lib/booking/availability-service";
 import { AppError } from "@/lib/errors";
@@ -9,6 +10,7 @@ const schema = z.object({
     serviceId: z.string().min(1).max(100),
     technicianId: z.string().min(1).max(100).optional().nullable(),
     bundleId: z.string().min(1).max(100).optional().nullable(),
+    extraIds: extraIdsSchema,
   })).min(1).max(6),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   excludeAppointmentId: z.string().min(1).max(100).optional(),

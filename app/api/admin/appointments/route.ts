@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AppointmentStatus, Prisma } from "@prisma/client";
 import { z } from "zod";
+import { extraIdsSchema } from "@/lib/booking/visit-schema";
 import { requirePermission } from "@/lib/auth";
 import { confirmManualPayment } from "@/lib/booking/appointment-service";
 import { createBooking } from "@/lib/booking/booking-service";
@@ -36,6 +37,7 @@ const planItemSchema = z.object({
   serviceId: z.string().min(1).max(100),
   technicianId: z.string().min(1).max(100),
   startAt: z.string().datetime({ offset: true }),
+  extraIds: extraIdsSchema,
 });
 const createSchema = z.object({
   items: z.array(planItemSchema).min(1).max(6),

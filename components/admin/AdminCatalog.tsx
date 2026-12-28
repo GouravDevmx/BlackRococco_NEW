@@ -7,7 +7,7 @@ import { useLoad } from "@/lib/use-load";
 import { userMessage } from "@/lib/user-message";
 import { adminApi, money } from "./api";
 import { uploadPhotos } from "./photo-resize";
-import type { AdminBundle, AdminCategory, AdminService, AdminSubcategory, AdminTechnician } from "./types";
+import type { AdminBundle, AdminCategory, AdminExtra, AdminService, AdminSubcategory, AdminTechnician } from "./types";
 
 const MAX_PHOTOS = 6;
 /** `subcategoryId` is "" for none. */
@@ -19,6 +19,9 @@ type ServiceDraft = {
   rebookDays: string;
 };
 type BundleDraft = { id?: string; name: string; description: string; price: string; serviceIds: string[]; active: boolean };
+type ExtraDraft = { id?: string; name: string; description: string; price: string; minutes: number; wholeVisit: boolean; serviceIds: string[]; active: boolean };
+/** Minutes an extra can add: none (a drink) up to two hours. */
+const EXTRA_MINUTES = [0, 5, 10, 15, 20, 25, 30, 45, 60, 75, 90, 120];
 const json = (method: string, body: unknown) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const pesos = (cents: number) => (cents / 100).toString();
 const cents = (value: string) => Math.round(Number(value || 0) * 100);
@@ -36,6 +39,8 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
   const [photosReady, setPhotosReady] = useState(true);
   const [draft, setDraft] = useState<ServiceDraft | null>(null);
   const [bundleDraft, setBundleDraft] = useState<BundleDraft | null>(null);
+  const [extras, setExtras] = useState<AdminExtra[]>([]);
+  const [extraDraft, setExtraDraft] = useState<ExtraDraft | null>(null);
   const [uploading, setUploading] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -43,15 +48,16 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
 
   const load = useCallback(async () => {
     try {
-      const [catalog, subs, list, packs, team] = await Promise.all([
+      const [catalog, subs, list, packs, team, extraList] = await Promise.all([
         adminApi<{ categories: AdminCategory[] }>("/api/admin/categories"),
         adminApi<{ subcategories: AdminSubcategory[] }>("/api/admin/subcategories"),
         adminApi<{ services: AdminService[]; photoStorageReady: boolean }>("/api/admin/services"),
         adminApi<{ bundles: AdminBundle[] }>("/api/admin/bundles"),
         adminApi<{ technicians: AdminTechnician[] }>("/api/admin/technicians"),
+        adminApi<{ extras: AdminExtra[] }>("/api/admin/extras"),
       ]);
       setCategories(catalog.categories); setSubcategories(subs.subcategories); setServices(list.services); setPhotosReady(list.photoStorageReady);
-      setBundles(packs.bundles); setTechnicians(team.technicians);
+      setBundles(packs.bundles); setTechnicians(team.technicians); setExtras(extraList.extras);
     } catch (reason) {
       setError(userMessage(reason, "No se pudo cargar el menú de servicios."));
     }
@@ -107,6 +113,29 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
       else await adminApi("/api/admin/bundles", json("POST", body));
     }, "Paquete guardado.");
     if (ok) setBundleDraft(null);
+  }
+
+  async function saveExtra(event: React.FormEvent) {
+    event.preventDefault();
+    if (!extraDraft) return;
+    if (extraDraft.active && !extraDraft.wholeVisit && !extraDraft.serviceIds.length) { setError("Elige con qué servicios se ofrece este extra, o márcalo para toda la visita."); return; }
+    const body = {
+      name: extraDraft.name, description: extraDraft.description.trim() || null, priceCents: cents(extraDraft.price),
+      durationMinutes: extraDraft.minutes, wholeVisit: extraDraft.wholeVisit, serviceIds: extraDraft.wholeVisit ? [] : extraDraft.serviceIds, active: extraDraft.active,
+    };
+    const ok = await run(async () => {
+      if (extraDraft.id) await adminApi("/api/admin/extras", json("PATCH", { id: extraDraft.id, ...body }));
+      else await adminApi("/api/admin/extras", json("POST", body));
+    }, "Extra guardado.");
+    if (ok) setExtraDraft(null);
+  }
+
+  /** Swaps an extra with its neighbour: the order clients see on the booking page. */
+  function moveExtra(index: number, direction: -1 | 1) {
+    if (!extras[index + direction]) return;
+    const ordered = extras.map((item, position) => ({ id: item.id, sortOrder: (position + 1) * 10 }));
+    [ordered[index].sortOrder, ordered[index + direction].sortOrder] = [ordered[index + direction].sortOrder, ordered[index].sortOrder];
+    void run(() => Promise.all(ordered.map((item) => adminApi("/api/admin/extras", json("PATCH", item)))));
   }
 
   async function addPhotos(serviceId: string, files: FileList | null) {
@@ -189,11 +218,12 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
   return (
     <div className="admin-section">
       <div className="section-toolbar">
-        <div><h2>Servicios</h2><p>Tu menú y tus paquetes. Las categorías y subcategorías se crean en Configuración.</p></div>
+        <div><h2>Servicios</h2><p>Tu menú, tus paquetes y los extras de la reserva. Las categorías y subcategorías se crean en Configuración.</p></div>
         {categories.length ? (
           <div className="row-actions">
             <button type="button" className="button" onClick={() => { setConfirmDelete(false); setDraft(newDraft()); }}>+ Nuevo servicio</button>
             {services.length >= 2 ? <button type="button" className="button secondary" onClick={() => setBundleDraft({ name: "", description: "", price: "", serviceIds: [], active: true })}>+ Nuevo paquete</button> : null}
+            {services.length ? <button type="button" className="button secondary" onClick={() => setExtraDraft({ name: "", description: "", price: "", minutes: 15, wholeVisit: false, serviceIds: [], active: true })}>+ Nuevo extra</button> : null}
           </div>
         ) : null}
       </div>
@@ -245,6 +275,38 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
                     </div>
                     <div className="row-actions">
                       <button type="button" className="button secondary small" onClick={() => setBundleDraft({ id: bundle.id, name: bundle.name, description: bundle.description || "", price: pesos(bundle.priceCents), serviceIds: bundle.serviceIds, active: bundle.active })}>Editar</button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      ) : null}
+
+      {categories.length ? (
+        <section className="panel catalog-category" aria-labelledby="extras-title">
+          <header className="catalog-head">
+            <h3 id="extras-title">Extras (solo en la reserva)</h3>
+            {services.length ? <button type="button" className="text-button small" onClick={() => setExtraDraft({ name: "", description: "", price: "", minutes: 15, wholeVisit: false, serviceIds: [], active: true })}>+ Extra</button> : null}
+          </header>
+          <p className="muted">Se agregan con casillas en la página de reserva, antes de elegir la hora: suman su precio y su tiempo a la visita. No aparecen en la página de inicio.</p>
+          {!extras.length ? <p className="muted">Aún no tienes extras. Por ejemplo: retiro de gel, diseño a mano alzada, masaje de cabeza o una bebida.</p> : (
+            <ul className="catalog-services">
+              {extras.map((extra, index) => {
+                const names = extra.serviceIds.map((id) => services.find((service) => service.id === id)?.name).filter(Boolean);
+                return (
+                  <li key={extra.id} className={extra.active ? "" : "muted"} data-extra-row={extra.name}>
+                    <span className="catalog-thumb empty" aria-hidden="true" />
+                    <div className="catalog-service-text">
+                      <strong>{extra.name}</strong>
+                      <small>{extra.wholeVisit ? "Para toda la visita (una vez)" : names.length ? `Con ${names.length > 3 ? `${names.slice(0, 3).join(", ")} y ${names.length - 3} más` : names.join(", ")}` : "Sin servicios elegidos"}</small>
+                      <small>{extra.priceCents ? `+${cash(extra.priceCents)}` : "Sin costo"} · {extra.durationMinutes ? `+${length(extra.durationMinutes)}` : "sin tiempo extra"}{extra.active ? "" : ", oculto"}</small>
+                    </div>
+                    <div className="row-actions">
+                      <button type="button" className="icon-button" disabled={index === 0} onClick={() => moveExtra(index, -1)} aria-label={`Subir ${extra.name}`}>↑</button>
+                      <button type="button" className="icon-button" disabled={index === extras.length - 1} onClick={() => moveExtra(index, 1)} aria-label={`Bajar ${extra.name}`}>↓</button>
+                      <button type="button" className="button secondary small" onClick={() => setExtraDraft({ id: extra.id, name: extra.name, description: extra.description || "", price: pesos(extra.priceCents), minutes: extra.durationMinutes, wholeVisit: extra.wholeVisit, serviceIds: extra.serviceIds, active: extra.active })}>Editar</button>
                     </div>
                   </li>
                 );
@@ -417,6 +479,61 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
           </div>
         );
       })() : null}
+
+      {extraDraft ? (
+        <div className="drawer" role="dialog" aria-modal="true" aria-label={extraDraft.id ? "Editar extra" : "Nuevo extra"}>
+          <form className="panel form-stack drawer-panel" onSubmit={saveExtra}>
+            <div className="panel-title"><h3>{extraDraft.id ? "Editar extra" : "Nuevo extra"}</h3><button type="button" className="icon-button" onClick={() => setExtraDraft(null)} aria-label="Cerrar">×</button></div>
+            <label>Nombre<input value={extraDraft.name} onChange={(event) => setExtraDraft({ ...extraDraft, name: event.target.value })} required minLength={2} maxLength={80} placeholder="Por ejemplo, Retiro de gel" /></label>
+            <div className="field-grid two-columns">
+              <label>Precio extra ($)<input type="number" min={0} step="0.01" inputMode="decimal" value={extraDraft.price} onChange={(event) => setExtraDraft({ ...extraDraft, price: event.target.value })} required /></label>
+              <label>Tiempo extra
+                <select value={extraDraft.minutes} onChange={(event) => setExtraDraft({ ...extraDraft, minutes: Number(event.target.value) })}>
+                  {[...new Set([...EXTRA_MINUTES, extraDraft.minutes])].sort((a, b) => a - b).map((value) => <option key={value} value={value}>{value ? `+${length(value)}` : "Sin tiempo extra"}</option>)}
+                </select>
+              </label>
+            </div>
+            <fieldset className="checkbox-group">
+              <legend>¿Con qué se ofrece?</legend>
+              <label className="checkbox-row"><input type="radio" name="extra-scope" checked={!extraDraft.wholeVisit} onChange={() => setExtraDraft({ ...extraDraft, wholeVisit: false })} /><span>Con algunos servicios (aparece debajo de cada uno)</span></label>
+              <label className="checkbox-row"><input type="radio" name="extra-scope" checked={extraDraft.wholeVisit} onChange={() => setExtraDraft({ ...extraDraft, wholeVisit: true })} /><span>Para toda la visita, una vez (masaje, bebida)</span></label>
+            </fieldset>
+            {!extraDraft.wholeVisit ? (
+              <fieldset className="checkbox-group">
+                <legend>Se ofrece con</legend>
+                {categories.map((category) => {
+                  const list = groupsOf(category.id).flatMap((group) => group.services);
+                  if (!list.length) return null;
+                  const all = list.every((service) => extraDraft.serviceIds.includes(service.id));
+                  return (
+                    <div key={category.id} className="bundle-pick">
+                      <strong>{category.name} <button type="button" className="text-button small" onClick={() => setExtraDraft({ ...extraDraft, serviceIds: all ? extraDraft.serviceIds.filter((id) => !list.some((service) => service.id === id)) : [...new Set([...extraDraft.serviceIds, ...list.map((service) => service.id)])] })}>{all ? `Quitar todos de ${category.name}` : `Todos de ${category.name}`}</button></strong>
+                      <div className="bundle-chips">
+                        {list.map((service) => {
+                          const checked = extraDraft.serviceIds.includes(service.id);
+                          return (
+                            <label className={`chip ${checked ? "on" : ""}`} key={service.id}>
+                              <input type="checkbox" checked={checked} onChange={(event) => setExtraDraft({ ...extraDraft, serviceIds: event.target.checked ? [...extraDraft.serviceIds, service.id] : extraDraft.serviceIds.filter((id) => id !== service.id) })} />
+                              <span>{service.name}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </fieldset>
+            ) : null}
+            <label>Nota corta para la clienta (opcional)<textarea value={extraDraft.description} onChange={(event) => setExtraDraft({ ...extraDraft, description: event.target.value })} maxLength={300} rows={2} placeholder="Por ejemplo, Si traes gel de otro salón" /></label>
+            <label className="checkbox-row"><input type="checkbox" checked={extraDraft.active} onChange={(event) => setExtraDraft({ ...extraDraft, active: event.target.checked })} /><span>Visible para clientas</span></label>
+            <p className="muted">Las citas ya reservadas guardan el precio y el tiempo con que se vendió cada extra.</p>
+            <button className="button">{extraDraft.id ? "Guardar cambios" : "Crear extra"}</button>
+            {extraDraft.id ? (
+              <button type="button" className="button danger-ghost small" onClick={() => void run(() => adminApi("/api/admin/extras", json("DELETE", { id: extraDraft.id })), "Extra eliminado.").then((ok) => ok && setExtraDraft(null))}>Eliminar extra</button>
+            ) : null}
+          </form>
+        </div>
+      ) : null}
     </div>
   );
 }

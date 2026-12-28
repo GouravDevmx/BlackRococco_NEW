@@ -1814,3 +1814,22 @@ body { background: var(--paper); }
 .ask-box label { display: grid; gap: 6px; font-weight: 600; font-size: 0.88rem; }
 .ask-box input { min-height: 42px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; font: inherit; font-weight: 400; }
 .time-off-confirm { display: inline-flex; align-items: center; gap: 10px; }
+
+/* 1.15 Extras: ticked right under a chosen service (or in the Extras tab), before the time. */
+.bk-extras { grid-column: 1 / -1; display: grid; gap: 2px; margin: 0; padding: 6px 0 4px 16px; border: 0; border-left: 2px solid var(--gold-soft); min-width: 0; }
+.bk-extras legend { float: left; width: 100%; margin: 0 0 4px; padding: 0; color: var(--gold-text); font-size: 0.86rem; font-weight: 600; }
+.bk-sub > .bk-extras { margin-top: 10px; }
+.bk-extra { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 44px; padding: 6px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.bk-extra:last-child { border-bottom: 0; }
+.bk-extra input { width: 20px; height: 20px; min-height: 20px; margin: 0; padding: 0; border: 0; box-shadow: none; background: none; accent-color: var(--ink); }
+.bk-extra-text { display: grid; gap: 2px; min-width: 0; }
+.bk-extra-text small { color: var(--muted); font-size: 0.82rem; }
+.bk-extra-cost { color: var(--muted); font-size: 0.86rem; white-space: nowrap; }
+.bk-extra:has(input:checked) .bk-extra-cost { color: var(--ink); font-weight: 600; }
+.bk-extra:has(input:disabled) { cursor: default; opacity: 0.6; }
+.bk-bar-list .bk-bar-extra { color: var(--on-noir-muted); font-size: 0.9em; }
+.price-summary .bk-review-extra dt { font-weight: 400; }
+.segment-extras { grid-column: 1 / -1; display: grid; gap: 4px; margin: 2px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--gold-soft); list-style: none; font-size: 0.86rem; }
+.segment-extras li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.segment-extras li > span:first-child { flex: 1 1 auto; color: var(--muted); }
+.segment-extras strong { font-weight: 600; }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { extraIdsSchema } from "@/lib/booking/visit-schema";
 import { requirePermission } from "@/lib/auth";
 import { previewAppointmentMove, rescheduleAppointment, swapServiceAndMove } from "@/lib/booking/appointment-service";
 import { adminAppointmentDto } from "@/lib/dto";
@@ -10,6 +11,7 @@ const itemSchema = z.object({
   serviceId: z.string().min(1).max(100),
   technicianId: z.string().min(1).max(100),
   startAt: z.string().datetime({ offset: true }),
+  extraIds: extraIdsSchema,
 });
 
 const schema = z.object({

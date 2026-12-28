@@ -3,6 +3,7 @@ import { appointmentInclude, publicAppointmentDto } from "../dto";
 import { AppError, isAppointmentOverlapError } from "../errors";
 import { afterResponse } from "../after-response";
 import { markWaitlistBooked } from "./waitlist";
+import { withExtras } from "./extras";
 import { localToday } from "../timezone";
 import { enqueueAppointmentNotification, processNotificationOutbox } from "../notifications/service";
 import { normalizePhone } from "../phone";
@@ -15,7 +16,7 @@ import { assertBookableVisitPlan, cleanupExpiredReservations, type VisitPlanRequ
 import type { VisitRef } from "./visit-match";
 
 /** "Paquete Manos y pies + Retiro de gel": a bundle is named once, other services by name. */
-function visitName(items: { service: { name: string }; bundleId: string | null; bundleName: string | null }[]) {
+function visitName(items: { service: { name: string }; bundleId: string | null; bundleName: string | null; extras?: { name: string }[] }[]) {
   const names: string[] = [];
   const bundles = new Set<string>();
   for (const item of items) {
@@ -24,7 +25,8 @@ function visitName(items: { service: { name: string }; bundleId: string | null; 
       bundles.add(item.bundleId);
     } else names.push(item.service.name);
   }
-  return names.join(" + ");
+  // 1.15: the extras read as part of the visit: "Gelish liso con Retiro de gel y Diseño".
+  return withExtras(names.join(" + "), items.flatMap((item) => item.extras ?? []));
 }
 
 /** A client booking: the held time, the visit on her screen and the total she accepted. */
@@ -87,7 +89,7 @@ export async function createBooking(input: CreateBookingInput) {
           throw new AppError("La reserva temporal venció. Vuelve a seleccionar el horario.", 409, "HOLD_EXPIRED");
         }
         assertHeldVisit(heldVisit(hold), input.expectedVisit);
-        requestedItems = hold.items.map(({ position, serviceId, technicianId, startAt, bundleId }) => ({ position, serviceId, technicianId, startAt, bundleId }));
+        requestedItems = hold.items.map(({ position, serviceId, technicianId, startAt, bundleId, extraIds }) => ({ position, serviceId, technicianId, startAt, bundleId, extraIds }));
       } else {
         requestedItems = input.items;
       }
@@ -143,11 +145,16 @@ export async function createBooking(input: CreateBookingInput) {
               endAt: item.endAt,
               bookedServiceName: item.service.name,
               bookedServiceCategory: item.categoryName,
-              bookedPriceCents: item.priceCents,
+              // The service's own share; its extras are kept apart, as sold.
+              bookedPriceCents: item.priceCents - item.extrasPriceCents,
               bookedDurationMinutes: item.durationMinutes,
               bookedDepositCents: waived ? 0 : item.depositCents,
               bookedBundleName: item.bundleName,
               bufferMinutes: item.bufferMinutes,
+              extraIds: item.extras.map((extra) => extra.id),
+              extras: item.extras.length ? item.extras : undefined,
+              extrasPriceCents: item.extrasPriceCents,
+              extrasMinutes: item.extrasMinutes,
             })),
           },
           statusHistory: {

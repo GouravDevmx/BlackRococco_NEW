@@ -14,6 +14,7 @@ import {
 import { lockSalonConfigurationShared, lockTechnicianDay } from "../transaction";
 import { loadVisitBundles } from "./bundles";
 import { priceVisit, visitShape } from "./pricing";
+import { NO_EXTRAS, resolveExtras, type ExtraSnapshot } from "./extras";
 import { areaOfGroup, cleanupMinutes, fitsCapacity, partsAreContinuous, serviceStage, stationUse, visitGroups } from "./visit-plan";
 
 export type BookingDb = PrismaClient | Prisma.TransactionClient;
@@ -26,6 +27,10 @@ export type VisitPlanRequestItem = {
   startAt: Date | string;
   /** Set when the service is booked as part of a bundle. */
   bundleId?: string | null;
+  /** 1.15: extras chosen with this service (read from the catalog). */
+  extraIds?: string[];
+  /** 1.15: a booked visit being moved keeps its extras as sold (price and minutes). */
+  extras?: ExtraSnapshot[];
 };
 
 type ValidatedVisitItem = {
@@ -49,6 +54,10 @@ type ValidatedVisitItem = {
   bundleName: string | null;
   groupKey: string;
   groupOrder: number;
+  /** 1.15: the extras done with it, in its minutes (durationMinutes) and price (priceCents). */
+  extras: ExtraSnapshot[];
+  extrasPriceCents: number;
+  extrasMinutes: number;
 };
 
 export type ValidatedVisitPlan = {
@@ -361,6 +370,8 @@ export async function assertBookableVisitPlan(
   }
 
   const dayOfWeek = dayOfWeekForLocalDate(localDate);
+  // 1.15: each service's extras (checked against the catalog, or as sold for a booked visit).
+  const chosenExtras = await resolveExtras(client, parsedItems);
   const validated: ValidatedVisitItem[] = [];
   // First pass: what each service is, who does it and when it ends (her own time for it).
   for (const item of parsedItems) {
@@ -383,7 +394,8 @@ export async function assertBookableVisitPlan(
         "INVALID_TIMEZONE_SLOT",
       );
     }
-    const durationMinutes = offer.durationMinutes ?? service.durationMinutes;
+    const extras = chosenExtras.get(item.position) ?? NO_EXTRAS;
+    const durationMinutes = (offer.durationMinutes ?? service.durationMinutes) + extras.minutes;
     const endAt = new Date(item.startAt.getTime() + durationMinutes * 60_000);
     validated.push({
       position: item.position,
@@ -401,6 +413,9 @@ export async function assertBookableVisitPlan(
       bundleId: item.bundleId ?? null,
       bundleName: null,
       ...mainCategory(service.category),
+      extras: extras.extras,
+      extrasPriceCents: extras.priceCents,
+      extrasMinutes: extras.minutes,
     });
   }
   // Cleanup after each specialist's last service of this visit keeps her busy (never shown).
@@ -487,14 +502,15 @@ export async function assertBookableVisitPlan(
   assertPlanShape(validated);
   const bundles = await loadVisitBundles(client, validated.map((item) => ({ serviceId: item.service.id, bundleId: item.bundleId })));
   const priced = priceVisit(
-    validated.map((item) => ({ serviceId: item.service.id, priceCents: item.service.priceCents, bundleId: item.bundleId })),
+    validated.map((item) => ({ serviceId: item.service.id, priceCents: item.service.priceCents, bundleId: item.bundleId, extraCents: item.extrasPriceCents })),
     bundles,
     settings,
     // The smart deposit (NAIL-501) looks at the visit as booked: its length and two specialists at once.
     visitShape(validated.map((item) => ({ technicianId: item.technician.id, startAt: item.startAt, endAt: item.endAt }))),
   );
   validated.forEach((item, index) => {
-    item.priceCents = priced.prices[index];
+    // The service's share plus its extras: what this part of the visit costs.
+    item.priceCents = priced.prices[index] + item.extrasPriceCents;
     item.depositCents = priced.deposits[index];
     item.bundleName = bundles.find((bundle) => bundle.id === item.bundleId)?.name ?? null;
   });

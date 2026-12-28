@@ -8,14 +8,14 @@ import { sameVisit, type VisitRef } from "@/lib/booking/visit-match";
 import { depositFor, visitMinutes, type DepositRule } from "@/lib/booking/pricing";
 import { formatMoney } from "@/lib/format-money";
 import { cancellationPolicyText, CHANGE_POLICY } from "@/lib/policy-copy";
-import { categoryServices, type CatalogBundle, type CatalogCategory, type CatalogPhoto, type CatalogService, type CatalogTechnician } from "@/lib/catalog-shape";
+import { categoryServices, type BookingExtra, type CatalogBundle, type CatalogCategory, type CatalogPhoto, type CatalogService, type CatalogTechnician } from "@/lib/catalog-shape";
 import { userMessage } from "@/lib/user-message";
 import { BODY_AREA_LABELS } from "@/lib/catalog";
 
 type Settings = { timezone: string; locale: string; currency: string; cancellationCutoffHours: number; paymentHoldMinutes: number; deposit: DepositRule };
-type PlanItem = { position: number; serviceId: string; serviceName: string; priceCents: number; technicianId: string; technicianName: string; bundleId: string | null; startAt: string; endAt: string };
-/** One line of the visit as sent to the server: a service, alone or inside a bundle. */
-type Line = { serviceId: string; bundleId: string | null };
+type PlanItem = { position: number; serviceId: string; serviceName: string; priceCents: number; technicianId: string; technicianName: string; bundleId: string | null; extraIds?: string[]; startAt: string; endAt: string };
+/** One line of the visit as sent to the server: a service, alone or inside a bundle, with its extras (1.15). */
+type Line = { serviceId: string; bundleId: string | null; extraIds: string[] };
 type Plan = {
   id: string; startAt: string; endAt: string; visitDurationMinutes: number; totalPriceCents: number; totalDepositCents: number; items: PlanItem[];
   /** 1.12: how the parts fit, the time saved against one after the other, and whether it leaves a useless gap. */
@@ -41,9 +41,18 @@ class ServerMessage extends Error {}
 const SLOT_GONE_CODES = new Set(["HOLD_EXPIRED", "HOLD_MISMATCH", "SLOT_TAKEN", "SLOT_HELD", "PAST_SLOT"]);
 const MAX_SERVICES = 6;
 const BUNDLES_TAB = "paquetes";
+const EXTRAS_TAB = "extras";
+/** The key of a visit line for its extras: the same service inside a bundle or alone are different lines. */
+const lineKey = (line: { serviceId: string; bundleId: string | null }) => `${line.bundleId ?? ""}:${line.serviceId}`;
+/** The services, bundles and extras as one string ("serviceId:bundleId:extra+extra"), the key of every request. */
+const encodeLines = (lines: Line[]) => lines.map((line) => `${line.serviceId}:${line.bundleId ?? ""}:${line.extraIds.join("+")}`).join(",");
+const decodePair = (pair: string) => {
+  const [serviceId, bundleId, extras] = pair.split(":");
+  return { serviceId, bundleId: bundleId || null, extraIds: extras ? extras.split("+") : [] };
+};
 
 function visitOf(plan: Plan): VisitRef {
-  return { items: plan.items.map(({ position, serviceId, technicianId, startAt, bundleId }) => ({ position, serviceId, technicianId, startAt, bundleId })) };
+  return { items: plan.items.map(({ position, serviceId, technicianId, startAt, bundleId, extraIds }) => ({ position, serviceId, technicianId, startAt, bundleId, extraIds: extraIds ?? [] })) };
 }
 function randomToken(bytes = 32) {
   const buffer = new Uint8Array(bytes);
@@ -62,6 +71,7 @@ const nowMs = () => Date.now();
 export default function BookingForm({
   categories,
   bundles = [],
+  extras = [],
   technicians,
   settings,
   today,
@@ -73,6 +83,8 @@ export default function BookingForm({
 }: {
   categories: CatalogCategory[];
   bundles?: CatalogBundle[];
+  /** 1.15: extras ticked on this page, with a service or for the whole visit. */
+  extras?: BookingExtra[];
   technicians: CatalogTechnician[];
   settings: Settings;
   today: string;
@@ -95,6 +107,9 @@ export default function BookingForm({
   const [categoryId, setCategoryId] = useState(preselectedBundles.length ? BUNDLES_TAB : preselected[0] ? services.get(preselected[0])!.categoryId : categories[0]?.id ?? "");
   const [serviceIds, setServiceIds] = useState<string[]>(preselected);
   const [bundleIds, setBundleIds] = useState<string[]>(preselectedBundles);
+  // 1.15 extras: those ticked for each line (see lineKey), and those for the whole visit.
+  const [extraPicks, setExtraPicks] = useState<Record<string, string[]>>({});
+  const [visitExtraIds, setVisitExtraIds] = useState<string[]>([]);
   const [technicianId, setTechnicianId] = useState("");
   const [date, setDateValue] = useState(initialDate || today);
   // A day the client picked herself (or came with in the link) is kept even when it is full;
@@ -159,11 +174,27 @@ export default function BookingForm({
   const chosenBundles = bundleIds.map((id) => bundleById.get(id)!).filter(Boolean);
   const inBundle = new Map(chosenBundles.flatMap((bundle) => bundle.serviceIds.map((id) => [id, bundle] as const)));
   const selected = serviceIds.filter((id) => !inBundle.has(id)).map((id) => services.get(id)!).filter(Boolean);
-  // What is sent to the server: each bundle's services, then the services chosen one by one.
-  const lines: Line[] = [
-    ...chosenBundles.flatMap((bundle) => bundle.serviceIds.map((serviceId) => ({ serviceId, bundleId: bundle.id }))),
-    ...selected.map((service) => ({ serviceId: service.id, bundleId: null })),
+  // Extras offered with a service, and those for the whole visit (a drink, a head massage).
+  const extraById = new Map(extras.map((extra) => [extra.id, extra]));
+  const offeredWith = (serviceId: string) => extras.filter((extra) => !extra.wholeVisit && extra.serviceIds.includes(serviceId));
+  const visitWide = extras.filter((extra) => extra.wholeVisit);
+  // What is sent to the server: each bundle's services, then the services chosen one by one,
+  // each with the extras ticked for it; the whole-visit extras ride on the first one.
+  const bareLines = [
+    ...chosenBundles.flatMap((bundle) => bundle.serviceIds.map((serviceId) => ({ serviceId, bundleId: bundle.id as string | null }))),
+    ...selected.map((service) => ({ serviceId: service.id, bundleId: null as string | null })),
   ];
+  const chosenVisitExtras = bareLines.length ? visitExtraIds.filter((id) => visitWide.some((extra) => extra.id === id)) : [];
+  const lines: Line[] = bareLines.map((line, index) => ({
+    ...line,
+    extraIds: [
+      ...(extraPicks[lineKey(line)] ?? []).filter((id) => offeredWith(line.serviceId).some((extra) => extra.id === id)),
+      ...(index === 0 ? chosenVisitExtras : []),
+    ],
+  }));
+  const extrasOf = (line: { extraIds?: string[] }) => (line.extraIds ?? []).map((id) => extraById.get(id)).filter((extra): extra is BookingExtra => Boolean(extra));
+  const extrasCents = lines.reduce((total, line) => total + extrasOf(line).reduce((sum, extra) => sum + extra.priceCents, 0), 0);
+  const extrasCount = lines.reduce((total, line) => total + line.extraIds.length, 0);
   const lineServices = lines.map((line) => services.get(line.serviceId)!).filter(Boolean);
   // Body areas in this visit, in menu order: different ones (Manos, Pies) are done at the same time.
   const parts = [...new Set([...lineServices].sort((a, b) => a.categoryOrder - b.categoryOrder).map((service) => service.groupKey))];
@@ -181,8 +212,12 @@ export default function BookingForm({
   // Booking needs the full number (10 digits in Mexico): say so instead of a silent disabled button.
   const phoneDigits = phone.replace(/\D/g, "");
   const phoneIncomplete = phoneDigits.length > 0 && phoneDigits.length < 10;
-  const listedTotal = chosenBundles.reduce((total, bundle) => total + bundle.priceCents, 0) + selected.reduce((total, service) => total + service.priceCents, 0);
-  const listedMinutes = visitMinutes(lineServices);
+  const listedTotal = chosenBundles.reduce((total, bundle) => total + bundle.priceCents, 0) + selected.reduce((total, service) => total + service.priceCents, 0) + extrasCents;
+  // Each extra adds its minutes to the service it goes with (same specialist).
+  const listedMinutes = visitMinutes(lines.filter((line) => services.has(line.serviceId)).map((line) => {
+    const service = services.get(line.serviceId)!;
+    return { ...service, durationMinutes: service.durationMinutes + extrasOf(line).reduce((sum, extra) => sum + extra.durationMinutes, 0) };
+  }));
   // With the smart deposit (NAIL-501) the time decides; before one is chosen the bar shows the
   // likely case (two areas usually go together), and the held quote has the exact amount.
   const expectedDeposit = depositFor(listedTotal, settings.deposit, { minutes: listedMinutes, together: parts.length > 1 });
@@ -251,7 +286,7 @@ export default function BookingForm({
     setSelectedPlanId(""); setQuote(null); setHeldToken(""); setHoldingPlanId("");
   }, []);
 
-  const requestKey = step === "service" ? "" : `${lines.map((line) => `${line.serviceId}:${line.bundleId ?? ""}`).join(",")}|${chosenTechnician}|${date}|${parts[0] ?? ""}`;
+  const requestKey = step === "service" ? "" : `${encodeLines(lines)}|${chosenTechnician}|${date}|${parts[0] ?? ""}`;
   useEffect(() => {
     const controller = new AbortController();
     queueMicrotask(() => {
@@ -275,9 +310,9 @@ export default function BookingForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           services: encoded.split(",").map((pair) => {
-            const [serviceId, bundleId] = pair.split(":");
-            const first = services.get(serviceId)?.groupKey === firstGroup;
-            return { serviceId, bundleId: bundleId || null, technicianId: first && technician ? technician : null };
+            const line = decodePair(pair);
+            const first = services.get(line.serviceId)?.groupKey === firstGroup;
+            return { ...line, technicianId: first && technician ? technician : null };
           }),
           date: day,
           advance: !dateChosen.current,
@@ -320,9 +355,9 @@ export default function BookingForm({
   // The same services and specialist for any day: what each day of the strip looks like.
   const dotsKey = requestKey ? requestKey.split("|").filter((_, index) => index !== 2).join("|") : "";
   const requestServices = useCallback((encoded: string, technician: string, firstGroup: string, withTechnician = true) => encoded.split(",").map((pair) => {
-    const [serviceId, bundleId] = pair.split(":");
-    const first = services.get(serviceId)?.groupKey === firstGroup;
-    return { serviceId, bundleId: bundleId || null, technicianId: withTechnician && first && technician ? technician : null };
+    const line = decodePair(pair);
+    const first = services.get(line.serviceId)?.groupKey === firstGroup;
+    return { ...line, technicianId: withTechnician && first && technician ? technician : null };
   }), [services]);
   useEffect(() => {
     if (!dotsKey) return;
@@ -439,6 +474,18 @@ export default function BookingForm({
     setServiceIds((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
   }
 
+  function toggleExtra(line: { serviceId: string; bundleId: string | null }, extraId: string) {
+    const key = lineKey(line);
+    setExtraPicks((current) => {
+      const now = current[key] ?? [];
+      return { ...current, [key]: now.includes(extraId) ? now.filter((id) => id !== extraId) : [...now, extraId] };
+    });
+  }
+
+  function toggleVisitExtra(extraId: string) {
+    setVisitExtraIds((current) => (current.includes(extraId) ? current.filter((id) => id !== extraId) : [...current, extraId]));
+  }
+
   function toggleBundle(bundle: CatalogBundle) {
     setError("");
     if (bundleIds.includes(bundle.id)) { setBundleIds((current) => current.filter((id) => id !== bundle.id)); return; }
@@ -549,9 +596,45 @@ export default function BookingForm({
   }
 
   const showingBundles = categoryId === BUNDLES_TAB && bundles.length > 0;
+  const showingExtras = categoryId === EXTRAS_TAB && extras.length > 0;
   const category = categories.find((item) => item.id === categoryId) || categories[0];
   const tabs = [...categories.map((item) => ({ id: item.id, name: item.name, chosen: categoryServices(item).filter((service) => serviceIds.includes(service.id) && !inBundle.has(service.id)).length })),
-    ...(bundles.length ? [{ id: BUNDLES_TAB, name: "Paquetes", chosen: bundleIds.length }] : [])];
+    ...(bundles.length ? [{ id: BUNDLES_TAB, name: "Paquetes", chosen: bundleIds.length }] : []),
+    // 1.15: the extras' own tab, only on this page.
+    ...(extras.length ? [{ id: EXTRAS_TAB, name: "Extras", chosen: extrasCount }] : [])];
+  const activeTab = showingBundles ? BUNDLES_TAB : showingExtras ? EXTRAS_TAB : category.id;
+  // Extras she can still add to what she chose: offered with one of her services, or for the whole visit.
+  const extrasAvailable = lines.some((line) => offeredWith(line.serviceId).length) || (lines.length > 0 && visitWide.length > 0);
+  const extraLabel = (extra: BookingExtra) => [extra.priceCents ? `+${money(extra.priceCents)}` : "Sin costo", extra.durationMinutes ? `+${minutes(extra.durationMinutes)}` : ""].filter(Boolean).join(", ");
+  // Checkboxes, Uber Eats style: right under a chosen service, what can go with it.
+  const extraChoices = (line: { serviceId: string; bundleId: string | null; extraIds: string[] }, legend: string) => {
+    const offered = offeredWith(line.serviceId);
+    if (!offered.length) return null;
+    return (
+      <fieldset className="bk-extras" key={lineKey(line)}>
+        <legend>{legend}</legend>
+        {offered.map((extra) => (
+          <label className="bk-extra" key={extra.id}>
+            <input type="checkbox" checked={line.extraIds.includes(extra.id)} onChange={() => toggleExtra(line, extra.id)} data-extra={extra.id} />
+            <span className="bk-extra-text"><span>{extra.name}</span>{extra.description ? <small>{extra.description}</small> : null}</span>
+            <span className="bk-extra-cost">{extraLabel(extra)}</span>
+          </label>
+        ))}
+      </fieldset>
+    );
+  };
+  const visitChoices = () => (
+    <fieldset className="bk-extras" key="visit">
+      <legend>Para toda tu visita</legend>
+      {visitWide.map((extra) => (
+        <label className="bk-extra" key={extra.id}>
+          <input type="checkbox" checked={chosenVisitExtras.includes(extra.id)} disabled={!lines.length} onChange={() => toggleVisitExtra(extra.id)} data-extra={extra.id} />
+          <span className="bk-extra-text"><span>{extra.name}</span>{extra.description ? <small>{extra.description}</small> : null}</span>
+          <span className="bk-extra-cost">{extraLabel(extra)}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
   const popular = new Set(popularIds);
   const menuIndex = new Map([...services.keys()].map((id, index) => [id, index]));
   // Selling more, from real menu data: the bundle that saves the most for what she chose…
@@ -594,6 +677,7 @@ export default function BookingForm({
           </span>
           <span className="bk-check" aria-hidden="true">{chosen || bundled ? "✓" : "+"}</span>
         </button>
+        {chosen ? extraChoices(lines.find((line) => line.serviceId === service.id && !line.bundleId)!, `Agrega a tu ${service.name}`) : null}
       </li>
     );
   };
@@ -619,6 +703,7 @@ export default function BookingForm({
           </span>
           <span className="bk-check" aria-hidden="true">{chosen ? "✓" : "+"}</span>
         </button>
+        {chosen ? lines.filter((line) => line.bundleId === bundle.id).map((line) => extraChoices(line, `Agrega a ${services.get(line.serviceId)?.name ?? "este servicio"}`)) : null}
       </li>
     );
   };
@@ -649,7 +734,7 @@ export default function BookingForm({
               {tabs.length > 1 ? (
                 <div className="bk-cats" role="tablist" aria-label="Categorías">
                   {tabs.map((item) => (
-                    <button type="button" role="tab" key={item.id} aria-selected={item.id === (showingBundles ? BUNDLES_TAB : category.id)} onClick={() => setCategoryId(item.id)}>
+                    <button type="button" role="tab" key={item.id} aria-selected={item.id === activeTab} onClick={() => setCategoryId(item.id)}>
                       {item.name}{item.chosen ? <span className="bk-count" aria-label={`${item.chosen} elegido${item.chosen === 1 ? "" : "s"}`}>{item.chosen}</span> : null}
                     </button>
                   ))}
@@ -672,7 +757,22 @@ export default function BookingForm({
                   <span className="bk-promo-cta">Ver paquetes</span>
                 </button>
               ) : null}
-              {showingBundles ? (
+              {!offer && lines.length && extrasAvailable && !extrasCount && !showingExtras ? (
+                <button type="button" className="bk-promo" onClick={() => setCategoryId(EXTRAS_TAB)} data-testid="extras-promo">
+                  <span><strong>¿Algo extra?</strong> Agrega {[...new Set([...lines.flatMap((line) => offeredWith(line.serviceId)), ...visitWide].map((extra) => extra.name.toLowerCase()))].slice(0, 3).join(", ")} antes de elegir tu horario</span>
+                  <span className="bk-promo-cta">Ver extras</span>
+                </button>
+              ) : null}
+              {showingExtras ? (
+                <div className="bk-sub" data-testid="extras-tab">
+                  <p className="bk-quiet">{lines.length
+                    ? "Se suman al precio y al tiempo de tu visita; los ves en el total antes de elegir tu horario."
+                    : "Primero elige tus servicios: aquí verás lo que puedes agregarles."}</p>
+                  {lines.map((line) => extraChoices(line, line.bundleId ? `${services.get(line.serviceId)?.name} (paquete ${bundleById.get(line.bundleId)?.name ?? ""})` : services.get(line.serviceId)?.name ?? ""))}
+                  {visitWide.length ? visitChoices() : null}
+                  {lines.length && !extrasAvailable ? <p className="bk-quiet">Por ahora no hay extras para los servicios que elegiste.</p> : null}
+                </div>
+              ) : showingBundles ? (
                 <div className="bk-sub">
                   <p className="bk-quiet">Servicios juntos a un precio especial. Manos y pies se hacen al mismo tiempo, con dos especialistas.</p>
                   <ul className="bk-list">{bundles.map(bundleRow)}</ul>
@@ -835,8 +935,11 @@ export default function BookingForm({
                     </div>
                   ))}
                   {selectedPlan.items.filter((item) => !item.bundleId).map((item) => (
-                    <div key={item.position}><dt>{item.serviceName}<small>con {item.technicianName}, {timeOf(item.startAt)} a {timeOf(item.endAt)}</small></dt><dd>{money(item.priceCents)}</dd></div>
+                    <div key={item.position}><dt>{item.serviceName}<small>con {item.technicianName}, {timeOf(item.startAt)} a {timeOf(item.endAt)}</small></dt><dd>{money(item.priceCents - extrasOf(item).reduce((sum, extra) => sum + extra.priceCents, 0))}</dd></div>
                   ))}
+                  {selectedPlan.items.flatMap((item) => extrasOf(item).map((extra) => (
+                    <div key={`${item.position}-${extra.id}`} className="bk-review-extra" data-testid="summary-extra"><dt>+ {extra.name}<small>{extra.wholeVisit ? "para tu visita" : `con ${item.serviceName}`}{extra.durationMinutes ? `, ${minutes(extra.durationMinutes)}` : ""}</small></dt><dd>{extra.priceCents ? money(extra.priceCents) : "Sin costo"}</dd></div>
+                  )))}
                   <div className="total"><dt>Total</dt><dd data-testid="final-total">{money(heldQuote.totalCents)}</dd></div>
                   {heldQuote.depositCents > 0 ? (
                     <>
@@ -877,12 +980,15 @@ export default function BookingForm({
               <ul className="bk-bar-list">
                 {chosenBundles.map((bundle) => <li key={bundle.id}><span>Paquete {bundle.name}</span><span>{money(bundle.priceCents)}</span></li>)}
                 {selected.map((service) => <li key={service.id}><span>{service.name}</span><span>{money(service.priceCents)}</span></li>)}
+                {lines.flatMap((line) => extrasOf(line).map((extra) => (
+                  <li key={`${lineKey(line)}-${extra.id}`} className="bk-bar-extra" data-testid="bar-extra"><span>+ {extra.name}</span><span>{extra.priceCents ? money(extra.priceCents) : "Sin costo"}</span></li>
+                )))}
               </ul>
             ) : <p className="bk-bar-hint">Elige uno o más servicios. Manos y pies se pueden hacer al mismo tiempo.</p>}
             <div className="bk-bar-text">
-              <strong>{[...chosenBundles.map((bundle) => `Paquete ${bundle.name}`), ...selected.map((service) => service.name)].join(" + ")}</strong>
+              <strong>{[...chosenBundles.map((bundle) => `Paquete ${bundle.name}`), ...selected.map((service) => service.name)].join(" + ")}{extrasCount ? ` + ${extrasCount === 1 ? "1 extra" : `${extrasCount} extras`}` : ""}</strong>
               <span data-testid="visit-length">{minutes(listedMinutes)}{together ? ", al mismo tiempo" : ""}</span>
-              <span className="bk-bar-total">{money(listedTotal)}</span>
+              <span className="bk-bar-total" data-testid="bar-total">{money(listedTotal)}</span>
             </div>
             {together && lines.length ? <p className="bk-bar-note">{parts.map(partName).join(" y ")} al mismo tiempo, con dos especialistas.</p> : null}
             {expectedDeposit > 0 && lines.length ? <p className="bk-bar-note">Anticipo para apartar: {money(expectedDeposit)}</p> : null}

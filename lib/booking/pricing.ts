@@ -31,7 +31,8 @@ export function depositApplies(rule: DepositRule, visit?: VisitShape | null) {
   return visit.minutes > (rule.depositSmartMinutes ?? 90) || visit.together;
 }
 
-export type PricedLine = { serviceId: string; priceCents: number; bundleId?: string | null };
+/** extraCents (1.15): the extras chosen with this service, added on top (never shared by a bundle). */
+export type PricedLine = { serviceId: string; priceCents: number; bundleId?: string | null; extraCents?: number };
 export type BundlePrice = { id: string; priceCents: number };
 
 /** Deposit for a visit total: a share rounded up to whole tens of pesos, or a fixed amount; never above the total. */
@@ -76,9 +77,11 @@ export function priceVisit(lines: PricedLine[], bundles: BundlePrice[], rule: De
     const parts = splitCents(bundle.priceCents, indexes.map((index) => lines[index].priceCents));
     indexes.forEach((index, part) => { prices[index] = parts[part]; });
   }
-  const totalPriceCents = prices.reduce((acc, price) => acc + price, 0);
+  // prices[i] is the service's own share; its extras come on top and count for the deposit.
+  const withExtras = prices.map((price, index) => price + (lines[index].extraCents ?? 0));
+  const totalPriceCents = withExtras.reduce((acc, price) => acc + price, 0);
   const totalDepositCents = depositFor(totalPriceCents, rule, visit);
-  const deposits = splitCents(totalDepositCents, prices);
+  const deposits = splitCents(totalDepositCents, withExtras);
   return { prices, deposits, totalPriceCents, totalDepositCents };
 }
 

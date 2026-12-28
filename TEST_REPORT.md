@@ -1,4 +1,27 @@
-# Test report — Black Rococó 1.14.2
+# Test report — Black Rococó 1.15.0
+
+1.15.0: Extras, like the add-ons in a food delivery app (GS, 27 Dec, 18:30). The client ticks them on the booking page before choosing the time, so the time and the price she sees already include them.
+- Servicios › "Extras (solo en la reserva)": name, extra price, extra minutes, a note, visible or hidden, the order, and either "Con algunos servicios" (chosen service by service, or "Todos de Manos/Pies" in one tap) or "Para toda la visita, una vez" (a head massage, a drink). Deleting an extra never changes booked visits.
+- Booking page only (never the home page or Servicios): checkboxes right under each chosen service ("Agrega a tu Gelish liso") and inside a chosen bundle, plus their own "Extras" tab with "Para toda tu visita". A "¿Algo extra?" note leads there. The visit bar lists each extra with its price; the total, the length, the times offered and the deposit all include them.
+- An extra adds its minutes to its own service's block (same specialist, no hand-off); a whole-visit extra rides on the first service. Each extra counts once; quantities are not offered (GS: "first make it simple without quantity").
+- The visit keeps each extra as sold (name, price, minutes): moving, dragging or "Llegó tarde" keep it at the price sold, even if the menu price changes later.
+- Agenda: blocks read "Gelish liso + Retiro de gel"; the visit panel lists each extra with "Quitar extra" (the service gets shorter, the total and the visit's name follow, the history records "se quitó…"). "Llegó tarde" also offers taking the extras off when that alone makes the visit fit.
+- Nueva cita: extras chips for the chosen services and for the whole visit.
+- Client page and messages: "Gelish liso con Retiro de gel y Cristales", with each extra and its price.
+- New tables ServiceExtra and ServiceExtraLink; visit and hold lines gain extraIds, the saved extras, their price and minutes (migration 202701030001_extras).
+- Tests: 5 unit tests (naming, pricing with the deposit, extras inside a bundle, length, what changed), 8 integration tests (admin API, booking page only, availability with extras, refused extras, sold-as booking kept through a menu price change, "Quitar extra", "Llegó tarde" trim, deletion), 3 journeys (owner sets up extras, client books with them, agenda takes one off), and the security probe covers the new admin route.
+
+Checks:
+- 49 files, 276 tests in both time zones;
+- journeys 47/47;
+- accessibility sweep 0 (plus the extras on the booking page at 1366 and 390 px: 0);
+- page sweep 0;
+- security probe 41/41;
+- acceptance 36/36;
+- upgrade 1.4 → 1.15.0 8/8;
+- lint: 0 errors.
+
+## 1.14.2
 
 1.14.2: no more browser pop-ups (found in the live walkthrough: they look out of place and stop automated testing).
 - Agenda: "Cancelar" asks for the reason inside the visit panel (the button stays off until there is one); "No asistió" takes an optional note there; "Confirmar reembolso" asks "Confírmalo solo después de devolver el dinero" with "Ya lo devolví".
