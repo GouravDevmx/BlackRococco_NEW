@@ -35,7 +35,7 @@ with sync_playwright() as p:
     for width, tag in ((390, "phone"), (1280, "desk")):
         ctx = browser.new_context(viewport={"width": width, "height": 860}, locale="es-MX", timezone_id="America/Mexico_City")
         page = ctx.new_page()
-        for path in ("/", "/servicios", "/galeria", "/appointment/manage", "/no-existe"):
+        for path in ("/", "/servicios", "/galeria", "/guias", "/guias/que-es-la-manicura-rusa", "/appointment/manage", "/no-existe"):
             page.goto(BASE + path, wait_until="networkidle")
             audit(page, f"{tag} {path}")
         # 1.18: the review form at the end of the home page, open.

@@ -1,4 +1,4 @@
-import { validWhatsappDigits } from "./contact";
+import { displayPhone, validWhatsappDigits } from "./contact";
 import type { SalonSettings } from "@prisma/client";
 import { configuredAppUrl } from "./app-url";
 import type { CatalogBundle, CatalogCategory, CatalogPhoto, CatalogService } from "./catalog-shape";
@@ -99,6 +99,36 @@ export function mapsUrl(address: string, name: string, placeId?: string | null) 
 const money = (cents: number) => (cents / 100).toFixed(2);
 
 /** schema.org NailSalon for the studio, from its real settings, hours, photos and menu. */
+/** The Google place id inside a Maps or reviews link, if any. */
+function placeIdIn(url: string) {
+  const match = /place_?id[:=]([A-Za-z0-9_-]{10,})/i.exec(decodeURIComponent(url || ""));
+  return match ? match[1] : null;
+}
+
+/**
+ * 1.19: the address as search engines want it: street, colonia and city from the typed address
+ * ("Calz. de las Palmas 260-A, Granja, 45010 Zapopan, Jal."), with the postal code split out.
+ * The city is Zapopan or Tlaquepaque or Tonalá when the address says so, else Guadalajara.
+ */
+export function postalAddress(address: string) {
+  const postalCode = /\b(\d{5})\b/.exec(address)?.[1];
+  const city = ["Zapopan", "Tlaquepaque", "Tonalá", "Tlajomulco"].find((name) => new RegExp(name, "i").test(address)) ?? "Guadalajara";
+  const street = address
+    .replace(/,?\s*\d{5}\s*/, ", ")
+    .replace(new RegExp(`,?\\s*${city}\\b.*$`, "i"), "")
+    .replace(/,?\s*(Jal\.?|Jalisco)\s*$/i, "")
+    .replace(/[,\s]+$/, "")
+    .trim();
+  return {
+    "@type": "PostalAddress",
+    streetAddress: street || address,
+    addressLocality: city,
+    addressRegion: "Jalisco",
+    ...(postalCode ? { postalCode } : {}),
+    addressCountry: "MX",
+  };
+}
+
 export function salonJsonLd(input: {
   settings: SalonSettings | null;
   description: string;
@@ -113,7 +143,14 @@ export function salonJsonLd(input: {
   const address = realAddress(input.settings);
   const currency = input.settings?.currency || "MXN";
   const whatsappDigits = validWhatsappDigits(input.settings?.whatsapp);
-  const telephone = input.settings?.phone || (whatsappDigits ? `+${whatsappDigits}` : null);
+  // International form ("+52 33 2655 3522"), so it dials from anywhere and matches Google.
+  const phoneDigits = (input.settings?.phone || "").replace(/\D/g, "");
+  const telephone = phoneDigits.length === 10 ? `+52 ${displayPhone(phoneDigits)}` : input.settings?.phone || (whatsappDigits ? `+${whatsappDigits}` : null);
+  const googleUrl = input.settings?.googleReviewsUrl?.trim() || process.env.SALON_GOOGLE_REVIEWS_URL?.trim() || "";
+  const sameAs = [
+    ...(input.settings?.instagram ? [`https://instagram.com/${input.settings.instagram}`] : []),
+    ...(/^https:\/\//.test(googleUrl) ? [googleUrl] : []),
+  ];
   const prices = [...input.services.map((service) => service.priceCents), ...(input.bundles ?? []).map((bundle) => bundle.priceCents)].filter((value) => value > 0);
   return {
     "@context": "https://schema.org",
@@ -124,14 +161,11 @@ export function salonJsonLd(input: {
     ...(input.photos.length ? { image: input.photos.slice(0, 3).map((photo) => photo.url) } : base ? { image: `${base}/opengraph-image` } : {}),
     // The number clients reach the salon on: the phone, or the WhatsApp number when there is no phone.
     ...(telephone ? { telephone } : {}),
-    ...(address
-      ? {
-          address: { "@type": "PostalAddress", streetAddress: address, addressLocality: "Guadalajara", addressRegion: "Jalisco", addressCountry: "MX" },
-          hasMap: mapsUrl(address, name),
-        }
-      : {}),
+    ...(address ? { address: postalAddress(address), hasMap: mapsUrl(address, name, placeIdIn(googleUrl)) } : {}),
     areaServed: [{ "@type": "City", name: "Guadalajara" }, { "@type": "City", name: "Zapopan" }],
-    ...(input.settings?.instagram ? { sameAs: [`https://instagram.com/${input.settings.instagram}`] } : {}),
+    // 1.19: the salon's other official pages (Instagram and its Google profile), so search
+    // engines tie them to this site.
+    ...(sameAs.length ? { sameAs } : {}),
     ...(prices.length ? { priceRange: `$${Math.round(Math.min(...prices) / 100)}–$${Math.round(Math.max(...prices) / 100)} ${currency}` } : {}),
     ...(input.hours.length ? { openingHoursSpecification: input.hours.map((hour) => ({ "@type": "OpeningHoursSpecification", ...hour })) } : {}),
     currenciesAccepted: currency,

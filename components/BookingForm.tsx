@@ -127,7 +127,7 @@ export default function BookingForm({
   const [plans, setPlans] = useState<Plan[]>([]);
   const [nextDates, setNextDates] = useState<string[]>([]);
   // NAIL-901: what each day looks like for these services (the dots under the days).
-  const [dayKinds, setDayKinds] = useState<{ key: string; kinds: Record<string, DayKind> }>({ key: "", kinds: {} });
+  const [dayKinds, setDayKinds] = useState<{ key: string; kinds: Record<string, DayKind>; free: Record<string, number> }>({ key: "", kinds: {}, free: {} });
   // NAIL-901 near miss: with the chosen specialist nothing fits, but with anyone it does.
   const [otherTimes, setOtherTimes] = useState<{ key: string; count: number }>({ key: "", count: 0 });
   // NAIL-503: "Avísame si se libera" for the day on screen.
@@ -372,8 +372,12 @@ export default function BookingForm({
       cache: "no-store",
     }).then(async (response) => {
       if (!response.ok) return;
-      const data = await response.json() as { days?: { date: string; kind: DayKind }[] };
-      setDayKinds({ key: dotsKey, kinds: Object.fromEntries((data.days ?? []).map((day) => [day.date, day.kind])) });
+      const data = await response.json() as { days?: { date: string; kind: DayKind; free?: number }[] };
+      setDayKinds({
+        key: dotsKey,
+        kinds: Object.fromEntries((data.days ?? []).map((day) => [day.date, day.kind])),
+        free: Object.fromEntries((data.days ?? []).map((day) => [day.date, day.free ?? 99])),
+      });
     }).catch(() => undefined); // the dots are a help: without them the strip still works
     return () => controller.abort();
   }, [dotsKey, today, requestServices]);
@@ -792,13 +796,16 @@ export default function BookingForm({
                   {days.map((day) => {
                     const kind = dayKinds.key === dotsKey ? dayKinds.kinds[day] : undefined;
                     const full = kind ? FULL_LABELS[kind] : undefined;
+                    // 1.19: a nearly full day says how many times are left (real count, 1 to 3).
+                    const left = kind && !full ? dayKinds.free[day] : undefined;
+                    const few = left !== undefined && left >= 1 && left <= 3 ? left : null;
                     return (
-                      <button type="button" key={day} aria-pressed={date === day} onClick={() => setDate(day)} className={full ? "day-full" : undefined} data-kind={kind}>
+                      <button type="button" key={day} aria-pressed={date === day} onClick={() => setDate(day)} className={full ? "day-full" : few ? "day-few" : undefined} data-kind={kind}>
                         <small>{dayLabel(day, { weekday: "short" }).replace(".", "")}</small>
                         {/* The spoken name starts with the visible text ("sáb 26"), so voice control finds it, then adds the month. */}
                         <strong>{dayLabel(day, { day: "numeric" })}</strong><span className="sr-only"> de {dayLabel(day, { month: "long" })}</span>
                         {/* A dot means there are times; a full day says so in words. */}
-                        {full ? <em className="bk-day-full">{full}</em> : <i className={`bk-dot ${kind ? "dot-open" : "dot-unknown"}`} aria-hidden="true" />}
+                        {full ? <em className="bk-day-full">{full}</em> : few ? <em className="bk-day-few">{few === 1 ? "queda 1" : `quedan ${few}`}</em> : <i className={`bk-dot ${kind ? "dot-open" : "dot-unknown"}`} aria-hidden="true" />}
                       </button>
                     );
                   })}

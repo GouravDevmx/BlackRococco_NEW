@@ -54,7 +54,7 @@ describe("upgrade from 1.4.x data", () => {
 
   it("new tables are closed to the public Supabase API", async () => {
     const tables = await db.$queryRaw<{ relname: string; relrowsecurity: boolean }[]>`
-      SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('GalleryPhoto', 'ServiceBundle', 'ServiceBundleItem', 'ServiceCategory', 'ServicePhoto', 'ServiceSubcategory') ORDER BY relname`;
+      SELECT relname::text AS relname, relrowsecurity FROM pg_class WHERE relname IN ('GalleryPhoto', 'ServiceBundle', 'ServiceBundleItem', 'ServiceCategory', 'ServicePhoto', 'ServiceSubcategory') ORDER BY relname`;
     expect(tables).toEqual(["GalleryPhoto", "ServiceBundle", "ServiceBundleItem", "ServiceCategory", "ServicePhoto", "ServiceSubcategory"].map((relname) => ({ relname, relrowsecurity: true })));
   });
 

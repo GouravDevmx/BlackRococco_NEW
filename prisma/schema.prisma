@@ -136,6 +136,12 @@ model SalonSettings {
   reviewsOpen               Boolean  @default(true)
   /// 1.18: the Google Calendar (usually the salon's Gmail address) where confirmed citas appear.
   googleCalendarId          String?
+  /// 1.19: a short line at the top of the site, until its end date (YYYY-MM-DD, salon time).
+  announcementText          String?
+  announcementLink          String?
+  announcementUntil         String?
+  /// 1.19: Instagram followers shown as social proof (typed by the salon; empty = hidden).
+  instagramFollowers        Int?
   createdAt                 DateTime @default(now())
   updatedAt                 DateTime @default(now()) @updatedAt
 }

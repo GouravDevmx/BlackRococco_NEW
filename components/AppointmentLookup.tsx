@@ -76,9 +76,8 @@ export default function AppointmentLookup({ initialReference = "" }: { initialRe
     <div className="lookup-layout">
       <form className="panel form-stack" onSubmit={lookup}>
         <div>
-          <span className="eyebrow">Acceso seguro</span>
           <h2>Busca tu reserva</h2>
-          <p className="muted">La referencia aparece en tu confirmación. El teléfono debe coincidir con el usado al reservar.</p>
+          <p className="muted">El código está en tu confirmación (empieza con BR-). Usa el mismo teléfono con el que reservaste.</p>
         </div>
         <label>Referencia de cita
           <input name="reference" required autoCapitalize="characters" placeholder="BR-…" maxLength={40} defaultValue={initialReference} />

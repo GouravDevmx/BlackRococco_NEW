@@ -53,6 +53,11 @@ const schema = z.object({
   googleReviewCount: z.number().int().min(0).max(1_000_000).nullable().optional(),
   reviewsOpen: z.boolean().optional(),
   googleCalendarId: optionalText(200),
+  /** 1.19: the announcement at the top of the site and the Instagram follower count. */
+  announcementText: optionalText(120),
+  announcementLink: optionalText(300),
+  announcementUntil: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal(""), z.null()]).optional(),
+  instagramFollowers: z.number().int().min(0).max(100_000_000).nullable().optional(),
 });
 
 /** Only https links to Google (Maps, search, g.page) are accepted for the reviews button. */
@@ -130,7 +135,15 @@ export async function PATCH(request: Request) {
     if (googleCalendarId && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(googleCalendarId)) {
       throw new AppError("Escribe el correo de tu Google Calendar, por ejemplo blackrococo@gmail.com.", 400, "INVALID_CALENDAR_ID");
     }
+    const announcementLink = parsed.data.announcementLink?.trim() || null;
+    if (announcementLink && !/^\/[^/\\]/.test(announcementLink) && announcementLink !== "/" && !/^https:\/\/\S+$/.test(announcementLink)) {
+      throw new AppError("El enlace del aviso debe empezar con / (una página de tu sitio) o con https://.", 400, "INVALID_ANNOUNCEMENT_LINK");
+    }
     const homeText = {
+      announcementText: parsed.data.announcementText || null,
+      announcementLink,
+      announcementUntil: parsed.data.announcementUntil || null,
+      instagramFollowers: parsed.data.instagramFollowers ?? null,
       heroTitle: parsed.data.heroTitle || null,
       heroSubtitle: parsed.data.heroSubtitle || null,
       aboutTitle: parsed.data.aboutTitle || null,

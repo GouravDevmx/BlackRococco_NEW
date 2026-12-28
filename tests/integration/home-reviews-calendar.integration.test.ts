@@ -230,6 +230,15 @@ describeDb("1.18: home page settings, reviews and the salon's Google Calendar", 
     expect(notGoogle.body.code).toBe("INVALID_GOOGLE_LINK");
     const badCalendar = await call(settingsPatch(request("/api/admin/settings", "PATCH", { ...current, googleCalendarId: "mi calendario" })));
     expect(badCalendar.body.code).toBe("INVALID_CALENDAR_ID");
+
+    // 1.19: the announcement and the Instagram count.
+    const announced = await call<{ settings: Record<string, unknown> }>(settingsPatch(request("/api/admin/settings", "PATCH", { ...current, announcementText: "Agenda de enero abierta", announcementLink: "/booking", announcementUntil: "2027-01-31", instagramFollowers: 4200 })));
+    expect(announced.body.settings).toMatchObject({ announcementText: "Agenda de enero abierta", announcementLink: "/booking", announcementUntil: "2027-01-31", instagramFollowers: 4200 });
+    const badLink = await call(settingsPatch(request("/api/admin/settings", "PATCH", { ...current, announcementText: "Hola", announcementLink: "javascript:alert(1)" })));
+    expect(badLink.body.code).toBe("INVALID_ANNOUNCEMENT_LINK");
+    const badDate = await call(settingsPatch(request("/api/admin/settings", "PATCH", { ...current, announcementUntil: "31/01/2027" })));
+    expect(badDate.status).toBe(400);
+    await db.salonSettings.update({ where: { id: "primary" }, data: { announcementText: null, announcementLink: null, announcementUntil: null, instagramFollowers: null } });
     await db.salonSettings.update({ where: { id: "primary" }, data: { heroTitle: null, googleReviewsUrl: null, googleRating: null, googleReviewCount: null } });
     forgetSalonSettings();
   });

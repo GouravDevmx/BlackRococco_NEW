@@ -111,6 +111,14 @@ export default function AdminHomePage() {
         <label>Texto<textarea rows={5} maxLength={1200} value={settings.aboutText || ""} placeholder={brand.home.aboutText} onChange={(event) => update("aboutText", event.target.value || null)} /></label>
         <p className="muted">Cuenta tu historia con datos reales: desde cuándo atienden, quién está detrás, qué las hace distintas. Deja una línea vacía para separar párrafos.</p>
 
+        <h3>Aviso arriba de la página</h3>
+        <p className="muted">Una línea corta en la parte de arriba de todo el sitio, por ejemplo «Agenda de enero abierta» o «San Valentín: reserva antes del 10 de febrero». Se quita sola después de la fecha final. Usa solo avisos reales.</p>
+        <label>Texto del aviso<input value={settings.announcementText || ""} maxLength={120} placeholder="Agenda de enero abierta" onChange={(event) => update("announcementText", event.target.value || null)} /></label>
+        <div className="field-grid two-columns">
+          <label>Enlace (opcional)<input value={settings.announcementLink || ""} placeholder="/booking" onChange={(event) => update("announcementLink", event.target.value || null)} /></label>
+          <label>Mostrar hasta (incluido)<input type="date" value={settings.announcementUntil || ""} onChange={(event) => update("announcementUntil", event.target.value || null)} /></label>
+        </div>
+
         <h3>Reseñas de Google</h3>
         <p className="muted">Se muestran arriba en tu página, con un enlace a tu perfil. Actualiza la calificación cuando cambie en Google.</p>
         <div className="field-grid three-columns">
@@ -118,6 +126,7 @@ export default function AdminHomePage() {
           <label>Calificación<input type="number" min={1} max={5} step={0.1} value={settings.googleRating ?? ""} placeholder="4.9" onChange={(event) => update("googleRating", event.target.value ? Number(event.target.value) : null)} /></label>
           <label>Número de reseñas<input type="number" min={0} step={1} value={settings.googleReviewCount ?? ""} placeholder="23" onChange={(event) => update("googleReviewCount", event.target.value ? Number(event.target.value) : null)} /></label>
         </div>
+        <label>Seguidoras en Instagram (opcional)<input type="number" min={0} step={1} value={settings.instagramFollowers ?? ""} placeholder="4200" onChange={(event) => update("instagramFollowers", event.target.value ? Number(event.target.value) : null)} /><small className="muted">Se muestra como «4.2 mil seguidoras en Instagram». Actualízalo de vez en cuando.</small></label>
         <label className="checkbox-row"><input type="checkbox" checked={settings.reviewsOpen ?? true} onChange={(event) => update("reviewsOpen", event.target.checked)} /><span>Las clientas pueden dejar una reseña en tu página (tú decides cuáles se publican, en Reseñas)</span></label>
         <button className="button" disabled={Boolean(busy)}>Guardar página de inicio</button>
       </form>

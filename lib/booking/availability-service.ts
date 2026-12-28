@@ -374,6 +374,24 @@ export async function openings(serviceId: string, now = new Date()): Promise<Ope
   return value;
 }
 
+/**
+ * 1.19: how the coming Saturday looks for one service (the busiest day in most salons), for the
+ * home page's honest "Sábado: quedan N horarios" line. Not today, and not past the booking
+ * horizon; `working: false` when nobody who does the service works that Saturday.
+ */
+export async function saturdayOpenings(serviceId: string, now = new Date()) {
+  const settings = await getSalonSettings();
+  const today = localToday(settings.timezone, now);
+  const ahead = (6 - dayOfWeekForLocalDate(today) + 7) % 7 || 7;
+  if (ahead > settings.bookingHorizonDays) return null;
+  const date = addLocalDays(today, ahead);
+  const service = await db.service.findFirst({ where: { id: serviceId, active: true }, include: serviceCategoryInclude });
+  if (!service) return null;
+  const planServices = [{ id: service.id, name: service.name, category: categoryLabel(service), priceCents: service.priceCents, durationMinutes: service.durationMinutes, depositCents: 0, ...planFields(service) }];
+  const day = await plansForDate({ date, services: [{ serviceId }], planServices, settings, now, limit: 200 });
+  return { date, working: day.working, free: new Set(day.plans.map((plan) => plan.startAt.toISOString())).size };
+}
+
 /** The next free start time for one service (see `openings`). */
 export async function nextOpenTime(serviceId: string, now = new Date()) {
   return (await openings(serviceId, now)).next;
@@ -412,7 +430,7 @@ export async function popularServiceId(fallback: string | null) {
  */
 export type DayKind = "duo" | "sequential" | "open" | "full" | "closed";
 const DAY_KINDS_TTL_MS = 60_000;
-const dayKindsCache = new Map<string, { at: number; value: { date: string; kind: DayKind }[] }>();
+const dayKindsCache = new Map<string, { at: number; value: { date: string; kind: DayKind; free: number }[] }>();
 
 export async function availabilityByDay(input: { services: RequestedService[]; from: string; days: number; now?: Date }) {
   const now = input.now ?? new Date();
@@ -428,13 +446,14 @@ export async function availabilityByDay(input: { services: RequestedService[]; f
     dates.push(date);
   }
   const common = { services: input.services, planServices, settings, now };
-  const value: { date: string; kind: DayKind }[] = [];
+  const value: { date: string; kind: DayKind; free: number }[] = [];
   // A few days at a time: quick for the client, gentle on the database.
   for (let index = 0; index < dates.length; index += 7) {
     const batch = await Promise.all(dates.slice(index, index + 7).map(async (date) => {
       const day = await plansForDate({ ...common, date });
       const kind: DayKind = !day.working ? "closed" : !day.plans.length ? "full" : groups < 2 ? "open" : day.plans.some((plan) => plan.mode !== "sequential") ? "duo" : "sequential";
-      return { date, kind };
+      // 1.19: how many start times are left, so a nearly full day can say "quedan 2".
+      return { date, kind, free: new Set(day.plans.map((plan) => plan.startAt.toISOString())).size };
     }));
     value.push(...batch);
   }

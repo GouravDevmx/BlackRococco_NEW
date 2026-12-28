@@ -1,6 +1,7 @@
 import { cache } from "react";
 import type { Metadata, Viewport } from "next";
 import SiteChrome from "@/components/SiteChrome";
+import { activeAnnouncement } from "@/lib/announcement";
 import { customerAccountsReady } from "@/lib/customer-auth";
 import { siteUrl } from "@/lib/seo";
 import { fallbackSettings, getSalonSettings } from "@/lib/settings";
@@ -60,7 +61,17 @@ export async function generateMetadata(): Promise<Metadata> {
     openGraph: { title: `${settings.name} · Manicura rusa y uñas en Guadalajara`, description, siteName: settings.name, locale: settings.locale.replace("-", "_"), type: "website" },
     twitter: { card: "summary_large_image", title: settings.name, description },
     formatDetection: { telephone: false },
+    // 1.19: Google Search Console's ownership check (the code Google gives, set in Railway).
+    ...(googleVerification() ? { verification: { google: googleVerification()! } } : {}),
   };
+}
+
+/** GOOGLE_SITE_VERIFICATION: the content value of Google's meta tag (letters, digits, - and _). */
+function googleVerification() {
+  const value = process.env.GOOGLE_SITE_VERIFICATION?.trim() || "";
+  const match = /content="([^"]+)"/.exec(value);
+  const code = match ? match[1] : value;
+  return /^[A-Za-z0-9_-]{10,100}$/.test(code) ? code : null;
 }
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#FBF8F4" };
@@ -78,6 +89,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           address={settings.address}
           instagram={settings.instagram}
           accountsReady={customerAccountsReady()}
+          announcement={activeAnnouncement(settings)}
         >
           {children}
         </SiteChrome>

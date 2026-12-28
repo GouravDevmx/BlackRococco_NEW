@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { publicCatalog, publicGallery } from "@/lib/public-catalog";
+import { guides } from "@/lib/guides";
 import { serviceSlugs, siteUrl } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +15,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${base}/`, changeFrequency: "weekly", priority: 1 },
     { url: `${base}/servicios`, changeFrequency: "weekly", priority: 0.9 },
     { url: `${base}/booking`, changeFrequency: "daily", priority: 0.8 },
+    // 1.19: the guides, with their real last change.
+    { url: `${base}/guias`, changeFrequency: "monthly", priority: 0.6 },
+    ...guides.map((guide) => ({ url: `${base}/guias/${guide.slug}`, lastModified: guide.updated, changeFrequency: "monthly" as const, priority: 0.6 })),
   ];
   try {
     // An empty gallery is a thin page for search engines; it joins the sitemap with its first photo.

@@ -8,11 +8,28 @@ const securityHeaders = [
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
   // Browsers only honour this over HTTPS, so it is harmless in local development.
   { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
-  // A narrow policy that blocks framing, <base> hijacking, plugins and off-site form posts
-  // without restricting the scripts and images Next.js, Cloudinary and Mercado Pago need.
+  // 1.19: scripts, styles, fonts and requests only from this site (Next.js needs its inline
+  // bootstrap scripts and inline styles); images also from https (Supabase photo storage);
+  // no framing, plugins, <base> hijacking or off-site form posts. Payments open the provider's
+  // page in a new tab or a redirect, so they need nothing here.
   {
     key: "Content-Security-Policy",
-    value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
+    value: [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob: https:",
+      "font-src 'self' data:",
+      "connect-src 'self'",
+      "media-src 'self' blob:",
+      "worker-src 'self' blob:",
+      "manifest-src 'self'",
+      "frame-src 'none'",
+      "frame-ancestors 'none'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "form-action 'self'",
+    ].join("; "),
   },
 ];
 

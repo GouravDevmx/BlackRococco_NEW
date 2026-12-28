@@ -11,9 +11,8 @@ export default async function AppointmentPage({ searchParams }: { searchParams: 
     <main>
       <section className="page-hero compact-hero">
         <div className="container narrow">
-          <span className="eyebrow">Mi reserva</span>
-          <h1>Consulta tu cita.</h1>
-          <p>Escribe tu código de reserva y tu teléfono para ver los detalles, pagar el anticipo, añadirla a tu calendario o cancelarla.</p>
+          <h1>Consulta tu cita</h1>
+          <p>Con tu código de reserva y tu teléfono ves los detalles, el anticipo, tu calendario o la opción de cancelar.</p>
         </div>
       </section>
       <div className="container section"><AppointmentLookup initialReference={initialReference} /></div>

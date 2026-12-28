@@ -40,6 +40,11 @@ export type AdminSettings = {
   reviewsOpen?: boolean;
   /** 1.18: Google Calendar where confirmed citas appear. */
   googleCalendarId?: string | null;
+  /** 1.19: announcement at the top of the site, and Instagram followers. */
+  announcementText?: string | null;
+  announcementLink?: string | null;
+  announcementUntil?: string | null;
+  instagramFollowers?: number | null;
 };
 
 /** A main category (Manos, Pies). */

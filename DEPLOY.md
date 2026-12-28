@@ -163,6 +163,7 @@ The helper page builds these for you. By hand:
 | `MANUAL_PAYMENT_INSTRUCTIONS` | Your transfer details. |
 | `NOTIFICATION_PROVIDER` | `app` (staff send messages from the agenda) until the WhatsApp API is set up, then `whatsapp`. |
 | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | For service photos (step 6b). |
+| `GOOGLE_SITE_VERIFICATION` | Optional: the code from Google Search Console's "HTML tag" check (paste the tag or just its content value). |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Optional: the JSON key that lets the app add confirmed citas to your Google Calendar (step 6c). |
 | `APP_URL` | Only with your own domain, for example `https://reservas.blackrococo.mx`. |
 | `DB_POOL_SIZE` | Optional; default 5. |

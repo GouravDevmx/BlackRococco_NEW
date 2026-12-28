@@ -30,8 +30,11 @@ export default function SiteChrome({
   address,
   instagram,
   accountsReady,
+  announcement = null,
 }: {
   children: React.ReactNode;
+  /** 1.19: the salon's announcement line, already checked against its end date. */
+  announcement?: { text: string; link: string | null } | null;
   salonName: string;
   whatsapp?: string | null;
   phone?: string | null;
@@ -142,6 +145,13 @@ export default function SiteChrome({
 
   return (
     <>
+      {announcement && !isAdmin ? (
+        <p className="site-announcement">
+          {announcement.link ? (
+            <a href={announcement.link} {...(/^https:/.test(announcement.link) ? { target: "_blank", rel: "noreferrer" } : {})}>{announcement.text}</a>
+          ) : announcement.text}
+        </p>
+      ) : null}
       <header className="site-header">
         <div className="container nav-inner">
           <div className="nav-brand" inert={menuOpen}><Wordmark name={salonName} /></div>
@@ -168,7 +178,7 @@ export default function SiteChrome({
           {nav.map((item) => <Link key={item.href} href={item.href} onClick={() => chooseFromMenu(item.href)}>{item.label}</Link>)}
         </nav>
         <div className="action-row">
-          <Link className="button large" href="/booking" onClick={() => chooseFromMenu("/booking")}>Reserva tu experiencia</Link>
+          <Link className="button large" href="/booking" onClick={() => chooseFromMenu("/booking")}>Reservar cita</Link>
           {waLink ? <a className="button secondary large" href={waLink} target="_blank" rel="noreferrer">WhatsApp</a> : null}
         </div>
       </div>
@@ -189,6 +199,7 @@ export default function SiteChrome({
               <Link href="/galeria">Galería</Link>
               <Link href="/booking">Reservar</Link>
               <Link href="/#preguntas">Preguntas frecuentes</Link>
+              <Link href="/guias">Guías</Link>
             </div>
             <div>
               <h2 className="footer-heading">Tu cita</h2>
@@ -205,7 +216,7 @@ export default function SiteChrome({
           </div>
           <div className="footer-bottom">
             <span>© {year} {salonName}. Guadalajara, México.</span>
-            <span>Tus datos se usan solo para gestionar tu cita. · <Link href="/admin/login">Acceso del equipo</Link></span>
+            <span>Tus datos se usan solo para gestionar tu cita.</span>
           </div>
         </div>
       </footer>

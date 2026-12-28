@@ -7,13 +7,14 @@ import { brand, faqItems, googlePlaceId, googleReviewsUrl, googleWriteReviewUrl 
 import { depositLine } from "@/lib/deposit-copy";
 import { displayPhone, telHref, whatsappLink } from "@/lib/contact";
 import { categoryServices, publicCatalog, publicGallery } from "@/lib/public-catalog";
-import { openings, popularServiceId } from "@/lib/booking/availability-service";
+import { openings, popularServiceId, popularServiceIds, saturdayOpenings } from "@/lib/booking/availability-service";
+import { shortCount } from "@/lib/announcement";
 import { hoursSummary, mapsUrl, openingHours, realAddress, salonJsonLd, serviceSlugs, siteUrl } from "@/lib/seo";
 import { getSalonSettings } from "@/lib/settings";
 import { photoUrl } from "@/lib/photo-storage";
 import { publishedReviews } from "@/lib/reviews";
+import { guides } from "@/lib/guides";
 import { Icon } from "@/components/Icons";
-import { HeroNailArt } from "@/components/NailArt";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { alternates: { canonical: "/" } };
@@ -34,6 +35,11 @@ async function safe<T>(query: Promise<T>, fallback: T): Promise<T> {
     console.error("HOME_QUERY_FAILED", error instanceof Error ? error.message : error);
     return fallback;
   }
+}
+
+/** True when `date` (YYYY-MM-DD) is tomorrow in the salon's time zone. */
+function isTomorrow(date: string, timezone: string) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + 86_400_000)) === date;
 }
 
 function Stars({ value, label }: { value: number; label?: string }) {
@@ -61,7 +67,12 @@ export default async function HomePage() {
   const services = catalog.categories.flatMap(categoryServices);
   const popular = await safe(popularServiceId(services[0]?.id ?? null), services[0]?.id ?? null);
   const featured = services.find((service) => service.id === popular) ?? services[0] ?? null;
-  const open = featured ? await safe(openings(featured.id), null) : null;
+  const [open, saturday, popularIds] = await Promise.all([
+    featured ? safe(openings(featured.id), null) : Promise.resolve(null),
+    featured ? safe(saturdayOpenings(featured.id), null) : Promise.resolve(null),
+    safe(popularServiceIds(2, 3), [] as string[]),
+  ]);
+  const popularSet = new Set(popularIds);
 
   const locale = settings?.locale || "es-MX";
   const currency = settings?.currency || "MXN";
@@ -79,6 +90,14 @@ export default async function HomePage() {
         ? `Mañana hay ${open.tomorrow} horario${open.tomorrow === 1 ? "" : "s"} para ${featured.name.toLowerCase()}`
         : null;
   const nextOpen = open?.next ?? null;
+  // 1.19: the coming Saturday, when it is nearly full (real count; not when "mañana" already said it).
+  const tomorrowIsSaturday = saturday ? isTomorrow(saturday.date, timezone) : false;
+  const saturdayLabel = saturday ? new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "long", day: "numeric", month: "short" }).format(new Date(`${saturday.date}T12:00:00Z`)).replace(".", "") : "";
+  const saturdayNote = !saturday || !saturday.working || saturday.free > 6 || tomorrowIsSaturday || !featured
+    ? null
+    : saturday.free === 0
+      ? `El ${saturdayLabel} ya está lleno`
+      : `${saturdayLabel.charAt(0).toUpperCase()}${saturdayLabel.slice(1)}: ${saturday.free === 1 ? "queda 1 horario" : `quedan ${saturday.free} horarios`}`;
   const nextDate = nextOpen ? new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(nextOpen.startAt)) : "";
 
   const heroPhoto = settings?.heroPhotoPath ? { url: photoUrl(settings.heroPhotoPath), width: settings.heroPhotoWidth, height: settings.heroPhotoHeight } : null;
@@ -129,9 +148,11 @@ export default async function HomePage() {
 
       {/* The first screen: a real photo, what the studio is, and the booking button. */}
       <section className={`hm-hero ${heroPhoto ? "has-photo" : "no-photo"}`}>
-        <div className="hm-hero-media">
-          {heroPhoto ? <img src={heroPhoto.url} alt={`${salonName}, estudio de uñas en Guadalajara`} fetchPriority="high" width={heroPhoto.width ?? undefined} height={heroPhoto.height ?? undefined} /> : <HeroNailArt />}
-        </div>
+        {heroPhoto ? (
+          <div className="hm-hero-media">
+            <img src={heroPhoto.url} alt={`${salonName}, estudio de uñas en Guadalajara`} fetchPriority="high" width={heroPhoto.width ?? undefined} height={heroPhoto.height ?? undefined} />
+          </div>
+        ) : null}
         <div className="hm-hero-copy">
           <h1>{settings?.heroTitle || copy.heroTitle}</h1>
           <p className="hm-hero-sub">{settings?.heroSubtitle || copy.heroSubtitle}</p>
@@ -145,8 +166,16 @@ export default async function HomePage() {
               <span><strong>{googleRating.toLocaleString(locale, { minimumFractionDigits: 1 })}</strong>{googleCount ? ` · ${googleCount} reseñas en Google` : " en Google"}</span>
             </a>
           ) : null}
+          {instagram && settings?.instagramFollowers ? (
+            <a className="hm-rating hm-ig" href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">
+              <span><strong>{shortCount(settings.instagramFollowers)}</strong> seguidoras en Instagram</span>
+            </a>
+          ) : null}
           {liveNote ? (
             <p className="hm-live"><i aria-hidden="true" />{nextOpen ? <a href={`/booking?service=${encodeURIComponent(featured!.id)}&date=${nextDate}`}>{liveNote}</a> : liveNote}</p>
+          ) : null}
+          {saturdayNote ? (
+            <p className={`hm-live ${saturday?.free ? "few" : "full"}`}><i aria-hidden="true" />{saturday?.free ? <a href={`/booking?service=${encodeURIComponent(featured!.id)}&date=${saturday.date}`}>{saturdayNote}</a> : saturdayNote}</p>
           ) : null}
         </div>
       </section>
@@ -171,7 +200,7 @@ export default async function HomePage() {
                   {items.map((service) => (
                     <li key={service.id}>
                       <a href={`/booking?service=${encodeURIComponent(service.id)}`}>
-                        <span className="hm-menu-name">{service.name}</span>
+                        <span className="hm-menu-name">{service.name}{popularSet.has(service.id) ? <em className="hm-popular">Lo más pedido</em> : null}</span>
                         <span className="hm-menu-dots" aria-hidden="true" />
                         <span className="hm-menu-price">{money(service.priceCents)}</span>
                         <span className="hm-menu-time">{duration(service.durationMinutes)}</span>
@@ -293,6 +322,9 @@ export default async function HomePage() {
           <div>
             <h2 id="faq-title">{brand.faq.title}</h2>
             {waLink ? <p className="hm-note">¿Otra duda? <a href={waLink} target="_blank" rel="noreferrer">Escríbenos por WhatsApp</a>; te respondemos el mismo día.</p> : null}
+            <ul className="hm-guides" aria-label="Guías">
+              {guides.map((guide) => <li key={guide.slug}><Link href={`/guias/${guide.slug}`}>{guide.title}</Link></li>)}
+            </ul>
           </div>
           <div className="hm-faq">
             {faq.map((item) => (

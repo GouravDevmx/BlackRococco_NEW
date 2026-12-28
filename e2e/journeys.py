@@ -321,6 +321,40 @@ def main():
             expect(owner.locator(".calendar-settings")).to_contain_text("Falta la clave de Google en Railway", timeout=15000)
         _()
 
+        @step("1.19: an announcement with an end date shows above every public page; the guides answer questions and lead to booking")
+        def _():
+            tab("Página de inicio")
+            owner.get_by_label("Texto del aviso").fill("Agenda de enero abierta")
+            owner.get_by_label("Enlace (opcional)").fill("/booking")
+            owner.get_by_label("Mostrar hasta (incluido)").fill("2099-12-31")
+            owner.get_by_role("button", name="Guardar página de inicio").click()
+            expect(owner.locator(".alert.success", has_text="Página de inicio guardada")).to_be_visible(timeout=15000)
+            page = owner_ctx.new_page()
+            page.goto(f"{BASE}/servicios")
+            expect(page.locator(".site-announcement a")).to_have_text("Agenda de enero abierta")
+            expect(page.locator(".site-announcement a")).to_have_attribute("href", "/booking")
+            page.goto(f"{BASE}/guias")
+            expect(page.get_by_role("heading", level=1)).to_have_text("Guías")
+            page.get_by_role("link", name="¿Qué es la manicura rusa?").click()
+            expect(page).to_have_url(re.compile(r"/guias/que-es-la-manicura-rusa$"))
+            expect(page.locator(".crumbs")).to_contain_text("Guías")
+            page.get_by_text("¿Cada cuánto me hago la manicura rusa?").click()
+            expect(page.locator(".hm-faq details[open] p")).to_contain_text("tres o cuatro semanas")
+            expect(page.locator(".gd-more a")).to_have_count(2)
+            page.get_by_role("link", name="Reservar cita").last.click()
+            expect(page).to_have_url(re.compile(r"/booking"))
+            page.close()
+            # Past its end date it disappears without anyone remembering to remove it.
+            tab("Página de inicio")
+            owner.get_by_label("Mostrar hasta (incluido)").fill("2020-01-01")
+            owner.get_by_role("button", name="Guardar página de inicio").click()
+            expect(owner.locator(".alert.success", has_text="Página de inicio guardada")).to_be_visible(timeout=15000)
+            page = owner_ctx.new_page()
+            page.goto(f"{BASE}/")
+            expect(page.locator(".site-announcement")).to_have_count(0)
+            page.close()
+        _()
+
         @step("A client leaves a review on the home page; it shows only after the owner publishes it, with her reply")
         def _():
             ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, locale="es-MX")
@@ -757,7 +791,7 @@ def main():
 
         @step("Mobile menu at 320 px: focus stays inside, Escape, same-page anchor, navigation, resize, short screen")
         def _():
-            ctx = browser.new_context(viewport={"width": 320, "height": 640}, locale="es-MX", has_touch=True)
+            ctx = browser.new_context(viewport={"width": 320, "height": 640}, locale="es-MX", has_touch=True, bypass_csp=True)  # wait_for_function evaluates strings, which the 1.19 security policy blocks
             page = ctx.new_page()
             inside = "el => !!el.closest('#mobile-menu, .menu-toggle')"
             page.goto(f"{BASE}/")
@@ -1073,7 +1107,7 @@ def main():
               }
             """
             for width, height in [(320, 640), (390, 844)]:
-                ctx = browser.new_context(viewport={"width": width, "height": height}, is_mobile=True, has_touch=True, locale="es-MX", timezone_id="America/Mexico_City")
+                ctx = browser.new_context(viewport={"width": width, "height": height}, is_mobile=True, has_touch=True, locale="es-MX", timezone_id="America/Mexico_City", bypass_csp=True)  # wait_for_function evaluates strings (1.19 policy)
                 page = ctx.new_page()
                 page.goto(f"{BASE}/booking?service=seed-retiro-gel&date={friday}")
                 expect(page.locator(".wa.floating")).to_be_hidden()

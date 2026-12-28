@@ -1,3 +1,18 @@
+# Test report — Black Rococó 1.19.0
+
+1.19.0 (GS, 28 Dec 17:25: improve everything that can be done in code and design: SEO, look, FOMO, contrast, text, usability, clarity, architecture; real data and integrations later).
+- Security and architecture: Next.js 16.2.12 → 16.5.3 (published critical advisories fixed; sharp 0.35.6, PostCSS 8.5.35 come with it), Zod 4.1.11 → 4.6.7, eslint-config-next 16.5.3; npm audit for production packages now lists only Prisma's own tooling (needs a major version; planned). A content security policy for scripts, styles, fonts, requests, images, media, workers, frames and forms (only this site; images also https). Fixed search_path on the 3 trigger functions (Supabase warning). "Acceso del equipo" no longer in the public footer.
+- SEO: the address split for Google (street, Zapopan, 45010), the phone in international form (+52 33 2655 3522), the Google profile in sameAs and the map link to the Google place; Google Search Console tag from GOOGLE_SITE_VERIFICATION; three guides (/guias: manicura rusa, gelish/acrílico/rubber, cuidados) with Article, FAQ and breadcrumb data, in the sitemap with their dates, linked from the footer, the home FAQ and each matching service page ("Lee también"); guide pages link to the matching services.
+- Look, contrast, clarity: secondary text 7:1 or more on paper (#544d47), gold text #664b22, meaningful gold marks (stars, ticks) 3:1+; every page header is the same black band (no capitals, no ornaments); without a main photo the home starts with words only (no drawing); clearer lookup and 404 text; "Reservar cita" everywhere (mobile menu too); service header labels readable on black.
+- Honest urgency: an announcement line above every public page with an optional link and an end date after which it hides by itself (Admin › Página de inicio); "Sábado …: quedan N horarios" / "ya está lleno" on the home page from the agenda (only when 6 or fewer, not when "mañana" already says it); "Lo más pedido" on the most-booked services (3+ real bookings in 60 days); "quedan N" on nearly full days in booking (1–3 real start times); the Instagram follower count (typed by the salon) next to the Google rating.
+
+Checks:
+- 298 tests in both time zones (6 new: announcement end date, follower count, Google address/phone/sameAs/map, guides; free counts per day and the Saturday line; announcement settings);
+- journeys 51/51 (1 new: announcement with end date and the guides; two older steps that evaluate script strings now bypass the new policy in their own test window);
+- accessibility sweep 0 problems (guides added); page sweep 0 (guides added); security probe 43/43; first-day acceptance 36/36; upgrade check 8/8;
+- Lighthouse on a phone (local copy): home 94/100/100/100, services 94/100/100/100 (SEO was 91), booking 94/100/100/100, a guide 95/100/100/100;
+- typecheck clean; lint 0 errors.
+
 # Test report — Black Rococó 1.18.0
 
 1.18.0 (GS, 28 Dec 12:39): more space and calmer type on every client page, an editable home page, client reviews managed from Admin, and confirmed citas in the salon's Google Calendar.

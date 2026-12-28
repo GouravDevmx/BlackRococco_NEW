@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import GalleryGrid from "@/components/GalleryGrid";
 import { ServiceSwatch } from "@/components/NailArt";
 import StructuredData from "@/components/StructuredData";
+import { guidesForService } from "@/lib/guides";
 import { brand } from "@/lib/brand";
 import { categoryServices, publicCatalog } from "@/lib/public-catalog";
 import { depositLine } from "@/lib/deposit-copy";
@@ -162,6 +163,12 @@ export default async function ServicePage({ params }: Params) {
             ))}
           </div>
         </section>
+        {guidesForService(service.name).length ? (
+          <nav className="gd-more" aria-label="Lee también">
+            <h2>Lee también</h2>
+            <ul>{guidesForService(service.name).map((guide) => <li key={guide.slug}><Link href={`/guias/${guide.slug}`}>{guide.title}</Link></li>)}</ul>
+          </nav>
+        ) : null}
         <div className="hm-actions"><Link className="button large" href={`/booking?service=${encodeURIComponent(service.id)}`}>Reservar cita</Link></div>
       </div>
     </main>

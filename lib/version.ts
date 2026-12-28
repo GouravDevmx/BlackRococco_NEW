@@ -1,2 +1,2 @@
-export const APP_VERSION = "1.18.0";
+export const APP_VERSION = "1.19.0";
 export const RELEASE_ID = "Blackrococcov1-1.12.0";
