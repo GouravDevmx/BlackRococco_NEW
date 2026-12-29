@@ -830,7 +830,8 @@ def main():
             inside = "el => !!el.closest('#mobile-menu, .menu-toggle')"
             page.goto(f"{BASE}/")
             page.get_by_role("button", name="Abrir menú").click()
-            expect(page.locator("#mobile-menu nav a")).to_have_text(["Inicio", "Servicios", "Galería", "Mi cita", "Mi cuenta"])
+            expect(page.locator("#mobile-menu nav a")).to_have_text(["Inicio", "Servicios", "Galería"])
+            expect(page.locator("#mobile-menu .mobile-menu-personal a")).to_have_text(["Mi cita", "Mi cuenta"])
             for key in ("Tab", "Shift+Tab"):
                 for _ in range(12):
                     page.keyboard.press(key)
@@ -1556,11 +1557,19 @@ def main():
             page.goto(f"{BASE}/")
             page.get_by_role("link", name="EN, English").first.click()
             expect(page).to_have_url(re.compile(r"/en$"))
-            # Reading never books: the card opens the service page; "Book" is its own button.
+            # Reading never books: the card opens the details in a window (1.21); "Book" is its own button.
             page.get_by_role("tab", name=re.compile(r"^Feet")).click()
             card = page.locator(".sm-card", has=page.locator(".sm-name", has_text=re.compile(r"^Spa pedicure$")))
             expect(card).to_contain_text("Exfoliation, massage and polish.")
             card.get_by_role("link", name="See details of Spa pedicure").click()
+            window = page.get_by_role("dialog", name="Spa pedicure")
+            expect(window).to_contain_text("Exfoliation, massage and polish.")
+            expect(page).to_have_url(re.compile(r"/en$"))
+            page.keyboard.press("Escape")
+            expect(window).to_have_count(0)
+            # Closing returns to the same card; the full page is one tap further.
+            card.get_by_role("link", name="See details of Spa pedicure").click()
+            window.get_by_role("link", name="More information").click()
             expect(page).to_have_url(re.compile(r"/en/servicios/pedicure-spa$"))
             expect(page.get_by_role("heading", level=1)).to_have_text("Spa pedicure")
             expect(page.locator(".crumbs")).to_contain_text("Home")

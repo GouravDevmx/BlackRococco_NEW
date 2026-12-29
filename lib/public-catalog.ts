@@ -110,3 +110,9 @@ export async function publicCatalog(): Promise<{ categories: CatalogCategory[]; 
     })),
   };
 }
+
+/** The drawing that goes with a category: a hand, a foot, or a sparkle for any other area. */
+export function areaIcon(category: CatalogCategory): "hand" | "foot" | "sparkle" {
+  const area = categoryServices(category)[0]?.groupKey;
+  return area === "area:HANDS" ? "hand" : area === "area:FEET" ? "foot" : "sparkle";
+}

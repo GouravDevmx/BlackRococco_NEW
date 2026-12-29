@@ -3,13 +3,14 @@ import Link from "next/link";
 import StructuredData from "@/components/StructuredData";
 import ReviewForm from "@/components/ReviewForm";
 import ServiceMenu, { type MenuTab } from "@/components/ServiceMenu";
+import ServiceDialog, { type ServiceDetail } from "@/components/ServiceDialog";
 import { HeroNailArt } from "@/components/NailArt";
 import { CornerFlourish } from "@/components/Ornament";
 import { formatMoney } from "@/lib/format-money";
 import { brand, faqItems, googlePlaceId, googleReviewsUrl, googleWriteReviewUrl } from "@/lib/brand";
 import { depositLine } from "@/lib/deposit-copy";
-import { displayPhone, telHref, whatsappLink } from "@/lib/contact";
-import { categoryServices, publicCatalog, publicGallery } from "@/lib/public-catalog";
+import { bookingMessage, displayPhone, telHref, whatsappLink } from "@/lib/contact";
+import { areaIcon, categoryServices, publicCatalog, publicGallery } from "@/lib/public-catalog";
 import { openings, popularServiceId, popularServiceIds, saturdayOpenings } from "@/lib/booking/availability-service";
 import { shortCount } from "@/lib/announcement";
 import { hoursSummary, mapsUrl, openingHours, realAddress, salonJsonLd, serviceSlugs, siteUrl } from "@/lib/seo";
@@ -137,7 +138,7 @@ export default async function HomePage() {
   const reviewsOpen = settings?.reviewsOpen ?? true;
   const ratingText = (value: number) => value.toLocaleString(locale, { minimumFractionDigits: 1 });
 
-  const waLink = whatsappLink(settings?.whatsapp);
+  const waLink = whatsappLink(settings?.whatsapp, bookingMessage(lang));
   const groupsLink = whatsappLink(settings?.whatsapp, lang === "en" ? "Hi, I'd like a proposal for a group or event. Date: … Guests: …" : copy.groupsMessage);
   const instagram = settings?.instagram;
   const phone = displayPhone(settings?.phone);
@@ -165,6 +166,7 @@ export default async function HomePage() {
     .map((category) => ({
       id: category.id,
       name: category.name,
+      icon: areaIcon(category),
       cards: categoryServices(category).map((service) => ({
         id: service.id,
         name: service.name,
@@ -182,6 +184,7 @@ export default async function HomePage() {
     tabs.push({
       id: "paquetes",
       name: t("Paquetes"),
+      icon: "gift",
       note: t("Manos y pies al mismo tiempo, con dos especialistas: tu visita dura lo que el servicio más largo."),
       cards: catalog.bundles.map((bundle) => ({
         id: bundle.id,
@@ -199,6 +202,12 @@ export default async function HomePage() {
       })),
     });
   }
+  // The same information as the cards, for the details window.
+  const details: ServiceDetail[] = tabs.flatMap((tab, index) => tab.cards.flatMap((card, cardIndex) => (card.detailsHref ? [{
+    name: card.name, category: tab.name, description: card.description, price: card.price, duration: card.duration,
+    photo: card.photo, href: card.detailsHref, bookHref: card.bookHref, swatch: cardIndex + index * 2,
+  }] : [])));
+  const deposit = settings ? depositLine(settings, settings.locale, settings.currency, lang) : null;
   const fromPrice = services.length ? Math.min(...services.map((service) => service.priceCents)) : null;
 
   const base = siteUrl() ?? "";
@@ -236,6 +245,12 @@ export default async function HomePage() {
               <a className="button large" href={lp("/booking")}>{t("Reservar cita")}</a>
               <a className="hm-link-light" href="#servicios">{fromPrice !== null ? t("Servicios desde {price}", { price: money(fromPrice) }) : t("Ver servicios")}</a>
             </div>
+            {/* 1.21: the menu's categories on the first screen, one tap from their services. */}
+            {show.services && tabs.length > 1 ? (
+              <ul className="hm-cats" aria-label={t("Categorías de servicios")}>
+                {tabs.map((tab) => <li key={tab.id}><a href="#servicios" data-menu-tab={tab.id}><Icon name={tab.icon} />{tab.name}</a></li>)}
+              </ul>
+            ) : null}
             {highlights.length || googleRating ? (
               <ul className="hm20-highlights" aria-label={t("Lo que nos distingue")}>
                 {highlights.map((item) => (
@@ -272,7 +287,7 @@ export default async function HomePage() {
             </span>
             {heroPhoto ? (
               <img src={heroPhoto.url} alt={t("{name}, estudio de uñas en Guadalajara", { name: salonName })} fetchPriority="high" width={heroPhoto.width ?? undefined} height={heroPhoto.height ?? undefined} />
-            ) : <HeroNailArt />}
+            ) : <HeroNailArt label={t("Uñas con acabado de manicura rusa en cinco tonos")} />}
           </div>
         </div>
       </section>
@@ -294,6 +309,7 @@ export default async function HomePage() {
               <Link className="hm-link" href={lp("/servicios")}>{t("Ver todos los precios")}</Link>
             </div>
             <ServiceMenu tabs={tabs} />
+            <ServiceDialog services={details} note={deposit} />
           </div>
         </section>
       ) : null}

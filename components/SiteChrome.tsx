@@ -4,17 +4,19 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import WhatsAppButton from "@/components/WhatsAppButton";
-import { displayPhone, telHref, whatsappLink } from "@/lib/contact";
+import { bookingMessage, displayPhone, telHref, whatsappLink } from "@/lib/contact";
 import { otherLangPath, stripLang } from "@/lib/i18n";
 import { useI18n } from "@/components/LangProvider";
 
 // 1.20 (GS): "Inicio" is a link of its own, so every page has an obvious way home.
+// 1.21 (GS): only the key pages in the main menu, next to the "Reservar" button. "Mi cita" and
+// "Mi cuenta" stay in the footer and, smaller, under the buttons of the phone menu.
 const NAV = [
   { href: "/", label: "Inicio", match: "/" },
   { href: "/servicios", label: "Servicios", match: "/servicios" },
   { href: "/galeria", label: "Galería", match: "/galeria" },
-  { href: "/appointment", label: "Mi cita", match: "/appointment" },
 ];
+const MY_VISIT = { href: "/appointment", label: "Mi cita", match: "/appointment" };
 const ACCOUNT = { href: "/customer", label: "Mi cuenta", match: "/customer" };
 
 /** 1.20: Español ↔ English, to the same page in the other language. */
@@ -64,8 +66,8 @@ export default function SiteChrome({
   const fullPath = usePathname();
   // The page without the /en prefix: what the rules below compare against.
   const pathname = stripLang(fullPath);
-  const { t, lp } = useI18n();
-  const nav = accountsReady ? [...NAV, ACCOUNT] : NAV;
+  const { t, lp, lang } = useI18n();
+  const personal = accountsReady ? [MY_VISIT, ACCOUNT] : [MY_VISIT];
   // The menu remembers which page it was opened on, so navigating closes it.
   const [openedOn, setOpenedOn] = useState<string | null>(null);
   const menuOpen = openedOn === pathname;
@@ -158,14 +160,15 @@ export default function SiteChrome({
 
   if (isAdmin) return <>{children}</>;
 
-  const waLink = whatsappLink(whatsapp);
+  const waLink = whatsappLink(whatsapp, bookingMessage(lang));
   // Pages that already have their own booking button or form skip the sticky bar.
   const showBookBar = !["/booking", "/customer", "/appointment"].some((path) => pathname.startsWith(path));
   const current = (match: string) => ((match === "/" ? pathname === "/" : pathname.startsWith(match)) ? "page" : undefined);
   const year = new Date().getFullYear();
 
   return (
-    <>
+    // "site" carries the public colors (1.21); the admin panel keeps its own.
+    <div className="site">
       {announcement && !isAdmin ? (
         <p className="site-announcement">
           {announcement.link ? (
@@ -177,7 +180,7 @@ export default function SiteChrome({
         <div className="container nav-inner">
           <div className="nav-brand" inert={menuOpen}><Wordmark name={salonName} /></div>
           <nav className="site-nav" aria-label={t("Navegación principal")} inert={menuOpen}>
-            {nav.map((item) => <Link key={item.href} href={lp(item.href)} aria-current={current(item.match)}>{t(item.label)}</Link>)}
+            {NAV.map((item) => <Link key={item.href} href={lp(item.href)} aria-current={current(item.match)}>{t(item.label)}</Link>)}
             <LanguageSwitch pathname={fullPath} />
             <Link className="button small" href={lp("/booking")}>{t("Reservar")}</Link>
           </nav>
@@ -198,11 +201,14 @@ export default function SiteChrome({
 
       <div id="mobile-menu" ref={menuRef} className={`mobile-menu ${menuOpen ? "open" : ""}`} hidden={!menuOpen}>
         <nav aria-label={t("Menú móvil")}>
-          {nav.map((item) => <Link key={item.href} href={lp(item.href)} aria-current={current(item.match)} onClick={() => chooseFromMenu(lp(item.href))}>{t(item.label)}</Link>)}
+          {NAV.map((item) => <Link key={item.href} href={lp(item.href)} aria-current={current(item.match)} onClick={() => chooseFromMenu(lp(item.href))}>{t(item.label)}</Link>)}
         </nav>
         <div className="action-row">
           <Link className="button large" href={lp("/booking")} onClick={() => chooseFromMenu(lp("/booking"))}>{t("Reservar cita")}</Link>
           {waLink ? <a className="button secondary large" href={waLink} target="_blank" rel="noreferrer">WhatsApp</a> : null}
+        </div>
+        <div className="mobile-menu-personal">
+          {personal.map((item) => <Link key={item.href} href={lp(item.href)} aria-current={current(item.match)} onClick={() => chooseFromMenu(lp(item.href))}>{t(item.label)}</Link>)}
         </div>
       </div>
 
@@ -255,6 +261,6 @@ export default function SiteChrome({
 
       {/* On phones the booking bar carries the WhatsApp button; booking, appointment and account pages show it in the page. */}
       <WhatsAppButton whatsapp={whatsapp} salonName={salonName} className={`floating ${showBookBar ? "has-bar" : "quiet"}`} inert={menuOpen} />
-    </>
+    </div>
   );
 }

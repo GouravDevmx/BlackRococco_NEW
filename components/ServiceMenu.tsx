@@ -1,9 +1,9 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { ServiceSwatch } from "@/components/NailArt";
-import { Icon } from "@/components/Icons";
+import { Icon, type IconName } from "@/components/Icons";
 import { useI18n } from "@/components/LangProvider";
 
 export type MenuCard = {
@@ -22,18 +22,28 @@ export type MenuCard = {
   saving?: string | null;
   includes?: string | null;
 };
-export type MenuTab = { id: string; name: string; note?: string | null; cards: MenuCard[] };
+export type MenuTab = { id: string; name: string; icon: IconName; note?: string | null; cards: MenuCard[] };
 
 /**
  * 1.20 (GS, 28 Dec 18:21): the home menu as cards with room for the information. Tapping a
- * service opens its page (what it includes); "Reservar" is its own button, so reading never
- * starts a booking by accident. One tab per category, plus packages.
+ * service opens its details (1.21: in a window over the page, see ServiceDialog); "Reservar" is
+ * its own button, so reading never starts a booking by accident. One tab per category, plus packages.
  */
 export default function ServiceMenu({ tabs }: { tabs: MenuTab[] }) {
   const { t } = useI18n();
   const [active, setActive] = useState(tabs[0]?.id ?? "");
   const base = useId();
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  // 1.21: the category shortcuts on the first screen scroll here and open their tab.
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      const id = (event.target as Element | null)?.closest?.<HTMLElement>("[data-menu-tab]")?.dataset.menuTab;
+      if (id && tabs.some((tab) => tab.id === id)) setActive(id);
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, [tabs]);
   if (!tabs.length) return null;
 
   const move = (index: number) => {
@@ -64,7 +74,7 @@ export default function ServiceMenu({ tabs }: { tabs: MenuTab[] }) {
                 if (event.key === "End") { event.preventDefault(); move(tabs.length - 1); }
               }}
             >
-              {tab.name}<span className="sm-count">{tab.cards.length}</span>
+              <Icon name={tab.icon} />{tab.name}<span className="sm-count">{tab.cards.length}</span>
             </button>
           ))}
         </div>
@@ -90,7 +100,7 @@ export default function ServiceMenu({ tabs }: { tabs: MenuTab[] }) {
                   {card.saving ? <span className="sm-flag sm-save">{t("Ahorras {amount}", { amount: card.saving })}</span> : null}
                 </div>
                 <div className="sm-body">
-                  <h3 className="sm-name">{card.detailsHref ? <Link href={card.detailsHref}>{card.name}</Link> : card.name}</h3>
+                  <h3 className="sm-name">{card.detailsHref ? <Link href={card.detailsHref} data-service-details="">{card.name}</Link> : card.name}</h3>
                   <p className="sm-price">
                     <strong>{card.price}</strong>
                     {card.regularPrice ? <s aria-label={t("Precio por separado {amount}", { amount: card.regularPrice })}>{card.regularPrice}</s> : null}
@@ -99,7 +109,7 @@ export default function ServiceMenu({ tabs }: { tabs: MenuTab[] }) {
                   {card.includes ? <p className="sm-includes">{t("Incluye {names}", { names: card.includes })}</p> : null}
                   <p className="sm-meta"><Icon name="clock" />{card.duration}</p>
                   <div className="sm-actions">
-                    {card.detailsHref ? <Link className="sm-details" href={card.detailsHref} aria-label={t("Ver detalles de {name}", { name: card.name })}>{t("Ver detalles")}</Link> : null}
+                    {card.detailsHref ? <Link className="sm-details" href={card.detailsHref} data-service-details="" aria-label={t("Ver detalles de {name}", { name: card.name })}>{t("Ver detalles")}</Link> : null}
                     <a className="button small sm-book" href={card.bookHref} aria-label={t("Reservar {name}", { name: card.name })}>{t("Reservar")}</a>
                   </div>
                 </div>

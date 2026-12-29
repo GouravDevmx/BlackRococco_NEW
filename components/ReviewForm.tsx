@@ -57,10 +57,11 @@ export default function ReviewForm({
   }
 
   if (sent) {
+    // Everyone gets the same invitation, whatever her stars: Google forbids asking only happy clients.
     return (
       <div className="rv-done" role="status">
         <p><strong>{t("¡Gracias por tu reseña!")}</strong> {t("La publicamos en cuanto la revisemos.")}</p>
-        {googleWriteUrl && rating >= 4 ? <p>{t("¿Nos ayudas a que más personas nos encuentren?")} <a href={googleWriteUrl} target="_blank" rel="noreferrer">{t("Compártela también en Google")}</a></p> : null}
+        {googleWriteUrl ? <p>{t("¿Nos ayudas a que más personas nos encuentren?")} <a href={googleWriteUrl} target="_blank" rel="noreferrer">{t("Compártela también en Google")}</a></p> : null}
       </div>
     );
   }

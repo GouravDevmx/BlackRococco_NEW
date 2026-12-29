@@ -2585,3 +2585,96 @@ button.admin-brand:focus-visible { outline: 2px solid var(--gold); outline-offse
 .sm-card.has-page:has(.sm-name a:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
 .sm-card.has-page { cursor: pointer; }
 .sm-card .sm-actions a { position: relative; z-index: 2; }
+
+/* ==========================================================================
+   1.21 (GS, 29 Dec): beige, black and gold on the public pages. Only inside .site, so the
+   admin panel keeps its own colors. Gold (#D4AF37) is for borders, lines and icons on black; on
+   beige, small icons and words use a deeper gold, because #D4AF37 there is too pale to read.
+   ========================================================================== */
+.site {
+  --paper: #f5f5dc;
+  --surface: #fffffa;
+  --ivory: #ecebcb;
+  --soft: #ecebcb;
+  --soft-2: #f1f0d4;
+  --beige: #e4e2be;
+  --line: #dddab8;
+  --line-strong: #c2bd92;
+  --black: #000;
+  --ink: #000;
+  --noir: #000;
+  --noir-2: #0c0b08;
+  --noir-3: #1a1810;
+  --charcoal: #2a2822;
+  --muted: #4d4a3f;
+  --gold: #d4af37;
+  --gold-soft: #d4af37;
+  --gold-mark: #856710;
+  --gold-text: #654e0b;
+  --champagne: #d4af37;
+  --on-noir: #f5f5dc;
+  --on-noir-muted: #cfccb0;
+  --star-off: #9a9473;
+  --blush: #ecebcb;
+  --blush-2: #e4e2be;
+  min-height: 100vh;
+  color: var(--ink);
+  background: var(--paper);
+}
+body:has(> .site) { background: #f5f5dc; }
+.site .hm20-hero { background: radial-gradient(60% 75% at 88% 18%, rgba(212, 175, 55, 0.17) 0%, rgba(212, 175, 55, 0) 65%), var(--noir); }
+.site .hm20-groups-card { border: 1px solid var(--gold); background: radial-gradient(80% 120% at 100% 0%, rgba(212, 175, 55, 0.16) 0%, rgba(212, 175, 55, 0) 60%), var(--noir); }
+.site .bk-item.chosen { background: linear-gradient(90deg, rgba(212, 175, 55, 0.16), rgba(212, 175, 55, 0)); }
+.site .gallery-empty { background: var(--surface); }
+
+/* Booking buttons: always the strongest thing on the page, edged in gold. */
+.site .button:not(.secondary):not(.ghost):not(.light) { border: 1px solid var(--gold); }
+.site .button:not(.secondary):not(.ghost):not(.light):hover:not(:disabled) { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.35); }
+.site .hm-hero-actions .button { box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.3); }
+.site .mobile-book-bar .button { border: 1px solid var(--gold); }
+
+/* The menu's categories on the first screen */
+.hm-cats { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 0; padding: 0; list-style: none; }
+.hm-cats a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px 0 12px; border: 1px solid rgba(212, 175, 55, 0.55); border-radius: 999px; color: var(--on-noir); font-size: 0.95rem; font-weight: 600; text-decoration: none; }
+.hm-cats a:hover, .hm-cats a:focus-visible { border-color: var(--gold); background: rgba(212, 175, 55, 0.12); }
+.hm-cats .icon { width: 20px; height: 20px; color: var(--gold); }
+.sm-tabs button .icon { width: 20px; height: 20px; color: var(--gold-mark); }
+.sm-tabs button[aria-selected="true"] .icon { color: var(--gold); }
+
+/* Phone menu: the client's own pages, quieter than the main ones */
+.mobile-menu-personal { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 28px; margin-top: 14px; }
+.mobile-menu-personal a { display: inline-flex; align-items: center; min-height: 44px; color: var(--on-noir-muted); text-decoration: underline; text-decoration-color: var(--gold); text-underline-offset: 4px; }
+
+/* A service's details in a window over the page */
+.sd { width: min(760px, calc(100% - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0; overflow-y: auto; border: 1px solid var(--gold); border-radius: 14px; color: var(--ink); background: var(--surface); }
+.sd::backdrop { background: rgba(0, 0, 0, 0.66); }
+.sd-box { position: relative; display: grid; }
+.sd-media { height: 210px; overflow: hidden; background: var(--ivory); }
+.sd-media img, .sd-media .nail-art, .sd-media svg { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sd-body { padding: 22px 22px 24px; }
+.sd-category { margin: 0 0 4px; color: var(--gold-text); font-size: 0.9rem; font-weight: 600; }
+.sd h2 { margin: 0 0 10px; padding-right: 8px; font-size: clamp(1.6rem, 5vw, 2.1rem); font-weight: 500; line-height: 1.12; }
+.sd-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 0 0 14px; }
+.sd-facts strong { font-family: var(--font-display); font-size: 1.5rem; font-weight: 500; font-variant-numeric: lining-nums tabular-nums; }
+.sd-facts span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.sd-facts .icon { width: 17px; height: 17px; color: var(--gold-mark); }
+.sd-text { margin: 0 0 12px; color: var(--charcoal); white-space: pre-line; }
+.sd-note { margin: 0 0 18px; color: var(--muted); font-size: 0.9rem; }
+.sd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; }
+.sd-close { position: absolute; top: 10px; right: 10px; z-index: 1; display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--gold); border-radius: 50%; color: var(--on-noir); background: var(--noir); font: inherit; font-size: 1.5rem; line-height: 1; cursor: pointer; }
+.sd-close:focus-visible { outline: 3px solid var(--gold-mark); outline-offset: 2px; }
+@media (min-width: 700px) {
+  .sd-box { grid-template-columns: 280px minmax(0, 1fr); }
+  .sd-media { position: relative; height: auto; min-height: 340px; }
+  .sd-media img, .sd-media .nail-art, .sd-media svg { position: absolute; inset: 0; }
+  .sd-body { padding: 34px 34px 32px; }
+  .sd h2 { padding-right: 44px; }
+}
+
+/* Phones have 14px side margins, so the rows that slide sideways reach 14px out, not 20 (the page moved sideways 6px). */
+@media (max-width: 639px) {
+  .site .sm-tabs { margin-inline: -14px; padding-inline: 14px; }
+  .site .hm-work-strip, .site .hm-review-list { margin-inline: -14px; padding-inline: 14px; }
+}
+.site .site-header { background: var(--noir); }
+.site #servicios { scroll-margin-top: 48px; }

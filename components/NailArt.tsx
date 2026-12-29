@@ -39,9 +39,9 @@ function Nail({ shade, x, y, rotate, id }: { shade: (typeof SHADES)[number]; x: 
   );
 }
 
-export function HeroNailArt({ className = "" }: { className?: string }) {
+export function HeroNailArt({ className = "", label }: { className?: string; label: string }) {
   return (
-    <svg className={`nail-art ${className}`} viewBox="0 0 480 600" role="img" aria-label="Uñas con acabado de manicura rusa en cinco tonos">
+    <svg className={`nail-art ${className}`} viewBox="0 0 480 600" role="img" aria-label={label}>
       <defs>
         <radialGradient id="hero-bg" cx="50%" cy="38%" r="70%">
           <stop offset="0" stopColor="#FFFDFB" />

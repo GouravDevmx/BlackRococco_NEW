@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import StructuredData from "@/components/StructuredData";
+import ServiceDialog, { type ServiceDetail } from "@/components/ServiceDialog";
 import { brand } from "@/lib/brand";
 import { depositLine } from "@/lib/deposit-copy";
 import { formatMoney } from "@/lib/format-money";
@@ -48,6 +49,10 @@ export default async function ServicesPage() {
   const byId = new Map(services.map((service) => [service.id, service]));
   const deposit = depositLine(settings, settings.locale, settings.currency, lang);
   const base = siteUrl() ?? "";
+  const details: ServiceDetail[] = catalog.categories.flatMap((category) => categoryServices(category).map((service, index) => ({
+    name: service.name, category: category.name, description: service.description, price: money(service.priceCents), duration: duration(service.durationMinutes),
+    photo: service.photos[0] ?? null, href: lp(`/servicios/${slugs.get(service.id)}`), bookHref: `${lp("/booking")}?service=${encodeURIComponent(service.id)}`, swatch: index,
+  })));
   return (
     <main>
       <StructuredData data={salonJsonLd({ settings, description: brand.hero.lede, services, bundles: catalog.bundles, photos: gallery, hours, serviceUrl: (service) => `${base}${lp(`/servicios/${slugs.get(service.id)}`)}` })} />
@@ -70,14 +75,14 @@ export default async function ServicesPage() {
                 <li key={service.id} className={service.photos[0] ? "has-photo" : ""}>
                   {service.photos[0] ? <img src={service.photos[0].url} alt="" loading="lazy" width={service.photos[0].width} height={service.photos[0].height} /> : null}
                   <div className="sv-line">
-                    <h3><Link href={lp(`/servicios/${slugs.get(service.id)}`)}>{service.name}</Link></h3>
+                    <h3><Link href={lp(`/servicios/${slugs.get(service.id)}`)} data-service-details="">{service.name}</Link></h3>
                     <span className="hm-menu-dots" aria-hidden="true" />
                     <strong>{money(service.priceCents)}</strong>
                   </div>
                   {service.description ? <p>{service.description}</p> : null}
                   <div className="sv-meta">
                     <span>{duration(service.durationMinutes)}</span>
-                    <Link className="sv-more" href={lp(`/servicios/${slugs.get(service.id)}`)} aria-label={t("Ver detalles de {name}", { name: service.name })}>{t("Ver detalles")}</Link>
+                    <Link className="sv-more" href={lp(`/servicios/${slugs.get(service.id)}`)} data-service-details="" aria-label={t("Ver detalles de {name}", { name: service.name })}>{t("Ver detalles")}</Link>
                     <Link className="sv-book" href={`${lp("/booking")}?service=${encodeURIComponent(service.id)}`} aria-label={t("Reservar {name}", { name: service.name })}>{t("Reservar")}</Link>
                   </div>
                 </li>
@@ -108,6 +113,7 @@ export default async function ServicesPage() {
             </ul>
           </section>
         ) : null}
+        <ServiceDialog services={details} note={deposit} />
         <div className="hm-actions"><Link className="button large" href={lp("/booking")}>{t("Reservar cita")}</Link></div>
       </div>
     </main>

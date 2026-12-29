@@ -1,5 +1,10 @@
 /** Contact links. Safe for client components (no server imports). */
 
+/** The first WhatsApp message, in the language of the page the visitor is reading. */
+export function bookingMessage(lang: "es" | "en") {
+  return lang === "en" ? "Hi, I'd like to book an appointment at Black Rococó." : "Hola, me gustaría reservar una cita en Black Rococó.";
+}
+
 /** Builds a wa.me link with a friendly prefilled message, or null for a missing/invalid number. */
 export function whatsappLink(raw: string | null | undefined, message = "Hola, me gustaría reservar una cita en Black Rococó.") {
   const digits = validWhatsappDigits(raw);

@@ -9,6 +9,8 @@ export const en: Record<string, string> = {
   "Servicios": "Services",
   "Galería": "Gallery",
   "Mi cita": "My appointment",
+  "Más información": "More information",
+  "Uñas con acabado de manicura rusa en cinco tonos": "Nails with a Russian manicure finish in five shades",
   "Mi cuenta": "My account",
   "Reservar": "Book",
   "Reservar cita": "Book now",
