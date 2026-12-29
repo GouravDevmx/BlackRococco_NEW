@@ -4,6 +4,7 @@ import { expectedVisitSchema } from "@/lib/booking/visit-schema";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
 import { enforceRateLimit, enforceTargetRateLimit } from "@/lib/rate-limit";
+import { requestLang } from "@/lib/i18n/server";
 
 const schema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
     // Per phone, regardless of IP or browser: stops one number being used to flood the agenda.
     await enforceTargetRateLimit("create-booking", parsed.data.phone.replace(/\D/g, "").slice(-10), 10, 60 * 60_000);
     const { name, phone, email, notes, idempotencyKey, managementToken, holdToken, acceptedQuoteVersion, expectedVisit } = parsed.data;
-    const result = await createBooking({ name, phone, email, notes, idempotencyKey, managementToken, holdToken, acceptedQuoteVersion, expectedVisit });
+    const result = await createBooking({ name, phone, email, notes, idempotencyKey, managementToken, holdToken, acceptedQuoteVersion, expectedVisit, language: requestLang(request) });
     return jsonResponse(
       { ...result, managePath: `/appointment/manage#${encodeURIComponent(`m:${result.managementToken}`)}` },
       { status: result.created ? 201 : 200 },

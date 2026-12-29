@@ -7,6 +7,7 @@ import { useLoad } from "@/lib/use-load";
 import { userMessage } from "@/lib/user-message";
 import { adminApi, money } from "./api";
 import { uploadPhotos } from "./photo-resize";
+import AdminMenuEnglish from "./AdminMenuEnglish";
 import type { AdminBundle, AdminCategory, AdminExtra, AdminService, AdminSubcategory, AdminTechnician } from "./types";
 
 const MAX_PHOTOS = 6;
@@ -534,6 +535,8 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
           </form>
         </div>
       ) : null}
+      {/* 1.20: the English names of the menu, for the English pages. */}
+      {categories.length ? <AdminMenuEnglish /> : null}
     </div>
   );
 }

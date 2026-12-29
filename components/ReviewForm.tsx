@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { useT } from "@/components/LangProvider";
 
 const MAX = 600;
 
@@ -32,10 +33,11 @@ export default function ReviewForm({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
+  const t = useT();
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!rating) { setError("Elige de 1 a 5 estrellas."); return; }
+    if (!rating) { setError(t("Elige de 1 a 5 estrellas.")); return; }
     setSending(true);
     setError("");
     try {
@@ -45,10 +47,10 @@ export default function ReviewForm({
         body: JSON.stringify({ name, rating, text, service: service || null, website, ...access }),
       });
       const data = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) throw new Error(data.error || "No se pudo enviar tu reseña. Intenta de nuevo.");
+      if (!response.ok) throw new Error(data.error || t("No se pudo enviar tu reseña. Intenta de nuevo."));
       setSent(true);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "No se pudo enviar tu reseña.");
+      setError(reason instanceof Error ? reason.message : t("No se pudo enviar tu reseña."));
     } finally {
       setSending(false);
     }
@@ -57,49 +59,49 @@ export default function ReviewForm({
   if (sent) {
     return (
       <div className="rv-done" role="status">
-        <p><strong>¡Gracias por tu reseña!</strong> La publicamos en cuanto la revisemos.</p>
-        {googleWriteUrl && rating >= 4 ? <p>¿Nos ayudas a que más personas nos encuentren? <a href={googleWriteUrl} target="_blank" rel="noreferrer">Compártela también en Google</a></p> : null}
+        <p><strong>{t("¡Gracias por tu reseña!")}</strong> {t("La publicamos en cuanto la revisemos.")}</p>
+        {googleWriteUrl && rating >= 4 ? <p>{t("¿Nos ayudas a que más personas nos encuentren?")} <a href={googleWriteUrl} target="_blank" rel="noreferrer">{t("Compártela también en Google")}</a></p> : null}
       </div>
     );
   }
 
   if (!open) {
-    return <button type="button" className="button secondary rv-open" onClick={() => setOpen(true)}>Escribir una reseña</button>;
+    return <button type="button" className="button secondary rv-open" onClick={() => setOpen(true)}>{t("Escribir una reseña")}</button>;
   }
 
   return (
     <form className="rv-form" onSubmit={submit} noValidate>
       <fieldset className="rv-stars">
-        <legend>Tu calificación</legend>
+        <legend>{t("Tu calificación")}</legend>
         {[1, 2, 3, 4, 5].map((value) => (
           <label key={value} className={value <= rating ? "on" : ""}>
             <input type="radio" name={`${id}-rating`} value={value} checked={rating === value} onChange={() => setRating(value)} />
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.7l-5.1 2.7 1-5.6-4.1-4 5.7-.8L12 3.8Z" /></svg>
-            <span className="sr-only">{value} {value === 1 ? "estrella" : "estrellas"}</span>
+            <span className="sr-only">{value === 1 ? t("1 estrella") : t("{n} estrellas", { n: value })}</span>
           </label>
         ))}
       </fieldset>
-      <label>Tu nombre
+      <label>{t("Tu nombre")}
         <input value={name} onChange={(event) => setName(event.target.value)} maxLength={80} autoComplete="given-name" required />
-        <small>Se publica solo tu nombre y la inicial de tu apellido.</small>
+        <small>{t("Se publica solo tu nombre y la inicial de tu apellido.")}</small>
       </label>
       {!access && services.length ? (
-        <label>Servicio (opcional)
+        <label>{t("Servicio (opcional)")}
           <select value={service} onChange={(event) => setService(event.target.value)}>
-            <option value="">Sin especificar</option>
+            <option value="">{t("Sin especificar")}</option>
             {services.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
         </label>
       ) : null}
-      <label>Tu reseña
-        <textarea value={text} onChange={(event) => setText(event.target.value.slice(0, MAX))} rows={4} maxLength={MAX} required placeholder="¿Cómo fue tu experiencia?" />
-        <small>{text.length} de {MAX}</small>
+      <label>{t("Tu reseña")}
+        <textarea value={text} onChange={(event) => setText(event.target.value.slice(0, MAX))} rows={4} maxLength={MAX} required placeholder={t("¿Cómo fue tu experiencia?")} />
+        <small>{t("{n} de {max}", { n: text.length, max: MAX })}</small>
       </label>
-      <label className="rv-trap" aria-hidden="true">Sitio web<input tabIndex={-1} autoComplete="off" value={website} onChange={(event) => setWebsite(event.target.value)} /></label>
+      <label className="rv-trap" aria-hidden="true">{t("Sitio web")}<input tabIndex={-1} autoComplete="off" value={website} onChange={(event) => setWebsite(event.target.value)} /></label>
       {error ? <p className="alert error" role="alert">{error}</p> : null}
       <div className="rv-actions">
-        <button className="button" disabled={sending}>{sending ? "Enviando…" : "Enviar reseña"}</button>
-        {!startOpen ? <button type="button" className="hm-link" onClick={() => setOpen(false)}>Cancelar</button> : null}
+        <button className="button" disabled={sending}>{sending ? t("Enviando…") : t("Enviar reseña")}</button>
+        {!startOpen ? <button type="button" className="hm-link" onClick={() => setOpen(false)}>{t("Cancelar")}</button> : null}
       </div>
     </form>
   );

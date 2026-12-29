@@ -1,6 +1,10 @@
 import { cache } from "react";
 import type { Metadata, Viewport } from "next";
 import SiteChrome from "@/components/SiteChrome";
+import { LangProvider } from "@/components/LangProvider";
+import { tr } from "@/lib/i18n";
+import { currentLang } from "@/lib/i18n/server";
+import { homeContent } from "@/lib/home-content";
 import { activeAnnouncement } from "@/lib/announcement";
 import { customerAccountsReady } from "@/lib/customer-auth";
 import { siteUrl } from "@/lib/seo";
@@ -49,16 +53,17 @@ const loadSettings = cache(() =>
 );
 
 export async function generateMetadata(): Promise<Metadata> {
-  const settings = await loadSettings();
-  const description = `${settings.name}: manicura rusa en seco, gelish y pedicura spa en Guadalajara. Cutícula impecable, esmaltado que dura, precios claros y reserva en línea en 2 minutos.`;
+  const [settings, lang] = await Promise.all([loadSettings(), currentLang()]);
+  const description = tr(lang, "{name}: manicura rusa en seco, gelish y pedicura spa en Guadalajara. Cutícula impecable, esmaltado que dura, precios claros y reserva en línea en 2 minutos.", { name: settings.name });
+  const tagline = tr(lang, "Manicura rusa y uñas en Guadalajara");
   const base = siteUrl();
   return {
     ...(base ? { metadataBase: new URL(base) } : {}),
     applicationName: settings.name,
-    title: { default: `${settings.name} · Manicura rusa y uñas en Guadalajara`, template: `%s · ${settings.name}` },
+    title: { default: `${settings.name} · ${tagline}`, template: `%s · ${settings.name}` },
     description,
     robots: { index: true, follow: true },
-    openGraph: { title: `${settings.name} · Manicura rusa y uñas en Guadalajara`, description, siteName: settings.name, locale: settings.locale.replace("-", "_"), type: "website" },
+    openGraph: { title: `${settings.name} · ${tagline}`, description, siteName: settings.name, locale: lang === "en" ? "en_US" : settings.locale.replace("-", "_"), alternateLocale: lang === "en" ? settings.locale.replace("-", "_") : "en_US", type: "website" },
     twitter: { card: "summary_large_image", title: settings.name, description },
     formatDetection: { telephone: false },
     // 1.19: Google Search Console's ownership check (the code Google gives, set in Railway).
@@ -77,11 +82,15 @@ function googleVerification() {
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#FBF8F4" };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const settings = await loadSettings();
-  const language = settings.locale.split("-")[0] || "es";
+  const [settings, lang] = await Promise.all([loadSettings(), currentLang()]);
+  const announcement = activeAnnouncement(settings);
+  // 1.20: the announcement in English when the salon wrote one (otherwise none on English pages).
+  const englishAnnouncement = homeContent(settings.homeContent).english.announcementText;
+  const shownAnnouncement = announcement && lang === "en" ? (englishAnnouncement ? { ...announcement, text: englishAnnouncement } : null) : announcement;
   return (
-    <html lang={language} className={`${displayFace.variable} ${displayItalicFace.variable} ${bodyFace.variable}`}>
+    <html lang={lang === "en" ? "en" : settings.locale.split("-")[0] || "es"} className={`${displayFace.variable} ${displayItalicFace.variable} ${bodyFace.variable}`}>
       <body>
+        <LangProvider lang={lang}>
         <SiteChrome
           salonName={settings.name}
           whatsapp={settings.whatsapp}
@@ -89,10 +98,11 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           address={settings.address}
           instagram={settings.instagram}
           accountsReady={customerAccountsReady()}
-          announcement={activeAnnouncement(settings)}
+          announcement={shownAnnouncement}
         >
           {children}
         </SiteChrome>
+        </LangProvider>
       </body>
     </html>
   );

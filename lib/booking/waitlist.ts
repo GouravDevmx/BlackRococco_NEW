@@ -16,7 +16,7 @@ import { getAvailability } from "./availability-service";
 /** Messages per day and per run, oldest requests first, so one gap doesn't reach everyone. */
 const NOTIFY_PER_DAY = 3;
 
-export async function joinWaitlist(input: { name: string; phone: string; date: string; serviceIds: string[]; technicianId?: string | null }, now = new Date()) {
+export async function joinWaitlist(input: { name: string; phone: string; date: string; serviceIds: string[]; technicianId?: string | null; language?: "es" | "en" }, now = new Date()) {
   const settings = await getSalonSettings();
   const today = localToday(settings.timezone, now);
   if (!isValidLocalDate(input.date) || compareLocalDates(input.date, today) < 0 || compareLocalDates(input.date, addLocalDays(today, settings.bookingHorizonDays)) > 0) {
@@ -34,7 +34,7 @@ export async function joinWaitlist(input: { name: string; phone: string; date: s
   const customer = await db.customer.findUnique({ where: { phoneE164: phone.e164 }, select: { id: true } });
   // The times on her screen now don't count as "opened": only ones that appear later do.
   const seenStarts = await freeStarts(serviceIds, input.technicianId || null, input.date, now);
-  const data = { name, phone: phone.display, serviceIds, technicianId: input.technicianId || null, status: "WAITING" as const, notifiedAt: null, customerId: customer?.id ?? null, seenStarts };
+  const data = { name, phone: phone.display, serviceIds, technicianId: input.technicianId || null, status: "WAITING" as const, notifiedAt: null, customerId: customer?.id ?? null, seenStarts, language: input.language === "en" ? "en" : "es" };
   await db.waitlistEntry.upsert({
     where: { phoneE164_date: { phoneE164: phone.e164, date: input.date } },
     create: { ...data, phoneE164: phone.e164, date: input.date },
@@ -99,6 +99,7 @@ export async function fillWaitlistGaps(dates?: string[], now = new Date()) {
         serviceIds: entry.serviceIds,
         serviceNames: entry.serviceIds.map((id) => services.find((service) => service.id === id)?.name ?? "").filter(Boolean),
         settings,
+        language: entry.language === "en" ? "en" : "es",
       });
       await db.waitlistEntry.update({ where: { id: entry.id }, data: { status: "NOTIFIED", notifiedAt: now } });
       sentToday += 1;

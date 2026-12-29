@@ -1,3 +1,4 @@
+import type { HomeContent } from "@/lib/home-content";
 export type Role = "OWNER" | "MANAGER" | "RECEPTIONIST" | "TECHNICIAN";
 
 export type AdminSettings = {
@@ -45,6 +46,8 @@ export type AdminSettings = {
   announcementLink?: string | null;
   announcementUntil?: string | null;
   instagramFollowers?: number | null;
+  /** 1.20: home page sections, highlights and English texts (always complete when read). */
+  homeContent?: HomeContent;
 };
 
 /** A main category (Manos, Pies). */

@@ -5,17 +5,35 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import WhatsAppButton from "@/components/WhatsAppButton";
 import { displayPhone, telHref, whatsappLink } from "@/lib/contact";
+import { otherLangPath, stripLang } from "@/lib/i18n";
+import { useI18n } from "@/components/LangProvider";
 
+// 1.20 (GS): "Inicio" is a link of its own, so every page has an obvious way home.
 const NAV = [
-  { href: "/#servicios", label: "Servicios", match: "/#servicios" },
+  { href: "/", label: "Inicio", match: "/" },
+  { href: "/servicios", label: "Servicios", match: "/servicios" },
   { href: "/galeria", label: "Galería", match: "/galeria" },
   { href: "/appointment", label: "Mi cita", match: "/appointment" },
 ];
 const ACCOUNT = { href: "/customer", label: "Mi cuenta", match: "/customer" };
 
-function Wordmark({ name, light = false }: { name: string; light?: boolean }) {
+/** 1.20: Español ↔ English, to the same page in the other language. */
+function LanguageSwitch({ pathname, className = "" }: { pathname: string; className?: string }) {
+  const { lang } = useI18n();
+  const target = otherLangPath(pathname);
+  const english = lang !== "en";
   return (
-    <Link className={`wordmark ${light ? "light" : ""}`} href="/" aria-label={`${name} Nail Atelier, inicio`}>
+    // The spoken name ("EN, English") contains what is visible: "EN" on the phone bar, "English" elsewhere.
+    <a className={`lang-switch ${className}`} href={target} hrefLang={english ? "en" : "es"} lang={english ? "en" : "es"} aria-label={english ? "EN, English" : "ES, Español"} title={english ? "Read this page in English" : "Ver esta página en español"}>
+      <span className="lang-switch-code">{english ? "EN" : "ES"}</span><span className="lang-switch-name">{english ? "English" : "Español"}</span>
+    </a>
+  );
+}
+
+function Wordmark({ name, light = false }: { name: string; light?: boolean }) {
+  const { t, lp } = useI18n();
+  return (
+    <Link className={`wordmark ${light ? "light" : ""}`} href={lp("/")} aria-label={t("{name} Nail Atelier, inicio", { name })}>
       <strong>{name}</strong>
       <small>Nail Atelier</small>
     </Link>
@@ -43,7 +61,10 @@ export default function SiteChrome({
   /** "Mi cuenta" appears only once client sign-in codes can be delivered. */
   accountsReady: boolean;
 }) {
-  const pathname = usePathname();
+  const fullPath = usePathname();
+  // The page without the /en prefix: what the rules below compare against.
+  const pathname = stripLang(fullPath);
+  const { t, lp } = useI18n();
   const nav = accountsReady ? [...NAV, ACCOUNT] : NAV;
   // The menu remembers which page it was opened on, so navigating closes it.
   const [openedOn, setOpenedOn] = useState<string | null>(null);
@@ -105,7 +126,7 @@ export default function SiteChrome({
     const target = focusAfterNavigation.current;
     if (!target) return;
     const [path, hash] = target.split("#");
-    if ((path || "/") !== pathname) return;
+    if (stripLang(path || "/") !== pathname) return;
     focusAfterNavigation.current = null;
     const frame = window.requestAnimationFrame(() => {
       const element = (hash && document.getElementById(hash)) || document.querySelector<HTMLElement>("main h1, main");
@@ -140,7 +161,7 @@ export default function SiteChrome({
   const waLink = whatsappLink(whatsapp);
   // Pages that already have their own booking button or form skip the sticky bar.
   const showBookBar = !["/booking", "/customer", "/appointment"].some((path) => pathname.startsWith(path));
-  const current = (match: string) => (match !== "/#servicios" && pathname.startsWith(match) ? "page" : undefined);
+  const current = (match: string) => ((match === "/" ? pathname === "/" : pathname.startsWith(match)) ? "page" : undefined);
   const year = new Date().getFullYear();
 
   return (
@@ -155,17 +176,19 @@ export default function SiteChrome({
       <header className="site-header">
         <div className="container nav-inner">
           <div className="nav-brand" inert={menuOpen}><Wordmark name={salonName} /></div>
-          <nav className="site-nav" aria-label="Navegación principal" inert={menuOpen}>
-            {nav.map((item) => <Link key={item.href} href={item.href} aria-current={current(item.match)}>{item.label}</Link>)}
-            <Link className="button small" href="/booking">Reservar</Link>
+          <nav className="site-nav" aria-label={t("Navegación principal")} inert={menuOpen}>
+            {nav.map((item) => <Link key={item.href} href={lp(item.href)} aria-current={current(item.match)}>{t(item.label)}</Link>)}
+            <LanguageSwitch pathname={fullPath} />
+            <Link className="button small" href={lp("/booking")}>{t("Reservar")}</Link>
           </nav>
+          <LanguageSwitch pathname={fullPath} className="lang-switch-bar" />
           <button
             ref={toggleRef}
             className="menu-toggle"
             type="button"
             aria-expanded={menuOpen}
             aria-controls="mobile-menu"
-            aria-label={menuOpen ? "Cerrar menú" : "Abrir menú"}
+            aria-label={menuOpen ? t("Cerrar menú") : t("Abrir menú")}
             onClick={() => setMenuOpen((open) => !open)}
           >
             <span /><span /><span />
@@ -174,11 +197,11 @@ export default function SiteChrome({
       </header>
 
       <div id="mobile-menu" ref={menuRef} className={`mobile-menu ${menuOpen ? "open" : ""}`} hidden={!menuOpen}>
-        <nav aria-label="Menú móvil">
-          {nav.map((item) => <Link key={item.href} href={item.href} onClick={() => chooseFromMenu(item.href)}>{item.label}</Link>)}
+        <nav aria-label={t("Menú móvil")}>
+          {nav.map((item) => <Link key={item.href} href={lp(item.href)} aria-current={current(item.match)} onClick={() => chooseFromMenu(lp(item.href))}>{t(item.label)}</Link>)}
         </nav>
         <div className="action-row">
-          <Link className="button large" href="/booking" onClick={() => chooseFromMenu("/booking")}>Reservar cita</Link>
+          <Link className="button large" href={lp("/booking")} onClick={() => chooseFromMenu(lp("/booking"))}>{t("Reservar cita")}</Link>
           {waLink ? <a className="button secondary large" href={waLink} target="_blank" rel="noreferrer">WhatsApp</a> : null}
         </div>
       </div>
@@ -190,24 +213,26 @@ export default function SiteChrome({
           <div className="footer-grid">
             <div>
               <Wordmark name={salonName} light />
-              <p>Manicura rusa y diseño de uñas en Guadalajara. Atención con cita, una clienta a la vez.</p>
-              <Link className="button light small footer-cta" href="/booking">Reservar cita</Link>
+              <p>{t("Manicura rusa y diseño de uñas en Guadalajara. Atención con cita, una clienta a la vez.")}</p>
+              <Link className="button light small footer-cta" href={lp("/booking")}>{t("Reservar cita")}</Link>
             </div>
             <div>
-              <h2 className="footer-heading">Estudio</h2>
-              <Link href="/servicios">Servicios y precios</Link>
-              <Link href="/galeria">Galería</Link>
-              <Link href="/booking">Reservar</Link>
-              <Link href="/#preguntas">Preguntas frecuentes</Link>
-              <Link href="/guias">Guías</Link>
+              <h2 className="footer-heading">{t("Estudio")}</h2>
+              <Link href={lp("/")}>{t("Inicio")}</Link>
+              <Link href={lp("/servicios")}>{t("Servicios y precios")}</Link>
+              <Link href={lp("/galeria")}>{t("Galería")}</Link>
+              <Link href={lp("/#preguntas")}>{t("Preguntas frecuentes")}</Link>
+              <Link href={lp("/guias")}>{t("Guías")}</Link>
             </div>
             <div>
-              <h2 className="footer-heading">Tu cita</h2>
-              <Link href="/appointment">Consultar o cancelar</Link>
-              {accountsReady ? <Link href="/customer">Mi cuenta</Link> : null}
+              <h2 className="footer-heading">{t("Tu cita")}</h2>
+              <Link href={lp("/booking")}>{t("Reservar")}</Link>
+              <Link href={lp("/appointment")}>{t("Consultar o cancelar")}</Link>
+              {accountsReady ? <Link href="/customer">{t("Mi cuenta")}</Link> : null}
+              <LanguageSwitch pathname={fullPath} className="lang-switch-footer" />
             </div>
             <div>
-              <h2 className="footer-heading">Contacto</h2>
+              <h2 className="footer-heading">{t("Contacto")}</h2>
               {address && !/pendiente/i.test(address) ? <p>{address}</p> : <p>Guadalajara, Jalisco</p>}
               {phone && telHref(phone) ? <a href={telHref(phone)!}>{displayPhone(phone)}</a> : null}
               {waLink ? <a href={waLink} target="_blank" rel="noreferrer">WhatsApp</a> : null}
@@ -215,15 +240,15 @@ export default function SiteChrome({
             </div>
           </div>
           <div className="footer-bottom">
-            <span>© {year} {salonName}. Guadalajara, México.</span>
-            <span>Tus datos se usan solo para gestionar tu cita.</span>
+            <span>© {year} {salonName}. Guadalajara, {t("México")}.</span>
+            <span>{t("Tus datos se usan solo para gestionar tu cita.")}</span>
           </div>
         </div>
       </footer>
 
       {showBookBar ? (
-        <nav className="mobile-book-bar" aria-label="Reservar" inert={menuOpen}>
-          <Link className="button" href="/booking">Reservar cita</Link>
+        <nav className="mobile-book-bar" aria-label={t("Reservar")} inert={menuOpen}>
+          <Link className="button" href={lp("/booking")}>{t("Reservar cita")}</Link>
           <WhatsAppButton whatsapp={whatsapp} salonName={salonName} className="in-bar" />
         </nav>
       ) : null}

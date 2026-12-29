@@ -45,6 +45,8 @@ export default function ChangePasswordForm() {
       <p className="fine-print">Mínimo 12 caracteres, con mayúscula, minúscula, número y símbolo.</p>
       {error ? <div className="alert error" role="alert">{error}</div> : null}
       <button className="button full" disabled={loading}>{loading ? "Guardando…" : "Guardar contraseña"}</button>
+      {/* 1.20: a way back to the panel without changing anything. */}
+      <a className="text-button" href="/admin">Volver al panel</a>
     </form>
   );
 }

@@ -1,3 +1,4 @@
+import { englishByName, menuEnglish, translateJoinedNames, type MenuEnglish } from "@/lib/menu-english";
 import type {
   Appointment,
   Customer,
@@ -45,8 +46,8 @@ function channelFor(type: NotificationType): NotificationChannel | null {
 }
 
 /** The private link that opens a booking without an account. */
-function manageUrl(managementToken: string) {
-  return `${appOrigin()}/appointment/manage#${encodeURIComponent(`m:${managementToken}`)}`;
+function manageUrl(managementToken: string, english = false) {
+  return `${appOrigin()}${english ? "/en" : ""}/appointment/manage#${encodeURIComponent(`m:${managementToken}`)}`;
 }
 
 type NotificationCopy = { message: string; parameters: string[] };
@@ -57,6 +58,55 @@ type NotificationCopy = { message: string; parameters: string[] };
  */
 type RebookInfo = { serviceId: string; serviceName: string; days: number };
 
+/**
+ * 1.20: the same messages in English, for clients who booked on the English pages. Service names
+ * use the English menu when the salon wrote one. (Meta's automatic WhatsApp templates are still
+ * the Spanish ones: these texts are for the messages the studio sends from Mensajes.)
+ */
+function copyForEnglish(type: NotificationType, appointment: NotificationAppointment, settings: SalonSettings, link: string | null, rebook?: RebookInfo, english?: EnglishMenu): NotificationCopy {
+  const name = appointment.customer.name.split(" ")[0];
+  const date = formatInTimeZone(appointment.startAt, settings.timezone, "en-US", { dateStyle: "full", timeStyle: "short" });
+  const service = english ? translateJoinedNames(appointment.bookedServiceName, english.byName) : appointment.bookedServiceName;
+  const reference = appointment.reference;
+  const technician = appointment.technician.name;
+  const linkLine = link ? ` View or cancel your appointment here: ${link}` : "";
+  switch (type) {
+    case "BOOKING_RECEIVED":
+      return { message: `Hi ${name}, we received your booking ${reference} at ${settings.name}: ${service}, ${date}. We'll confirm it as soon as we receive your deposit.${linkLine}`, parameters: [name, reference, service, date, ...(link ? [link] : [])] };
+    case "BOOKING_CONFIRMED":
+      return { message: `Hi ${name}, your appointment ${reference} at ${settings.name} is confirmed: ${service}, ${date}.${linkLine}`, parameters: [name, reference, service, technician, date, ...(link ? [link] : [])] };
+    case "PAYMENT_RECEIVED":
+      return { message: `Hi ${name}, we received your deposit. Your appointment ${reference} is confirmed: ${service}, ${date}.`, parameters: [name, reference, service, date] };
+    case "BOOKING_RESCHEDULED":
+      return { message: `Hi ${name}, we changed your appointment ${reference}: ${service}, ${date}.`, parameters: [name, reference, service, technician, date] };
+    case "REMINDER":
+      return {
+        message: `Hi ${name}, a reminder of your appointment at ${settings.name} tomorrow: ${service}, ${date}. Reply "Yes" to confirm. If you need to change the time, reply here.${link ? ` To view or cancel your appointment: ${link}` : ""}`,
+        parameters: [name, service, technician, date, ...(link ? [link] : [])],
+      };
+    case "REBOOK_REMINDER": {
+      const weeks = rebook && rebook.days % 7 === 0 ? `${rebook.days / 7} weeks` : `${rebook?.days ?? 21} days`;
+      const what = rebook ? (english?.byId.get(rebook.serviceId)?.name ?? rebook.serviceName) : service;
+      const origin = originOrNull();
+      const bookingLink = origin ? `${origin}/en/booking${rebook ? `?service=${encodeURIComponent(rebook.serviceId)}` : ""}` : "";
+      return {
+        message: `Hi ${name}, it's been ${weeks} since your ${what} at ${settings.name}. Shall we save your next appointment?${bookingLink ? ` Choose your time here: ${bookingLink}` : " Reply here and we'll find you a time."}`,
+        parameters: [name, weeks, what, ...(bookingLink ? [bookingLink] : [])],
+      };
+    }
+    case "BOOKING_CANCELLED":
+      return { message: `Hi ${name}, your appointment ${reference} (${service}, ${date}) has been cancelled.`, parameters: [name, reference, service, date] };
+    default:
+      throw new AppError("Tipo de notificación no soportado.", 500, "NOTIFICATION_TYPE_UNSUPPORTED");
+  }
+}
+
+type EnglishMenu = { byId: MenuEnglish; byName: Map<string, string> };
+async function loadEnglishMenu(): Promise<EnglishMenu> {
+  const byId = await menuEnglish();
+  return { byId, byName: await englishByName(byId) };
+}
+
 /** The public address for links in messages, or null when it isn't configured (the text goes without a link). */
 function originOrNull() {
   try {
@@ -66,7 +116,8 @@ function originOrNull() {
   }
 }
 
-function copyFor(type: NotificationType, appointment: NotificationAppointment, settings: SalonSettings, link: string | null, rebook?: RebookInfo): NotificationCopy {
+function copyFor(type: NotificationType, appointment: NotificationAppointment, settings: SalonSettings, link: string | null, rebook?: RebookInfo, english?: EnglishMenu): NotificationCopy {
+  if (appointment.language === "en") return copyForEnglish(type, appointment, settings, link, rebook, english);
   const name = appointment.customer.name.split(" ")[0];
   const date = formatInTimeZone(appointment.startAt, settings.timezone, settings.locale, { dateStyle: "full", timeStyle: "short" });
   // "12:00 p.m." already ends in a period: never write "p.m..".
@@ -133,20 +184,21 @@ export async function enqueueAppointmentNotification(
   const recipient = appointment.customer.phoneE164 || appointment.customer.phone;
   if (!channel || !recipient) return null;
   let link: string | null = null;
+  const inEnglish = appointment.language === "en";
   if (options.managementToken) {
     try {
-      link = manageUrl(options.managementToken);
+      link = manageUrl(options.managementToken, inEnglish);
     } catch {
       link = null; // No public address configured: the message goes without the link.
     }
   } else if (options.accessToken) {
     try {
-      link = `${appOrigin()}/appointment/manage#${encodeURIComponent(`a:${options.accessToken}`)}`;
+      link = `${appOrigin()}${inEnglish ? "/en" : ""}/appointment/manage#${encodeURIComponent(`a:${options.accessToken}`)}`;
     } catch {
       link = null;
     }
   }
-  const copy = copyFor(type, appointment, settings, link, options.rebook);
+  const copy = copyFor(type, appointment, settings, link, options.rebook, inEnglish ? await loadEnglishMenu() : undefined);
   const version = ["BOOKING_RESCHEDULED", "REMINDER"].includes(type) ? `:${appointment.startAt.toISOString()}` : "";
   const dedupeKey = `${type}:${appointment.id}${version}`;
   return db.notificationOutbox.upsert({
@@ -402,16 +454,23 @@ export async function enqueueWaitlistOpening(input: {
   serviceIds: string[];
   serviceNames: string[];
   settings: SalonSettings;
+  language?: "es" | "en";
 }) {
   const channel = channelFor("WAITLIST_OPENING");
   if (!channel) return null;
   const first = input.name.split(" ")[0];
-  const day = formatInTimeZone(input.startAt, input.settings.timezone, input.settings.locale, { weekday: "long", day: "numeric", month: "long" });
-  const time = formatInTimeZone(input.startAt, input.settings.timezone, input.settings.locale, { hour: "numeric", minute: "2-digit" });
-  const services = input.serviceNames.join(" y ").toLowerCase();
+  const inEnglish = input.language === "en";
+  const locale = inEnglish ? "en-US" : input.settings.locale;
+  const day = formatInTimeZone(input.startAt, input.settings.timezone, locale, { weekday: "long", day: "numeric", month: "long" });
+  const time = formatInTimeZone(input.startAt, input.settings.timezone, locale, { hour: "numeric", minute: "2-digit" });
+  const englishMenu = inEnglish ? await menuEnglish() : null;
+  const names = englishMenu ? input.serviceIds.map((id, index) => englishMenu.get(id)?.name ?? input.serviceNames[index] ?? "").filter(Boolean) : input.serviceNames;
+  const services = inEnglish ? names.join(" and ") : names.join(" y ").toLowerCase();
   const origin = originOrNull();
-  const link = origin ? `${origin}/booking?service=${input.serviceIds.map(encodeURIComponent).join(",")}&date=${input.date}` : "";
-  const message = `Hola ${first}, se liberó un horario el ${day} a las ${time} en ${input.settings.name} para ${services}.${link ? ` Resérvalo aquí antes de que lo tome alguien más: ${link}` : " Respóndenos por aquí y te lo apartamos."}`;
+  const link = origin ? `${origin}${inEnglish ? "/en" : ""}/booking?service=${input.serviceIds.map(encodeURIComponent).join(",")}&date=${input.date}` : "";
+  const message = inEnglish
+    ? `Hi ${first}, a time opened up on ${day} at ${time} at ${input.settings.name} for ${services}.${link ? ` Book it here before someone else does: ${link}` : " Reply here and we'll save it for you."}`
+    : `Hola ${first}, se liberó un horario el ${day} a las ${time} en ${input.settings.name} para ${services}.${link ? ` Resérvalo aquí antes de que lo tome alguien más: ${link}` : " Respóndenos por aquí y te lo apartamos."}`;
   const dedupeKey = `WAITLIST_OPENING:${input.entryId}:${input.startAt.toISOString()}`;
   return db.notificationOutbox.upsert({
     where: { dedupeKey },

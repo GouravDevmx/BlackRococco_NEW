@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import StructuredData from "@/components/StructuredData";
 import ReviewForm from "@/components/ReviewForm";
+import ServiceMenu, { type MenuTab } from "@/components/ServiceMenu";
+import { HeroNailArt } from "@/components/NailArt";
+import { CornerFlourish } from "@/components/Ornament";
 import { formatMoney } from "@/lib/format-money";
 import { brand, faqItems, googlePlaceId, googleReviewsUrl, googleWriteReviewUrl } from "@/lib/brand";
 import { depositLine } from "@/lib/deposit-copy";
@@ -13,11 +16,18 @@ import { hoursSummary, mapsUrl, openingHours, realAddress, salonJsonLd, serviceS
 import { getSalonSettings } from "@/lib/settings";
 import { photoUrl } from "@/lib/photo-storage";
 import { publishedReviews } from "@/lib/reviews";
-import { guides } from "@/lib/guides";
+import { guideText, guides } from "@/lib/guides";
+import { homeContent, say } from "@/lib/home-content";
+import { localizeCatalog, menuEnglish } from "@/lib/menu-english";
+import { intlLocale, localePath, pageAlternates, tr, type Lang } from "@/lib/i18n";
+import { currentLang } from "@/lib/i18n/server";
 import { Icon } from "@/components/Icons";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { alternates: { canonical: "/" } };
+
+export async function generateMetadata(): Promise<Metadata> {
+  return { alternates: pageAlternates(await currentLang(), "/") };
+}
 
 function duration(minutes: number) {
   if (minutes < 60) return `${minutes} min`;
@@ -42,28 +52,42 @@ function isTomorrow(date: string, timezone: string) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + 86_400_000)) === date;
 }
 
-function Stars({ value, label }: { value: number; label?: string }) {
+function Stars({ value, label }: { value: number; label: string }) {
   const full = Math.round(value);
   return (
-    <span className="hm-stars" role="img" aria-label={label ?? `${value} de 5 estrellas`}>
+    <span className="hm-stars" role="img" aria-label={label}>
       {[1, 2, 3, 4, 5].map((star) => <Icon key={star} name="star" className={star <= full ? "icon on" : "icon"} />)}
     </span>
   );
 }
 
+/** "horario"/"horarios" and "time"/"times" in one place. */
+function times(lang: Lang, count: number) {
+  return lang === "en" ? (count === 1 ? "1 time" : `${count} times`) : count === 1 ? "1 horario" : `${count} horarios`;
+}
+
 /**
- * 1.18 (GS, 28 Dec): a calmer, photo-led home page. One screen to say what the studio is and
- * book; the menu as a short price list; real photos, the story and reviews; then how to get there.
- * Photos and the main text come from Admin › Página de inicio.
+ * 1.20 (GS, 28 Dec 18:21): a richer home page again, with room for information. The menu is
+ * cards with a description; tapping a service opens its page and "Reservar" is its own button.
+ * The highlights (4,000+ clientas…), every section's text and which sections show are edited in
+ * Admin › Página de inicio, in Spanish and English.
  */
 export default async function HomePage() {
-  const [catalog, settings, gallery, hours, reviews] = await Promise.all([
+  const lang = await currentLang();
+  const t = (es: string, vars?: Record<string, string | number>) => tr(lang, es, vars);
+  const lp = (path: string) => localePath(lang, path);
+
+  const [rawCatalog, settings, gallery, hours, reviews, english] = await Promise.all([
     safe(publicCatalog(), { categories: [], technicians: [], bundles: [] }),
     getSalonSettings().catch(() => null),
     safe(publicGallery(), []),
     safe(openingHours(), []),
     safe(publishedReviews(), { reviews: [], count: 0, average: null }),
+    lang === "en" ? menuEnglish() : Promise.resolve(new Map()),
   ]);
+  const catalog = localizeCatalog(rawCatalog, lang, english);
+  const content = homeContent(settings?.homeContent);
+  const show = content.sections;
   const services = catalog.categories.flatMap(categoryServices);
   const popular = await safe(popularServiceId(services[0]?.id ?? null), services[0]?.id ?? null);
   const featured = services.find((service) => service.id === popular) ?? services[0] ?? null;
@@ -74,58 +98,113 @@ export default async function HomePage() {
   ]);
   const popularSet = new Set(popularIds);
 
-  const locale = settings?.locale || "es-MX";
+  const locale = lang === "en" ? intlLocale(lang) : settings?.locale || "es-MX";
   const currency = settings?.currency || "MXN";
-  const money = (cents: number) => formatMoney(cents, locale, currency);
+  const money = (cents: number) => formatMoney(cents, settings?.locale || "es-MX", currency);
   const salonName = settings?.name || brand.name;
   const timezone = settings?.timezone || "America/Mexico_City";
   const copy = brand.home;
 
   // Real availability, never invented: free start times left today (or tomorrow).
+  const featuredName = featured ? (lang === "en" ? featured.name : featured.name.toLowerCase()) : "";
   const liveNote = !featured || !open
     ? null
     : open.today > 0
-      ? `Hoy quedan ${open.today} horario${open.today === 1 ? "" : "s"} para ${featured.name.toLowerCase()}`
+      ? t("Hoy quedan {times} para {service}", { times: times(lang, open.today), service: featuredName })
       : open.tomorrow > 0
-        ? `Mañana hay ${open.tomorrow} horario${open.tomorrow === 1 ? "" : "s"} para ${featured.name.toLowerCase()}`
+        ? t("Mañana hay {times} para {service}", { times: times(lang, open.tomorrow), service: featuredName })
         : null;
   const nextOpen = open?.next ?? null;
-  // 1.19: the coming Saturday, when it is nearly full (real count; not when "mañana" already said it).
+  // The coming Saturday, when it is nearly full (real count; not when "mañana" already said it).
   const tomorrowIsSaturday = saturday ? isTomorrow(saturday.date, timezone) : false;
   const saturdayLabel = saturday ? new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "long", day: "numeric", month: "short" }).format(new Date(`${saturday.date}T12:00:00Z`)).replace(".", "") : "";
+  const saturdayCap = saturdayLabel.charAt(0).toUpperCase() + saturdayLabel.slice(1);
   const saturdayNote = !saturday || !saturday.working || saturday.free > 6 || tomorrowIsSaturday || !featured
     ? null
     : saturday.free === 0
-      ? `El ${saturdayLabel} ya está lleno`
-      : `${saturdayLabel.charAt(0).toUpperCase()}${saturdayLabel.slice(1)}: ${saturday.free === 1 ? "queda 1 horario" : `quedan ${saturday.free} horarios`}`;
+      ? t("El {day} ya está lleno", { day: saturdayLabel })
+      : saturday.free === 1 ? t("{day}: queda 1 horario", { day: saturdayCap }) : t("{day}: quedan {n} horarios", { day: saturdayCap, n: saturday.free });
   const nextDate = nextOpen ? new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(nextOpen.startAt)) : "";
 
   const heroPhoto = settings?.heroPhotoPath ? { url: photoUrl(settings.heroPhotoPath), width: settings.heroPhotoWidth, height: settings.heroPhotoHeight } : null;
-  const aboutPhoto = settings?.aboutPhotoPath
-    ? { url: photoUrl(settings.aboutPhotoPath) }
-    : gallery[heroPhoto ? 0 : 1] ?? null;
+  const aboutPhoto = settings?.aboutPhotoPath ? { url: photoUrl(settings.aboutPhotoPath) } : gallery[heroPhoto ? 0 : 1] ?? null;
   const work = gallery.slice(0, 8);
 
   const googleUrl = googleReviewsUrl(settings);
   const placeId = googlePlaceId(googleUrl);
-  const googleRating = settings?.googleRating ?? null;
+  const googleRating = content.showGoogleRating ? settings?.googleRating ?? null : null;
   const googleCount = settings?.googleReviewCount ?? null;
   const reviewsOpen = settings?.reviewsOpen ?? true;
+  const ratingText = (value: number) => value.toLocaleString(locale, { minimumFractionDigits: 1 });
 
   const waLink = whatsappLink(settings?.whatsapp);
-  const groupsLink = whatsappLink(settings?.whatsapp, copy.groupsMessage);
+  const groupsLink = whatsappLink(settings?.whatsapp, lang === "en" ? "Hi, I'd like a proposal for a group or event. Date: … Guests: …" : copy.groupsMessage);
   const instagram = settings?.instagram;
   const phone = displayPhone(settings?.phone);
   const tel = telHref(settings?.phone);
   const street = realAddress(settings);
-  const schedule = hoursSummary(hours);
-  const faq = faqItems(settings?.cancellationCutoffHours ?? null, settings ? depositLine(settings, settings.locale, settings.currency) : undefined, catalog.technicians.length >= 2);
+  const schedule = hoursSummary(hours, lang);
+  const faq = faqItems(
+    settings?.cancellationCutoffHours ?? null,
+    settings ? depositLine(settings, settings.locale, settings.currency, lang) : undefined,
+    catalog.technicians.length >= 2,
+    lang,
+  );
 
-  const slugs = serviceSlugs(catalog.categories);
+  const heroTitle = lang === "en" ? content.english.heroTitle || settings?.heroTitle || copy.heroTitle : settings?.heroTitle || copy.heroTitle;
+  const heroSubtitle = lang === "en" ? content.english.heroSubtitle || settings?.heroSubtitle || copy.heroSubtitle : settings?.heroSubtitle || copy.heroSubtitle;
+  const aboutTitle = lang === "en" ? content.english.aboutTitle || settings?.aboutTitle || copy.aboutTitle : settings?.aboutTitle || copy.aboutTitle;
+  const aboutText = lang === "en" ? content.english.aboutText || settings?.aboutText || copy.aboutText : settings?.aboutText || copy.aboutText;
+  const highlights = content.highlights.filter((item) => say(item.label, lang).trim());
+
+  // The menu: one tab per category, then packages. Slugs come from the Spanish names, so the
+  // service pages keep one address in both languages.
+  const slugs = serviceSlugs(rawCatalog.categories);
+  const bundleNames = new Map(services.map((service) => [service.id, service.name]));
+  const tabs: MenuTab[] = catalog.categories
+    .map((category) => ({
+      id: category.id,
+      name: category.name,
+      cards: categoryServices(category).map((service) => ({
+        id: service.id,
+        name: service.name,
+        description: service.description,
+        price: money(service.priceCents),
+        duration: duration(service.durationMinutes),
+        popular: popularSet.has(service.id),
+        photo: service.photos[0] ?? null,
+        detailsHref: slugs.has(service.id) ? lp(`/servicios/${slugs.get(service.id)}`) : null,
+        bookHref: `${lp("/booking")}?service=${encodeURIComponent(service.id)}`,
+      })),
+    }))
+    .filter((tab) => tab.cards.length);
+  if (catalog.bundles.length) {
+    tabs.push({
+      id: "paquetes",
+      name: t("Paquetes"),
+      note: t("Manos y pies al mismo tiempo, con dos especialistas: tu visita dura lo que el servicio más largo."),
+      cards: catalog.bundles.map((bundle) => ({
+        id: bundle.id,
+        name: bundle.name,
+        description: bundle.description,
+        price: money(bundle.priceCents),
+        duration: duration(bundle.durationMinutes),
+        popular: false,
+        photo: bundle.photos[0] ?? null,
+        detailsHref: null,
+        bookHref: `${lp("/booking")}?paquete=${encodeURIComponent(bundle.id)}`,
+        regularPrice: bundle.regularPriceCents > bundle.priceCents ? money(bundle.regularPriceCents) : null,
+        saving: bundle.regularPriceCents > bundle.priceCents ? money(bundle.regularPriceCents - bundle.priceCents) : null,
+        includes: bundle.serviceIds.map((id) => bundleNames.get(id)).filter(Boolean).join(lang === "en" ? " + " : " + "),
+      })),
+    });
+  }
+  const fromPrice = services.length ? Math.min(...services.map((service) => service.priceCents)) : null;
+
   const base = siteUrl() ?? "";
   const salonSchema = salonJsonLd({
     settings,
-    description: settings?.heroSubtitle || copy.heroSubtitle,
+    description: heroSubtitle,
     services,
     bundles: catalog.bundles,
     photos: [
@@ -133,241 +212,260 @@ export default async function HomePage() {
       ...(gallery.length ? gallery : services.flatMap((service) => service.photos)),
     ],
     hours,
-    serviceUrl: (service) => (slugs.has(service.id) ? `${base}/servicios/${slugs.get(service.id)}` : null),
+    serviceUrl: (service) => (slugs.has(service.id) ? `${base}${lp(`/servicios/${slugs.get(service.id)}`)}` : null),
   });
   const faqSchema = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
+    inLanguage: lang === "en" ? "en" : "es-MX",
     mainEntity: faq.map((item) => ({ "@type": "Question", name: item.q, acceptedAnswer: { "@type": "Answer", text: item.a } })),
   };
 
   return (
-    <main className="hm">
+    <main className="hm hm20">
       <StructuredData data={salonSchema} />
-      <StructuredData data={faqSchema} />
+      {show.faq ? <StructuredData data={faqSchema} /> : null}
 
-      {/* The first screen: a real photo, what the studio is, and the booking button. */}
-      <section className={`hm-hero ${heroPhoto ? "has-photo" : "no-photo"}`}>
-        {heroPhoto ? (
-          <div className="hm-hero-media">
-            <img src={heroPhoto.url} alt={`${salonName}, estudio de uñas en Guadalajara`} fetchPriority="high" width={heroPhoto.width ?? undefined} height={heroPhoto.height ?? undefined} />
+      {/* The first screen: what the studio is, the salon's own highlights and the booking button. */}
+      <section className={`hm-hero hm20-hero ${heroPhoto ? "has-photo" : "no-photo"}`}>
+        <div className="container hm20-hero-grid">
+          <div className="hm-hero-copy">
+            <h1>{heroTitle}</h1>
+            <p className="hm-hero-sub">{heroSubtitle}</p>
+            <div className="hm-hero-actions">
+              <a className="button large" href={lp("/booking")}>{t("Reservar cita")}</a>
+              <a className="hm-link-light" href="#servicios">{fromPrice !== null ? t("Servicios desde {price}", { price: money(fromPrice) }) : t("Ver servicios")}</a>
+            </div>
+            {highlights.length || googleRating ? (
+              <ul className="hm20-highlights" aria-label={t("Lo que nos distingue")}>
+                {highlights.map((item) => (
+                  <li key={`${item.value}-${item.label.es}`} className={item.value ? "has-value" : ""}>
+                    {item.value ? <strong>{item.value}</strong> : null}
+                    <span>{say(item.label, lang)}</span>
+                  </li>
+                ))}
+                {googleRating && googleUrl ? (
+                  <li className="has-value">
+                    <a href={googleUrl} target="_blank" rel="noreferrer">
+                      <strong>{ratingText(googleRating)}</strong>
+                      <span><Stars value={googleRating} label={t("{n} de 5 estrellas en Google", { n: ratingText(googleRating) })} />{googleCount ? t("{n} reseñas en Google", { n: googleCount }) : t("en Google")}</span>
+                    </a>
+                  </li>
+                ) : null}
+              </ul>
+            ) : null}
+            {instagram && settings?.instagramFollowers ? (
+              <a className="hm-rating hm-ig" href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">
+                <span>{t("{n} seguidoras en Instagram", { n: lang === "en" ? settings.instagramFollowers.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 }) : shortCount(settings.instagramFollowers) })}</span>
+              </a>
+            ) : null}
+            {liveNote ? (
+              <p className="hm-live"><i aria-hidden="true" />{nextOpen ? <a href={`${lp("/booking")}?service=${encodeURIComponent(featured!.id)}&date=${nextDate}`}>{liveNote}</a> : liveNote}</p>
+            ) : null}
+            {saturdayNote ? (
+              <p className={`hm-live ${saturday?.free ? "few" : "full"}`}><i aria-hidden="true" />{saturday?.free ? <a href={`${lp("/booking")}?service=${encodeURIComponent(featured!.id)}&date=${saturday.date}`}>{saturdayNote}</a> : saturdayNote}</p>
+            ) : null}
           </div>
-        ) : null}
-        <div className="hm-hero-copy">
-          <h1>{settings?.heroTitle || copy.heroTitle}</h1>
-          <p className="hm-hero-sub">{settings?.heroSubtitle || copy.heroSubtitle}</p>
-          <div className="hm-hero-actions">
-            <a className="button large" href="/booking">Reservar cita</a>
-            <a className="hm-link-light" href="#servicios">Ver precios</a>
+          <div className="hm20-arch">
+            <span className="hm20-frame" aria-hidden="true">
+              <CornerFlourish className="tl" /><CornerFlourish className="tr" /><CornerFlourish className="bl" /><CornerFlourish className="br" />
+            </span>
+            {heroPhoto ? (
+              <img src={heroPhoto.url} alt={t("{name}, estudio de uñas en Guadalajara", { name: salonName })} fetchPriority="high" width={heroPhoto.width ?? undefined} height={heroPhoto.height ?? undefined} />
+            ) : <HeroNailArt />}
           </div>
-          {googleRating && googleUrl ? (
-            <a className="hm-rating" href={googleUrl} target="_blank" rel="noreferrer">
-              <Stars value={googleRating} label={`${googleRating.toLocaleString(locale)} de 5 estrellas en Google`} />
-              <span><strong>{googleRating.toLocaleString(locale, { minimumFractionDigits: 1 })}</strong>{googleCount ? ` · ${googleCount} reseñas en Google` : " en Google"}</span>
-            </a>
-          ) : null}
-          {instagram && settings?.instagramFollowers ? (
-            <a className="hm-rating hm-ig" href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">
-              <span><strong>{shortCount(settings.instagramFollowers)}</strong> seguidoras en Instagram</span>
-            </a>
-          ) : null}
-          {liveNote ? (
-            <p className="hm-live"><i aria-hidden="true" />{nextOpen ? <a href={`/booking?service=${encodeURIComponent(featured!.id)}&date=${nextDate}`}>{liveNote}</a> : liveNote}</p>
-          ) : null}
-          {saturdayNote ? (
-            <p className={`hm-live ${saturday?.free ? "few" : "full"}`}><i aria-hidden="true" />{saturday?.free ? <a href={`/booking?service=${encodeURIComponent(featured!.id)}&date=${saturday.date}`}>{saturdayNote}</a> : saturdayNote}</p>
-          ) : null}
         </div>
       </section>
 
-      <ul className="hm-facts container" aria-label="Lo que puedes esperar">
-        {copy.facts.map((fact) => <li key={fact}><Icon name="check" />{fact}</li>)}
-      </ul>
+      {content.facts.length ? (
+        <ul className="hm-facts container" aria-label={t("Lo que puedes esperar")}>
+          {content.facts.map((fact) => <li key={fact.es}><Icon name="check" />{say(fact, lang)}</li>)}
+        </ul>
+      ) : null}
 
-      {/* The menu as a short price list: name, price and time; one tap opens its free times. */}
-      <section className="hm-section" id="servicios" aria-labelledby="carta-title">
-        <div className="container">
-          <h2 id="carta-title">{copy.menuTitle}</h2>
-          <p className="hm-note">{copy.menuNote}</p>
-          <div className="hm-menus">
-          {catalog.categories.map((category) => {
-            const items = categoryServices(category);
-            if (!items.length) return null;
-            return (
-              <div className="hm-menu hm-menu-cat" key={category.id}>
-                <h3>{category.name}</h3>
-                <ul>
-                  {items.map((service) => (
-                    <li key={service.id}>
-                      <a href={`/booking?service=${encodeURIComponent(service.id)}`}>
-                        <span className="hm-menu-name">{service.name}{popularSet.has(service.id) ? <em className="hm-popular">Lo más pedido</em> : null}</span>
-                        <span className="hm-menu-dots" aria-hidden="true" />
-                        <span className="hm-menu-price">{money(service.priceCents)}</span>
-                        <span className="hm-menu-time">{duration(service.durationMinutes)}</span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
+      {show.services ? (
+        <section className="hm-section hm20-menu" id="servicios" aria-labelledby="carta-title">
+          <div className="container">
+            <div className="hm-head">
+              <div>
+                <h2 id="carta-title">{say(content.servicesTitle, lang)}</h2>
+                <p className="hm-note">{say(content.servicesNote, lang)}</p>
               </div>
-            );
-          })}
-          {catalog.bundles.length ? (
-            <div className="hm-menu hm-menu-bundles">
-              <h3>Paquetes <small>manos y pies al mismo tiempo</small></h3>
-              <ul>
-                {catalog.bundles.map((bundle) => (
-                  <li key={bundle.id}>
-                    <a href={`/booking?paquete=${encodeURIComponent(bundle.id)}`}>
-                      <span className="hm-menu-name">{bundle.name}</span>
-                      <span className="hm-menu-dots" aria-hidden="true" />
-                      <span className="hm-menu-price">{money(bundle.priceCents)}</span>
-                      <span className="hm-menu-time">
-                        {duration(bundle.durationMinutes)}
-                        {bundle.regularPriceCents > bundle.priceCents ? <> · ahorras {money(bundle.regularPriceCents - bundle.priceCents)}</> : null}
-                      </span>
-                    </a>
+              <Link className="hm-link" href={lp("/servicios")}>{t("Ver todos los precios")}</Link>
+            </div>
+            <ServiceMenu tabs={tabs} />
+          </div>
+        </section>
+      ) : null}
+
+      {show.steps && content.steps.length ? (
+        <section className="hm-section hm20-steps" aria-labelledby="steps-title">
+          <div className="container">
+            <h2 id="steps-title">{say(content.stepsTitle, lang)}</h2>
+            <ol className="hm20-step-list">
+              {content.steps.map((step, index) => (
+                <li key={step.title.es}>
+                  <span className="hm20-step-n" aria-hidden="true">{index + 1}</span>
+                  <h3>{say(step.title, lang)}</h3>
+                  <p>{say(step.text, lang)}</p>
+                </li>
+              ))}
+            </ol>
+            <a className="button" href={lp("/booking")}>{t("Ver horarios libres")}</a>
+          </div>
+        </section>
+      ) : null}
+
+      {show.why ? (
+        <section className={`hm-section hm20-why ${aboutPhoto ? "has-photo" : ""}`} aria-labelledby="about-title">
+          <div className="container hm20-why-grid">
+            <div className="hm20-why-copy">
+              <h2 id="about-title">{aboutTitle}</h2>
+              {aboutText.split(/\n{2,}/).map((paragraph) => <p key={paragraph.slice(0, 24)}>{paragraph}</p>)}
+            </div>
+            {content.pillars.length ? (
+              <ul className="hm20-pillars">
+                {content.pillars.map((pillar) => (
+                  <li key={pillar.title.es}>
+                    <h3>{say(pillar.title, lang)}</h3>
+                    <p>{say(pillar.text, lang)}</p>
                   </li>
                 ))}
               </ul>
-            </div>
-          ) : null}
+            ) : null}
+            {aboutPhoto ? <div className="hm20-why-media"><img src={aboutPhoto.url} alt={t("El estudio {name}", { name: salonName })} loading="lazy" /></div> : null}
           </div>
-          <div className="hm-actions">
-            <a className="button" href="/booking">Ver horarios libres</a>
-            <Link className="hm-link" href="/servicios">Qué incluye cada servicio</Link>
-          </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
 
       {/* Real work only: shown once the studio uploads photos to Galería. */}
-      {work.length ? (
+      {show.work && work.length ? (
         <section className="hm-section hm-work" aria-labelledby="work-title">
           <div className="container">
             <div className="hm-head">
-              <h2 id="work-title">{copy.workTitle}</h2>
-              <Link className="hm-link" href="/galeria">Ver galería</Link>
+              <h2 id="work-title">{t("Nuestro trabajo")}</h2>
+              <Link className="hm-link" href={lp("/galeria")}>{t("Ver galería")}</Link>
             </div>
             <div className="hm-work-strip">
               {work.map((photo, index) => (
-                <a key={photo.url} href="/galeria"><img src={photo.url} alt={`Trabajo de ${salonName} ${index + 1}`} loading="lazy" width={photo.width} height={photo.height} /></a>
+                <a key={photo.url} href={lp("/galeria")}><img src={photo.url} alt={t("Trabajo de {name} {n}", { name: salonName, n: index + 1 })} loading="lazy" width={photo.width} height={photo.height} /></a>
               ))}
             </div>
-            {instagram ? <p className="hm-note">Más diseños en Instagram: <a href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">@{instagram}</a></p> : null}
+            {instagram ? <p className="hm-note">{t("Más diseños en Instagram:")} <a href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">@{instagram}</a></p> : null}
           </div>
         </section>
       ) : null}
 
-      {/* The studio's own words (editable), with the practices clients ask about. */}
-      <section className={`hm-section hm-about ${aboutPhoto ? "has-photo" : ""}`} aria-labelledby="about-title">
-        <div className="container hm-about-grid">
-          {aboutPhoto ? <div className="hm-about-media"><img src={aboutPhoto.url} alt={`El estudio ${salonName}`} loading="lazy" /></div> : null}
-          <div className="hm-about-copy">
-            <h2 id="about-title">{settings?.aboutTitle || copy.aboutTitle}</h2>
-            {(settings?.aboutText || copy.aboutText).split(/\n{2,}/).map((paragraph) => <p key={paragraph.slice(0, 24)}>{paragraph}</p>)}
-            <ul className="hm-points">
-              {copy.aboutPoints.slice(0, catalog.technicians.length >= 2 ? 3 : 2).map((point) => <li key={point}><Icon name="check" />{point}</li>)}
-            </ul>
+      {/* Reviews: published by the salon from Admin › Reseñas; anyone who visited can leave one. */}
+      {show.reviews ? (
+        <section className="hm-section hm-reviews" id="resenas" aria-labelledby="reviews-title">
+          <div className="container">
+            <div className="hm-head">
+              <h2 id="reviews-title">{say(content.reviewsTitle, lang)}</h2>
+              {googleUrl ? <a className="hm-link" href={googleUrl} target="_blank" rel="noreferrer">{t("Leer en Google")}</a> : null}
+            </div>
+            {googleRating || reviews.count ? (
+              <p className="hm-review-summary">
+                {googleRating ? <><Stars value={googleRating} label={t("{n} de 5 estrellas en Google", { n: ratingText(googleRating) })} /> <strong>{ratingText(googleRating)}</strong> {t("en Google")}{googleCount ? ` (${googleCount})` : ""}</> : null}
+                {googleRating && reviews.count ? <span className="hm-sep" aria-hidden="true" /> : null}
+                {reviews.count && reviews.average ? <><strong>{ratingText(reviews.average)}</strong> {t("en este sitio")} ({reviews.count})</> : null}
+              </p>
+            ) : null}
+            {reviews.reviews.length ? (
+              <ul className="hm-review-list">
+                {reviews.reviews.map((review) => (
+                  <li key={review.id}>
+                    <Stars value={review.rating} label={t("{n} de 5 estrellas", { n: review.rating })} />
+                    <blockquote>{review.text}</blockquote>
+                    <p className="hm-review-by">
+                      <strong>{review.name}</strong>
+                      {review.serviceName ? ` · ${review.serviceName}` : ""}
+                      {review.verified ? <span className="hm-verified"><Icon name="check" />{t("Clienta verificada")}</span> : null}
+                    </p>
+                    {review.reply ? <p className="hm-reply"><strong>{t("Respuesta del estudio:")}</strong> {review.reply}</p> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {reviewsOpen ? (
+              <>
+                <p className="hm-note hm20-invite">{say(content.reviewsInvite, lang)}</p>
+                <ReviewForm services={services.map((service) => service.name)} googleWriteUrl={googleUrl ? googleWriteReviewUrl(googleUrl) : null} />
+              </>
+            ) : null}
           </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
 
-      {/* Reviews: published by the salon from Admin › Reseñas, plus the Google rating. */}
-      <section className="hm-section hm-reviews" id="resenas" aria-labelledby="reviews-title">
-        <div className="container">
-          <div className="hm-head">
-            <h2 id="reviews-title">{copy.reviewsTitle}</h2>
-            {googleUrl ? <a className="hm-link" href={googleUrl} target="_blank" rel="noreferrer">Leer en Google</a> : null}
+      {show.groups && groupsLink ? (
+        <section className="hm-section hm20-groups" aria-labelledby="groups-title">
+          <div className="container">
+            <div className="hm20-groups-card">
+              <div>
+                <h2 id="groups-title">{say(content.groupsTitle, lang)}</h2>
+                <p>{say(content.groupsText, lang)}</p>
+              </div>
+              <a className="button light" href={groupsLink} target="_blank" rel="noreferrer">{say(content.groupsCta, lang)}</a>
+            </div>
           </div>
-          {googleRating || reviews.count ? (
-            <p className="hm-review-summary">
-              {googleRating ? <><Stars value={googleRating} label={`${googleRating} de 5 estrellas en Google`} /> <strong>{googleRating.toLocaleString(locale, { minimumFractionDigits: 1 })}</strong> en Google{googleCount ? ` (${googleCount})` : ""}</> : null}
-              {googleRating && reviews.count ? <span className="hm-sep" aria-hidden="true" /> : null}
-              {reviews.count ? <><strong>{reviews.average?.toLocaleString(locale, { minimumFractionDigits: 1 })}</strong> en este sitio ({reviews.count})</> : null}
-            </p>
-          ) : null}
-          {reviews.reviews.length ? (
-            <ul className="hm-review-list">
-              {reviews.reviews.map((review) => (
-                <li key={review.id}>
-                  <Stars value={review.rating} />
-                  <blockquote>{review.text}</blockquote>
-                  <p className="hm-review-by">
-                    <strong>{review.name}</strong>
-                    {review.serviceName ? ` · ${review.serviceName}` : ""}
-                    {review.verified ? <span className="hm-verified"><Icon name="check" />Clienta verificada</span> : null}
-                  </p>
-                  {review.reply ? <p className="hm-reply"><strong>Respuesta del estudio:</strong> {review.reply}</p> : null}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {reviewsOpen ? <ReviewForm services={services.map((service) => service.name)} googleWriteUrl={googleUrl ? googleWriteReviewUrl(googleUrl) : null} /> : null}
-        </div>
-      </section>
+        </section>
+      ) : null}
 
-      {groupsLink ? (
-        <section className="hm-section hm-groups" aria-labelledby="groups-title">
-          <div className="container hm-groups-inner">
+      {show.faq ? (
+        <section className="hm-section" id="preguntas" aria-labelledby="faq-title">
+          <div className="container hm-faq-grid">
             <div>
-              <h2 id="groups-title">{copy.groupsTitle}</h2>
-              <p>{copy.groupsText}</p>
+              <h2 id="faq-title">{t("Preguntas frecuentes")}</h2>
+              {waLink ? <p className="hm-note">{t("¿Otra duda?")} <a href={waLink} target="_blank" rel="noreferrer">{t("Escríbenos por WhatsApp")}</a>{t("; te respondemos el mismo día.")}</p> : null}
+              <ul className="hm-guides" aria-label={t("Guías")}>
+                {guides.map((guide) => <li key={guide.slug}><Link href={lp(`/guias/${guide.slug}`)}>{guideText(guide, lang).title}</Link></li>)}
+              </ul>
             </div>
-            <a className="button light" href={groupsLink} target="_blank" rel="noreferrer">{copy.groupsCta}</a>
+            <div className="hm-faq">
+              {faq.map((item) => (
+                <details key={item.q}>
+                  <summary>{item.q}</summary>
+                  <p>{item.a}</p>
+                </details>
+              ))}
+            </div>
           </div>
         </section>
       ) : null}
 
-      <section className="hm-section" id="preguntas" aria-labelledby="faq-title">
-        <div className="container hm-faq-grid">
-          <div>
-            <h2 id="faq-title">{brand.faq.title}</h2>
-            {waLink ? <p className="hm-note">¿Otra duda? <a href={waLink} target="_blank" rel="noreferrer">Escríbenos por WhatsApp</a>; te respondemos el mismo día.</p> : null}
-            <ul className="hm-guides" aria-label="Guías">
-              {guides.map((guide) => <li key={guide.slug}><Link href={`/guias/${guide.slug}`}>{guide.title}</Link></li>)}
-            </ul>
-          </div>
-          <div className="hm-faq">
-            {faq.map((item) => (
-              <details key={item.q}>
-                <summary>{item.q}</summary>
-                <p>{item.a}</p>
-              </details>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="hm-section hm-visit" aria-labelledby="visit-title">
-        <div className="container hm-visit-grid">
-          <div>
-            <h2 id="visit-title">{copy.visitTitle}</h2>
-            <dl className="hm-visit-list">
-              <div>
-                <dt><Icon name="pin" />Dirección</dt>
-                <dd>{street ? <>{street}<br /><a href={mapsUrl(street, salonName, placeId)} target="_blank" rel="noreferrer">Cómo llegar</a></> : "Guadalajara, Jalisco"}</dd>
-              </div>
-              <div>
-                <dt><Icon name="clock" />Horario</dt>
-                <dd>{schedule.length ? schedule.map((line) => <span key={line}>{line}</span>) : "Solo con cita"}{schedule.length ? <span className="hm-muted">Solo con cita</span> : null}</dd>
-              </div>
-              {phone || waLink || instagram ? (
+      {show.visit ? (
+        <section className="hm-section hm-visit" aria-labelledby="visit-title">
+          <div className="container hm-visit-grid">
+            <div>
+              <h2 id="visit-title">{t("Visítanos")}</h2>
+              <dl className="hm-visit-list">
                 <div>
-                  <dt><Icon name="chat" />Contacto</dt>
-                  <dd>
-                    {phone && tel ? <a href={tel}>{phone}</a> : null}
-                    {waLink ? <a href={waLink} target="_blank" rel="noreferrer">WhatsApp</a> : null}
-                    {instagram ? <a href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">@{instagram}</a> : null}
-                  </dd>
+                  <dt><Icon name="pin" />{t("Dirección")}</dt>
+                  <dd>{street ? <>{street}<br /><a href={mapsUrl(street, salonName, placeId)} target="_blank" rel="noreferrer">{t("Cómo llegar")}</a></> : "Guadalajara, Jalisco"}</dd>
                 </div>
-              ) : null}
-            </dl>
+                <div>
+                  <dt><Icon name="clock" />{t("Horario")}</dt>
+                  <dd>{schedule.length ? schedule.map((line) => <span key={line}>{line}</span>) : t("Solo con cita")}{schedule.length ? <span className="hm-muted">{t("Solo con cita")}</span> : null}</dd>
+                </div>
+                {phone || waLink || instagram ? (
+                  <div>
+                    <dt><Icon name="chat" />{t("Contacto")}</dt>
+                    <dd>
+                      {phone && tel ? <a href={tel}>{phone}</a> : null}
+                      {waLink ? <a href={waLink} target="_blank" rel="noreferrer">WhatsApp</a> : null}
+                      {instagram ? <a href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">@{instagram}</a> : null}
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+            </div>
+            <div className="hm-visit-book">
+              <p>{t("Elige servicio, día y hora en línea. Ves el precio final antes de reservar.")}</p>
+              <a className="button large" href={lp("/booking")}>{t("Reservar cita")}</a>
+            </div>
           </div>
-          <div className="hm-visit-book">
-            <p>Elige servicio, día y hora en línea. Ves el precio final antes de reservar.</p>
-            <a className="button large" href="/booking">Reservar cita</a>
-          </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
     </main>
   );
 }

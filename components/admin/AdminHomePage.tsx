@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { brand } from "@/lib/brand";
+import { DEFAULT_HOME, type HomeContent, type SectionKey, type TextPair } from "@/lib/home-content";
 import { useLoad } from "@/lib/use-load";
 import { userMessage } from "@/lib/user-message";
 import { adminApi } from "./api";
@@ -11,9 +12,61 @@ import type { AdminSettings } from "./types";
 type Slot = "hero" | "about";
 const json = (method: string, body: unknown) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
+const SECTION_LABELS: Record<SectionKey, string> = {
+  services: "Servicios y precios",
+  steps: "Tu cita en tres pasos",
+  why: "Sobre el estudio y por qué elegirnos",
+  work: "Nuestro trabajo (fotos de la Galería)",
+  reviews: "Reseñas",
+  groups: "Eventos y empresas",
+  faq: "Preguntas frecuentes",
+  visit: "Visítanos (dirección y horario)",
+};
+
+/** Spanish and English side by side; the English can stay empty (the Spanish shows instead). */
+function Pair({ label, value, max, rows, onChange, placeholder }: { label: string; value: TextPair; max: number; rows?: number; placeholder?: TextPair; onChange: (value: TextPair) => void }) {
+  const Field = rows ? "textarea" : "input";
+  return (
+    <fieldset className="hp-pair">
+      <legend>{label}</legend>
+      <label><span>Español</span><Field aria-label={`${label} (español)`} value={value.es} maxLength={max} rows={rows} placeholder={placeholder?.es} onChange={(event) => onChange({ ...value, es: event.target.value })} /></label>
+      <label><span>English</span><Field aria-label={`${label} (English)`} lang="en" value={value.en} maxLength={max} rows={rows} placeholder={placeholder?.en} onChange={(event) => onChange({ ...value, en: event.target.value })} /></label>
+    </fieldset>
+  );
+}
+
+/** A list of up to `max` items with add / remove / move. */
+function ListEditor<T>({ items, max, blank, onChange, render, addLabel }: { items: T[]; max: number; blank: () => T; onChange: (items: T[]) => void; render: (item: T, update: (item: T) => void, index: number) => React.ReactNode; addLabel: string }) {
+  const set = (index: number, item: T) => onChange(items.map((current, at) => (at === index ? item : current)));
+  const move = (index: number, step: number) => {
+    const next = [...items];
+    const [item] = next.splice(index, 1);
+    next.splice(index + step, 0, item);
+    onChange(next);
+  };
+  return (
+    <div className="hp-list">
+      {items.map((item, index) => (
+        <div className="hp-item" key={index}>
+          <div className="hp-item-body">{render(item, (value) => set(index, value), index)}</div>
+          <div className="hp-item-tools">
+            <button type="button" className="icon-button" disabled={!index} onClick={() => move(index, -1)} aria-label="Subir">↑</button>
+            <button type="button" className="icon-button" disabled={index === items.length - 1} onClick={() => move(index, 1)} aria-label="Bajar">↓</button>
+            <button type="button" className="button ghost small" onClick={() => onChange(items.filter((_, at) => at !== index))}>Quitar</button>
+          </div>
+        </div>
+      ))}
+      {items.length < max ? <button type="button" className="button secondary small" onClick={() => onChange([...items, blank()])}>{addLabel}</button> : null}
+    </div>
+  );
+}
+
+const emptyPair = (): TextPair => ({ es: "", en: "" });
+
 /**
- * 1.18 (GS, 28 Dec): Admin › Página de inicio. The two home page photos, the main text and the
- * studio's story, and the Google rating shown at the top. Empty text fields use the built-in text.
+ * Admin › Página de inicio. 1.18: the two photos, the main text, the story, the Google rating.
+ * 1.20 (GS, 28 Dec 18:21): every section's text in Spanish and English, the highlights at the
+ * top ("4,000+ clientas satisfechas"), the steps, the reasons, groups, and which sections show.
  */
 export default function AdminHomePage() {
   const [settings, setSettings] = useState<AdminSettings | null>(null);
@@ -64,6 +117,18 @@ export default function AdminHomePage() {
 
   if (!settings) return error ? <div className="alert error" role="alert">{error}</div> : <div className="loading-card">Cargando la página de inicio…</div>;
   const update = <K extends keyof AdminSettings>(key: K, value: AdminSettings[K]) => setSettings({ ...settings, [key]: value });
+  const content: HomeContent = settings.homeContent ?? DEFAULT_HOME;
+  const setContent = <K extends keyof HomeContent>(key: K, value: HomeContent[K]) => setSettings({ ...settings, homeContent: { ...content, [key]: value } });
+  const spanishAndEnglish = (spanishKey: "heroTitle" | "heroSubtitle" | "aboutTitle" | "aboutText" | "announcementText", label: string, max: number, rows?: number, placeholder?: TextPair) => (
+    <Pair
+      label={label}
+      max={max}
+      rows={rows}
+      placeholder={placeholder}
+      value={{ es: settings[spanishKey] || "", en: content.english[spanishKey] }}
+      onChange={(value) => setSettings({ ...settings, [spanishKey]: value.es || null, homeContent: { ...content, english: { ...content.english, [spanishKey]: value.en } } })}
+    />
+  );
 
   const photoField = (slot: Slot, title: string, help: string, url: string | null | undefined) => (
     <div className="home-photo">
@@ -87,7 +152,10 @@ export default function AdminHomePage() {
   return (
     <div className="admin-section">
       <div className="section-toolbar">
-        <div><h2>Página de inicio</h2><p>Las fotos y el texto que ven tus clientas al entrar a tu sitio. <a className="text-link" href="/" target="_blank" rel="noreferrer">Ver la página</a></p></div>
+        <div>
+          <h2>Página de inicio</h2>
+          <p>Las fotos y los textos que ven tus clientas al entrar, en español y en inglés. <a className="text-link" href="/" target="_blank" rel="noreferrer">Ver en español</a> · <a className="text-link" href="/en" target="_blank" rel="noreferrer">Ver en inglés</a></p>
+        </div>
       </div>
       {error ? <div className="alert error" role="alert">{error}</div> : null}
       {notice ? <div className="alert success" role="status">{notice}</div> : null}
@@ -96,39 +164,113 @@ export default function AdminHomePage() {
 
       <section className="panel form-stack">
         <h3>Fotos</h3>
-        {photoField("hero", "Foto principal", "Lo primero que se ve. Una foto horizontal y luminosa de uñas terminadas o del estudio. En el teléfono se recorta al centro.", settings.heroPhotoUrl)}
-        {photoField("about", "Foto del estudio", "Va junto al texto «Sobre el estudio». Si no eliges una, se usa una foto de tu Galería.", settings.aboutPhotoUrl)}
+        {photoField("hero", "Foto principal", "Lo primero que se ve, dentro del arco. Una foto vertical y luminosa de uñas terminadas o del estudio.", settings.heroPhotoUrl)}
+        {photoField("about", "Foto del estudio", "Va junto a «Sobre el estudio». Si no eliges una, se usa una foto de tu Galería.", settings.aboutPhotoUrl)}
       </section>
 
-      <form className="panel form-stack" onSubmit={save}>
-        <h3>Texto principal</h3>
-        <label>Título<input value={settings.heroTitle || ""} maxLength={90} placeholder={brand.home.heroTitle} onChange={(event) => update("heroTitle", event.target.value || null)} /></label>
-        <label>Frase debajo del título<textarea rows={2} maxLength={220} value={settings.heroSubtitle || ""} placeholder={brand.home.heroSubtitle} onChange={(event) => update("heroSubtitle", event.target.value || null)} /></label>
-        <p className="muted">Si dejas un campo vacío se usa el texto que ves en gris.</p>
+      <form className="hp-form" onSubmit={save}>
+        <p className="muted hp-help">Cada texto tiene su versión en español y en inglés. Si dejas el inglés vacío, la página en inglés muestra el español. Los campos vacíos usan el texto que ves en gris.</p>
 
-        <h3>Sobre el estudio</h3>
-        <label>Título<input value={settings.aboutTitle || ""} maxLength={90} placeholder={brand.home.aboutTitle} onChange={(event) => update("aboutTitle", event.target.value || null)} /></label>
-        <label>Texto<textarea rows={5} maxLength={1200} value={settings.aboutText || ""} placeholder={brand.home.aboutText} onChange={(event) => update("aboutText", event.target.value || null)} /></label>
-        <p className="muted">Cuenta tu historia con datos reales: desde cuándo atienden, quién está detrás, qué las hace distintas. Deja una línea vacía para separar párrafos.</p>
+        <details className="panel hp-group" open>
+          <summary><h3>Primera pantalla</h3><span>Título, frase y datos destacados</span></summary>
+          {spanishAndEnglish("heroTitle", "Título", 90, undefined, { es: brand.home.heroTitle, en: DEFAULT_HOME.english.heroTitle })}
+          {spanishAndEnglish("heroSubtitle", "Frase debajo del título", 220, 2, { es: brand.home.heroSubtitle, en: DEFAULT_HOME.english.heroSubtitle })}
+          <h4>Datos destacados</h4>
+          <p className="muted">Hasta 4, debajo de los botones. Una cifra corta (opcional) y su texto: por ejemplo «4,000+» y «clientas satisfechas». Usa solo datos reales.</p>
+          <ListEditor
+            items={content.highlights}
+            max={4}
+            addLabel="+ Agregar dato"
+            blank={() => ({ value: "", label: emptyPair() })}
+            onChange={(items) => setContent("highlights", items)}
+            render={(item, set) => (
+              <div className="hp-highlight">
+                <label className="hp-value">Cifra<input value={item.value} maxLength={16} placeholder="Opcional" onChange={(event) => set({ ...item, value: event.target.value })} /></label>
+                <Pair label="Texto" max={70} value={item.label} onChange={(label) => set({ ...item, label })} />
+              </div>
+            )}
+          />
+          <label className="checkbox-row"><input type="checkbox" checked={content.showGoogleRating} onChange={(event) => setContent("showGoogleRating", event.target.checked)} /><span>Mostrar también la calificación de Google (la que pones abajo en «Reseñas»)</span></label>
+          <h4>Lo que puedes esperar</h4>
+          <p className="muted">Hasta 4 frases cortas en la franja debajo de la primera pantalla.</p>
+          <ListEditor items={content.facts} max={4} addLabel="+ Agregar frase" blank={emptyPair} onChange={(items) => setContent("facts", items)} render={(item, set, index) => <Pair label={`Frase ${index + 1}`} max={70} value={item} onChange={set} />} />
+        </details>
 
-        <h3>Aviso arriba de la página</h3>
-        <p className="muted">Una línea corta en la parte de arriba de todo el sitio, por ejemplo «Agenda de enero abierta» o «San Valentín: reserva antes del 10 de febrero». Se quita sola después de la fecha final. Usa solo avisos reales.</p>
-        <label>Texto del aviso<input value={settings.announcementText || ""} maxLength={120} placeholder="Agenda de enero abierta" onChange={(event) => update("announcementText", event.target.value || null)} /></label>
-        <div className="field-grid two-columns">
-          <label>Enlace (opcional)<input value={settings.announcementLink || ""} placeholder="/booking" onChange={(event) => update("announcementLink", event.target.value || null)} /></label>
-          <label>Mostrar hasta (incluido)<input type="date" value={settings.announcementUntil || ""} onChange={(event) => update("announcementUntil", event.target.value || null)} /></label>
+        <details className="panel hp-group">
+          <summary><h3>Secciones visibles</h3><span>Muestra u oculta partes de la página</span></summary>
+          <div className="hp-sections">
+            {(Object.keys(SECTION_LABELS) as SectionKey[]).map((key) => (
+              <label className="checkbox-row" key={key}><input type="checkbox" checked={content.sections[key]} onChange={(event) => setContent("sections", { ...content.sections, [key]: event.target.checked })} /><span>{SECTION_LABELS[key]}</span></label>
+            ))}
+          </div>
+        </details>
+
+        <details className="panel hp-group">
+          <summary><h3>Servicios y pasos</h3><span>Títulos del menú y cómo se reserva</span></summary>
+          <Pair label="Título del menú" max={60} value={content.servicesTitle} onChange={(value) => setContent("servicesTitle", value)} />
+          <Pair label="Frase debajo del título" max={160} value={content.servicesNote} onChange={(value) => setContent("servicesNote", value)} />
+          <p className="muted">Los nombres, precios y descripciones de cada servicio se cambian en Servicios (y su inglés en Servicios › Menú en inglés).</p>
+          <Pair label="Título de los pasos" max={60} value={content.stepsTitle} onChange={(value) => setContent("stepsTitle", value)} />
+          <ListEditor
+            items={content.steps}
+            max={4}
+            addLabel="+ Agregar paso"
+            blank={() => ({ title: emptyPair(), text: emptyPair() })}
+            onChange={(items) => setContent("steps", items)}
+            render={(item, set, index) => (<><Pair label={`Paso ${index + 1}: título`} max={50} value={item.title} onChange={(title) => set({ ...item, title })} /><Pair label={`Paso ${index + 1}: texto`} max={160} rows={2} value={item.text} onChange={(text) => set({ ...item, text })} /></>)}
+          />
+        </details>
+
+        <details className="panel hp-group">
+          <summary><h3>Sobre el estudio y por qué elegirnos</h3><span>Tu historia y tus razones</span></summary>
+          {spanishAndEnglish("aboutTitle", "Título", 90, undefined, { es: brand.home.aboutTitle, en: DEFAULT_HOME.english.aboutTitle })}
+          {spanishAndEnglish("aboutText", "Texto", 1200, 5, { es: brand.home.aboutText, en: DEFAULT_HOME.english.aboutText })}
+          <p className="muted">Cuenta tu historia con datos reales: desde cuándo atienden, quién está detrás, qué las hace distintas. Deja una línea vacía para separar párrafos.</p>
+          <h4>Razones</h4>
+          <ListEditor
+            items={content.pillars}
+            max={4}
+            addLabel="+ Agregar razón"
+            blank={() => ({ title: emptyPair(), text: emptyPair() })}
+            onChange={(items) => setContent("pillars", items)}
+            render={(item, set, index) => (<><Pair label={`Razón ${index + 1}: título`} max={50} value={item.title} onChange={(title) => set({ ...item, title })} /><Pair label={`Razón ${index + 1}: texto`} max={220} rows={2} value={item.text} onChange={(text) => set({ ...item, text })} /></>)}
+          />
+        </details>
+
+        <details className="panel hp-group">
+          <summary><h3>Reseñas</h3><span>Texto de la sección y datos de Google</span></summary>
+          <Pair label="Título" max={60} value={content.reviewsTitle} onChange={(value) => setContent("reviewsTitle", value)} />
+          <Pair label="Invitación a dejar una reseña" max={200} rows={2} value={content.reviewsInvite} onChange={(value) => setContent("reviewsInvite", value)} />
+          <label className="checkbox-row"><input type="checkbox" checked={settings.reviewsOpen ?? true} onChange={(event) => update("reviewsOpen", event.target.checked)} /><span>Las clientas pueden dejar una reseña en tu página (tú decides cuáles se publican, en Reseñas)</span></label>
+          <div className="field-grid three-columns">
+            <label className="span-two">Enlace a tu perfil de Google<input type="url" inputMode="url" value={settings.googleReviewsUrl || ""} placeholder="https://www.google.com/maps/place/…" onChange={(event) => update("googleReviewsUrl", event.target.value || null)} /></label>
+            <label>Calificación<input type="number" min={1} max={5} step={0.1} value={settings.googleRating ?? ""} placeholder="4.9" onChange={(event) => update("googleRating", event.target.value ? Number(event.target.value) : null)} /></label>
+            <label>Número de reseñas<input type="number" min={0} step={1} value={settings.googleReviewCount ?? ""} placeholder="23" onChange={(event) => update("googleReviewCount", event.target.value ? Number(event.target.value) : null)} /></label>
+          </div>
+          <label>Seguidoras en Instagram (opcional)<input type="number" min={0} step={1} value={settings.instagramFollowers ?? ""} placeholder="4200" onChange={(event) => update("instagramFollowers", event.target.value ? Number(event.target.value) : null)} /><small className="muted">Se muestra como «4.2 mil seguidoras en Instagram». Actualízalo de vez en cuando.</small></label>
+        </details>
+
+        <details className="panel hp-group">
+          <summary><h3>Eventos y empresas</h3><span>Grupos, novias, eventos corporativos</span></summary>
+          <Pair label="Título" max={60} value={content.groupsTitle} onChange={(value) => setContent("groupsTitle", value)} />
+          <Pair label="Texto" max={320} rows={3} value={content.groupsText} onChange={(value) => setContent("groupsText", value)} />
+          <Pair label="Botón (abre WhatsApp)" max={40} value={content.groupsCta} onChange={(value) => setContent("groupsCta", value)} />
+        </details>
+
+        <details className="panel hp-group">
+          <summary><h3>Aviso arriba de la página</h3><span>Una línea corta con fecha final</span></summary>
+          <p className="muted">Por ejemplo «Agenda de enero abierta». Se quita solo después de la fecha final. Si no escribes el inglés, la página en inglés no muestra aviso. Usa solo avisos reales.</p>
+          {spanishAndEnglish("announcementText", "Texto del aviso", 120, undefined, { es: "Agenda de enero abierta", en: "January bookings are open" })}
+          <div className="field-grid two-columns">
+            <label>Enlace (opcional)<input value={settings.announcementLink || ""} placeholder="/booking" onChange={(event) => update("announcementLink", event.target.value || null)} /></label>
+            <label>Mostrar hasta (incluido)<input type="date" value={settings.announcementUntil || ""} onChange={(event) => update("announcementUntil", event.target.value || null)} /></label>
+          </div>
+        </details>
+
+        <div className="hp-save">
+          <button className="button" disabled={Boolean(busy)}>Guardar página de inicio</button>
+          <button type="button" className="button ghost small" disabled={Boolean(busy)} onClick={() => { setSettings({ ...settings, homeContent: structuredClone(DEFAULT_HOME) }); setNotice("Se cargaron los textos originales. Guarda para usarlos."); }}>Volver a los textos originales</button>
         </div>
-
-        <h3>Reseñas de Google</h3>
-        <p className="muted">Se muestran arriba en tu página, con un enlace a tu perfil. Actualiza la calificación cuando cambie en Google.</p>
-        <div className="field-grid three-columns">
-          <label className="span-two">Enlace a tu perfil de Google<input type="url" inputMode="url" value={settings.googleReviewsUrl || ""} placeholder="https://www.google.com/maps/place/…" onChange={(event) => update("googleReviewsUrl", event.target.value || null)} /></label>
-          <label>Calificación<input type="number" min={1} max={5} step={0.1} value={settings.googleRating ?? ""} placeholder="4.9" onChange={(event) => update("googleRating", event.target.value ? Number(event.target.value) : null)} /></label>
-          <label>Número de reseñas<input type="number" min={0} step={1} value={settings.googleReviewCount ?? ""} placeholder="23" onChange={(event) => update("googleReviewCount", event.target.value ? Number(event.target.value) : null)} /></label>
-        </div>
-        <label>Seguidoras en Instagram (opcional)<input type="number" min={0} step={1} value={settings.instagramFollowers ?? ""} placeholder="4200" onChange={(event) => update("instagramFollowers", event.target.value ? Number(event.target.value) : null)} /><small className="muted">Se muestra como «4.2 mil seguidoras en Instagram». Actualízalo de vez en cuando.</small></label>
-        <label className="checkbox-row"><input type="checkbox" checked={settings.reviewsOpen ?? true} onChange={(event) => update("reviewsOpen", event.target.checked)} /><span>Las clientas pueden dejar una reseña en tu página (tú decides cuáles se publican, en Reseñas)</span></label>
-        <button className="button" disabled={Boolean(busy)}>Guardar página de inicio</button>
       </form>
     </div>
   );

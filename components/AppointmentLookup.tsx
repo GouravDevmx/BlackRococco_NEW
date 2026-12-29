@@ -4,6 +4,7 @@ import { useState } from "react";
 import AppointmentDetails from "./AppointmentDetails";
 import type { PublicAppointment } from "./appointment-types";
 import { userMessage } from "@/lib/user-message";
+import { useT } from "@/components/LangProvider";
 
 type LookupResponse = {
   appointment?: PublicAppointment;
@@ -17,6 +18,7 @@ export default function AppointmentLookup({ initialReference = "" }: { initialRe
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const t = useT();
 
   async function lookup(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -31,14 +33,14 @@ export default function AppointmentLookup({ initialReference = "" }: { initialRe
       });
       const data = (await response.json().catch(() => ({}))) as LookupResponse;
       if (!response.ok || !data.appointment || !data.accessToken) {
-        throw new Error(data.error || "No encontramos una cita con esos datos.");
+        throw new Error(data.error || t("No encontramos una cita con esos datos."));
       }
       setAppointment(data.appointment);
       setAccessToken(data.accessToken);
     } catch (reason) {
       setAppointment(null);
       setAccessToken("");
-      setError(userMessage(reason, "No se pudo consultar la cita."));
+      setError(userMessage(reason, t("No se pudo consultar la cita.")));
     } finally {
       setLoading(false);
     }
@@ -60,13 +62,13 @@ export default function AppointmentLookup({ initialReference = "" }: { initialRe
         error?: string;
         refundPending?: boolean;
       };
-      if (!response.ok || !data.appointment) throw new Error(data.error || "No se pudo cancelar la cita.");
+      if (!response.ok || !data.appointment) throw new Error(data.error || t("No se pudo cancelar la cita."));
       setAppointment(data.appointment);
       if (data.refundPending) {
-        setError("La cita fue cancelada y el reembolso quedó en proceso. El salón dará seguimiento.");
+        setError(t("La cita fue cancelada y el reembolso quedó en proceso. El salón dará seguimiento."));
       }
     } catch (reason) {
-      setError(userMessage(reason, "No se pudo cancelar la cita."));
+      setError(userMessage(reason, t("No se pudo cancelar la cita.")));
     } finally {
       setCancelling(false);
     }
@@ -76,17 +78,17 @@ export default function AppointmentLookup({ initialReference = "" }: { initialRe
     <div className="lookup-layout">
       <form className="panel form-stack" onSubmit={lookup}>
         <div>
-          <h2>Busca tu reserva</h2>
-          <p className="muted">El código está en tu confirmación (empieza con BR-). Usa el mismo teléfono con el que reservaste.</p>
+          <h2>{t("Busca tu reserva")}</h2>
+          <p className="muted">{t("El código está en tu confirmación (empieza con BR-). Usa el mismo teléfono con el que reservaste.")}</p>
         </div>
-        <label>Referencia de cita
+        <label>{t("Referencia de cita")}
           <input name="reference" required autoCapitalize="characters" placeholder="BR-…" maxLength={40} defaultValue={initialReference} />
         </label>
-        <label>WhatsApp o teléfono
+        <label>{t("WhatsApp o teléfono")}
           <input name="phone" required inputMode="tel" autoComplete="tel" placeholder="33 1234 5678" maxLength={30} />
         </label>
         {error ? <div className="alert error" role="alert">{error}</div> : null}
-        <button className="button full" disabled={loading}>{loading ? "Buscando…" : "Consultar cita"}</button>
+        <button className="button full" disabled={loading}>{loading ? t("Buscando…") : t("Consultar cita")}</button>
       </form>
       <div>
         {appointment ? (
@@ -99,8 +101,8 @@ export default function AppointmentLookup({ initialReference = "" }: { initialRe
         ) : (
           <div className="empty-state tall lookup-placeholder">
             <span className="empty-icon">✓</span>
-            <h2>Aquí verás todos los detalles</h2>
-            <p>Consulta el estado, depósito, dirección, calendario y opciones de cancelación.</p>
+            <h2>{t("Aquí verás todos los detalles")}</h2>
+            <p>{t("Consulta el estado, depósito, dirección, calendario y opciones de cancelación.")}</p>
           </div>
         )}
       </div>

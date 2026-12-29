@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { validWhatsappDigits } from "@/lib/contact";
+import { useI18n } from "@/components/LangProvider";
+import type { Lang } from "@/lib/i18n";
 
 function WhatsAppIcon() {
   return (
@@ -12,7 +14,14 @@ function WhatsAppIcon() {
 }
 
 /** Ready-made first messages: the client taps one and WhatsApp opens with it written. */
-function options(salon: string) {
+function options(salon: string, lang: Lang) {
+  // 1.20: visitors on the English pages write to the studio in English.
+  if (lang === "en") return [
+    { label: "I'd like to book", text: `Hi ${salon}, I'd like to book an appointment. What times do you have available?` },
+    { label: "Prices and designs", text: `Hi ${salon}, could you share your prices and some designs?` },
+    { label: "Change or cancel my appointment", text: `Hi ${salon}, I need to change my appointment. My reference is: ` },
+    { label: "Another question", text: `Hi ${salon}, I have a question: ` },
+  ];
   return [
     { label: "Quiero reservar una cita", text: `Hola ${salon}, quiero reservar una cita. ¿Qué horarios tienen disponibles?` },
     { label: "Precios y diseños", text: `Hola ${salon}, ¿me comparten precios y algunos diseños?` },
@@ -27,6 +36,7 @@ export default function WhatsAppButton({ whatsapp, salonName, className, inert }
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
   const digits = validWhatsappDigits(whatsapp);
+  const { t, lang } = useI18n();
 
   useEffect(() => {
     if (!open) return;
@@ -41,10 +51,10 @@ export default function WhatsAppButton({ whatsapp, salonName, className, inert }
   return (
     <div className={`wa ${className}`} ref={root} inert={inert}>
       {open ? (
-        <div className="wa-panel" id={panelId} role="dialog" aria-label="Escríbenos por WhatsApp">
-          <p><strong>¿En qué te ayudamos?</strong>Elige una opción y te abrimos WhatsApp con el mensaje listo.</p>
+        <div className="wa-panel" id={panelId} role="dialog" aria-label={t("Escríbenos por WhatsApp")}>
+          <p><strong>{t("¿En qué te ayudamos?")}</strong>{t("Elige una opción y te abrimos WhatsApp con el mensaje listo.")}</p>
           <ul>
-            {options(salonName).map((option) => (
+            {options(salonName, lang).map((option) => (
               <li key={option.label}>
                 <a href={`https://wa.me/${digits}?text=${encodeURIComponent(option.text)}`} target="_blank" rel="noreferrer" onClick={() => setOpen(false)}>{option.label}</a>
               </li>
@@ -52,7 +62,7 @@ export default function WhatsAppButton({ whatsapp, salonName, className, inert }
           </ul>
         </div>
       ) : null}
-      <button type="button" className="wa-toggle" aria-expanded={open} aria-controls={open ? panelId : undefined} aria-label="Escríbenos por WhatsApp" onClick={() => setOpen((value) => !value)}>
+      <button type="button" className="wa-toggle" aria-expanded={open} aria-controls={open ? panelId : undefined} aria-label={t("Escríbenos por WhatsApp")} onClick={() => setOpen((value) => !value)}>
         <WhatsAppIcon />
       </button>
     </div>

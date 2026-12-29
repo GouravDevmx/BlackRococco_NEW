@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { publicCatalog, publicGallery } from "@/lib/public-catalog";
 import { guides } from "@/lib/guides";
 import { serviceSlugs, siteUrl } from "@/lib/seo";
+import { localePath } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -33,5 +34,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   } catch (error) {
     console.error("SITEMAP_CATALOG_FAILED", error instanceof Error ? error.message : error);
   }
-  return pages;
+  // 1.20: every page in Spanish and English, each naming the other (hreflang).
+  return pages.flatMap((page) => {
+    const path = page.url.slice(base.length) || "/";
+    const languages = { "es-MX": `${base}${path}`, en: `${base}${localePath("en", path)}` };
+    return [
+      { ...page, alternates: { languages } },
+      { ...page, url: `${base}${localePath("en", path)}`, priority: Math.round((page.priority ?? 0.5) * 0.9 * 10) / 10, alternates: { languages } },
+    ];
+  });
 }

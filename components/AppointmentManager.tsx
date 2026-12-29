@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import AppointmentDetails from "./AppointmentDetails";
 import type { PublicAppointment } from "./appointment-types";
 import { userMessage } from "@/lib/user-message";
+import { useI18n } from "@/components/LangProvider";
+import { tr, type Lang } from "@/lib/i18n";
 
 const STORAGE_KEY = "blackrococcov1-appointment-token";
 
@@ -26,33 +28,34 @@ function credentialFromFragment(value: string): AppointmentCredential | null {
 }
 
 /** The headline for each state. "Aún no confirmada" is only ever said of a PENDING booking. */
-export function bannerFor(appointment: Pick<PublicAppointment, "status" | "totalDepositCents" | "salon">) {
+export function bannerFor(appointment: Pick<PublicAppointment, "status" | "totalDepositCents" | "salon">, lang: Lang = "es") {
+  const t = (es: string, vars?: Record<string, string | number>) => tr(lang, es, vars);
   switch (appointment.status) {
     case "CONFIRMED":
-      return { title: "Cita confirmada", message: "Guarda esta página o tu referencia para consultar cambios." };
+      return { title: t("Cita confirmada"), message: t("Guarda esta página o tu referencia para consultar cambios.") };
     case "CHECKED_IN":
-      return { title: "Ya estás en el salón", message: "Registramos tu llegada. Tu especialista te atenderá en unos momentos." };
+      return { title: t("Ya estás en el salón"), message: t("Registramos tu llegada. Tu especialista te atenderá en unos momentos.") };
     case "IN_SERVICE":
-      return { title: "Tu servicio está en curso", message: "Disfruta tu visita. Al terminar verás aquí el resumen." };
+      return { title: t("Tu servicio está en curso"), message: t("Disfruta tu visita. Al terminar verás aquí el resumen.") };
     case "COMPLETED":
-      return { title: "Servicio completado", message: "Gracias por visitarnos. Tu referencia permanece disponible aquí." };
+      return { title: t("Servicio completado"), message: t("Gracias por visitarnos. Tu referencia permanece disponible aquí.") };
     case "CANCELLED":
-      return { title: "Cita cancelada", message: "Cuando quieras, reserva otra fecha." };
+      return { title: t("Cita cancelada"), message: t("Cuando quieras, reserva otra fecha.") };
     case "NO_SHOW":
-      return { title: "Cita cerrada", message: "Comunícate con el salón para agendar una nueva visita." };
+      return { title: t("Cita cerrada"), message: t("Comunícate con el salón para agendar una nueva visita.") };
     case "PENDING": {
       // The slot is held, but the visit is not confirmed until the deposit arrives.
       const deposit = formatMoney(appointment.totalDepositCents, appointment.salon.locale, appointment.salon.currency);
       return {
-        title: "Reserva recibida · aún no confirmada",
+        title: t("Reserva recibida · aún no confirmada"),
         message: appointment.totalDepositCents > 0
-          ? `Apartamos tu horario. Se confirma al recibir el anticipo de ${deposit}.`
-          : "Apartamos tu horario. Te avisaremos en cuanto el estudio la confirme.",
+          ? t("Apartamos tu horario. Se confirma al recibir el anticipo de {amount}.", { amount: deposit })
+          : t("Apartamos tu horario. Te avisaremos en cuanto el estudio la confirme."),
       };
     }
     default:
       // A state added later must not borrow another state's promise.
-      return { title: "Tu cita", message: "Consulta abajo el estado actual de tu visita." };
+      return { title: t("Tu cita"), message: t("Consulta abajo el estado actual de tu visita.") };
   }
 }
 
@@ -62,6 +65,7 @@ export default function AppointmentManager() {
   const [loading, setLoading] = useState(true);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
+  const { t, lang, lp } = useI18n();
 
   useEffect(() => {
     // Read the access key from the link (or this tab's storage) after the first render.
@@ -91,7 +95,7 @@ export default function AppointmentManager() {
     const credential = credentialFromFragment(storedCredential);
     if (!credential) {
       setLoading(false);
-      setError("Este enlace no contiene una clave de acceso. Busca la cita con tu referencia y teléfono.");
+      setError(tr(lang, "Este enlace no contiene una clave de acceso. Busca la cita con tu referencia y teléfono."));
       return;
     }
 
@@ -102,11 +106,11 @@ export default function AppointmentManager() {
     })
       .then(async (response) => {
         const data = (await response.json().catch(() => ({}))) as ManageResponse;
-        if (!response.ok || !data.appointment) throw new Error(data.error || "No se pudo cargar la cita.");
+        if (!response.ok || !data.appointment) throw new Error(data.error || tr(lang, "No se pudo cargar la cita."));
         setAppointment(data.appointment);
       })
       .catch((reason: unknown) => {
-        setError(userMessage(reason, "No se pudo cargar la cita."));
+        setError(userMessage(reason, tr(lang, "No se pudo cargar la cita.")));
       })
       .finally(() => setLoading(false));
     }
@@ -149,28 +153,28 @@ export default function AppointmentManager() {
     setError("");
     try {
       const credential = credentialFromFragment(token);
-      if (!credential) throw new Error("La clave de acceso ya no está disponible.");
+      if (!credential) throw new Error(t("La clave de acceso ya no está disponible."));
       const response = await fetch("/api/public/appointments/cancel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(credential),
       });
       const data = (await response.json().catch(() => ({}))) as ManageResponse;
-      if (!response.ok || !data.appointment) throw new Error(data.error || "No se pudo cancelar la cita.");
+      if (!response.ok || !data.appointment) throw new Error(data.error || t("No se pudo cancelar la cita."));
       setAppointment(data.appointment);
       if (data.refundPending) {
-        setError("La cita fue cancelada. El reembolso está en proceso y el salón dará seguimiento.");
+        setError(t("La cita fue cancelada. El reembolso está en proceso y el salón dará seguimiento."));
       }
     } catch (reason) {
-      setError(userMessage(reason, "No se pudo cancelar la cita."));
+      setError(userMessage(reason, t("No se pudo cancelar la cita.")));
     } finally {
       setCancelling(false);
     }
   }
 
-  if (loading) return <div className="loading-card">Cargando tu confirmación…</div>;
+  if (loading) return <div className="loading-card">{t("Cargando tu confirmación…")}</div>;
 
-  const banner = appointment ? bannerFor(appointment) : null;
+  const banner = appointment ? bannerFor(appointment, lang) : null;
 
   return (
     <div className="manage-container">
@@ -188,9 +192,9 @@ export default function AppointmentManager() {
         </>
       ) : (
         <div className="empty-state tall">
-          <h2>No pudimos abrir la cita</h2>
-          <p>Usa la referencia y el teléfono de la reserva para recuperar el acceso.</p>
-          <a className="button" href="/appointment">Buscar mi cita</a>
+          <h2>{t("No pudimos abrir la cita")}</h2>
+          <p>{t("Usa la referencia y el teléfono de la reserva para recuperar el acceso.")}</p>
+          <a className="button" href={lp("/appointment")}>{t("Buscar mi cita")}</a>
         </div>
       )}
     </div>

@@ -142,6 +142,8 @@ model SalonSettings {
   announcementUntil         String?
   /// 1.19: Instagram followers shown as social proof (typed by the salon; empty = hidden).
   instagramFollowers        Int?
+  /// 1.20: home page sections, highlights and English texts (see lib/home-content.ts).
+  homeContent               Json?
   createdAt                 DateTime @default(now())
   updatedAt                 DateTime @default(now()) @updatedAt
 }
@@ -434,6 +436,8 @@ model Appointment {
   calendarSyncAttempts  Int                        @default(0)
   calendarNextTryAt     DateTime?
   calendarSyncError     String?
+  /// 1.20: the language she booked in (es or en); her messages use it.
+  language              String                     @default("es")
   review                Review?
   customer              Customer                   @relation(fields: [customerId], references: [id])
   service               Service                    @relation(fields: [serviceId], references: [id])
@@ -669,6 +673,8 @@ model WaitlistEntry {
   notifiedAt   DateTime?
   /// 1.14.1: start times free at the last look; only a new one sends a message.
   seenStarts   String[]       @default([])
+  /// 1.20: the language she asked in (es or en); the message uses it.
+  language     String         @default("es")
   customer     Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
   technician   Technician?    @relation(fields: [technicianId], references: [id], onDelete: SetNull)
   createdAt    DateTime       @default(now())
@@ -729,4 +735,13 @@ model Review {
 
   @@index([status, publishedAt])
   @@index([createdAt])
+}
+
+/// 1.20: English name and description of a menu item (category, subcategory, service, bundle, extra).
+model MenuTranslation {
+  entityId    String   @id
+  kind        String
+  name        String
+  description String?
+  updatedAt   DateTime @default(now()) @updatedAt
 }

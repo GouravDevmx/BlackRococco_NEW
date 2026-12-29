@@ -8,7 +8,8 @@
  * shown (for example, a linked Google Business profile).
  */
 
-import { cancellationPolicyText, CHANGE_POLICY } from "./policy-copy";
+import { cancellationPolicyText, CHANGE_POLICY, changePolicy } from "./policy-copy";
+import type { Lang } from "./i18n";
 
 export type Review = { name: string; text: string; service?: string; source?: string };
 
@@ -144,7 +145,8 @@ export const brand = {
 /** `cancellationCutoffHours` is null when settings could not be read: the answer then omits the number. */
 /** `deposit` is the salon's deposit line (see depositLine), null when it asks none, undefined when unknown. */
 /** `together` is true when two or more specialists can work at once (manos y pies in parallel). */
-export function faqItems(cancellationCutoffHours: number | null, deposit?: string | null, together = false) {
+export function faqItems(cancellationCutoffHours: number | null, deposit?: string | null, together = false, lang: Lang = "es") {
+  if (lang === "en") return faqItemsEnglish(cancellationCutoffHours, deposit, together);
   const items = [
     {
       q: "¿Qué es la manicura rusa?",
@@ -178,6 +180,46 @@ export function faqItems(cancellationCutoffHours: number | null, deposit?: strin
     },
   ];
   return items;
+}
+
+/** 1.20: the same questions for the English pages. */
+function faqItemsEnglish(cancellationCutoffHours: number | null, deposit?: string | null, together = false) {
+  return [
+    {
+      q: "What is a Russian manicure?",
+      a: "It's a dry technique: the cuticle is cleaned with precision drill bits instead of soaking your hand. The polish sits closer to the skin, looks cleaner and grows out more evenly.",
+    },
+    {
+      q: "How long does it last?",
+      a: "It depends on your nails and your routine; at your first visit we tell you what to expect and how to care for them so they last.",
+    },
+    ...(together
+      ? [{
+          q: "Can I get hands and feet done in the same visit?",
+          a: "Yes. Two specialists work at the same time, one on your hands and one on your feet, so your visit takes as long as the longest service, not the sum. When you book, you only see times when both are free.",
+        }]
+      : []),
+    {
+      q: "Can I cancel or change my appointment?",
+      a: `${cancellationCutoffHours === null ? "The deadline to cancel online is shown in your booking." : cancellationPolicyText(cancellationCutoffHours, "en")} Cancel from “My appointment” or with the link in your confirmation. ${changePolicy("en")}`,
+    },
+    {
+      q: "Do I need to pay a deposit?",
+      a: deposit
+        ? `${deposit} You see the exact amount and the deadline to pay it before you book. Your appointment is confirmed when we receive it, and the deposit stays on file for your next visits.`
+        : deposit === null
+          ? "We don't ask for a deposit: book online and pay for your service at the studio."
+          : "If your appointment needs one, you see the amount and the deadline before you book. The deposit stays on file for your next visits.",
+    },
+    {
+      q: "Do I need to create an account?",
+      a: "No. You can book as a guest with your name and WhatsApp number.",
+    },
+    {
+      q: "Can I book in English?",
+      a: "Yes. Book on this page in English and your confirmation and reminder come in English too. For anything else, message us on WhatsApp.",
+    },
+  ];
 }
 
 /** Public Google reviews link: Configuración first, then SALON_GOOGLE_REVIEWS_URL. Server-side only. */

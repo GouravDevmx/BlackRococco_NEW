@@ -1,6 +1,7 @@
 import type { SalonSettings } from "@prisma/client";
 import { z } from "zod";
 import { photoUrl } from "@/lib/photo-storage";
+import { homeContent, homeContentSchema } from "@/lib/home-content";
 import { formatWhatsapp, instagramHandle, validWhatsappDigits } from "@/lib/contact";
 import { isSupportedCurrency } from "@/lib/format-money";
 import { requirePermission, requireStaff } from "@/lib/auth";
@@ -58,6 +59,8 @@ const schema = z.object({
   announcementLink: optionalText(300),
   announcementUntil: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal(""), z.null()]).optional(),
   instagramFollowers: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  /** 1.20: home page sections, highlights and English texts (left as they are when not sent). */
+  homeContent: homeContentSchema.optional(),
 });
 
 /** Only https links to Google (Maps, search, g.page) are accepted for the reviews button. */
@@ -75,7 +78,7 @@ function googleLink(raw: string) {
 /** The settings row as the screen needs it: photo paths become their public addresses. */
 function settingsView(settings: SalonSettings) {
   const { heroPhotoPath, aboutPhotoPath, ...rest } = settings;
-  return { ...rest, heroPhotoUrl: heroPhotoPath ? photoUrl(heroPhotoPath) : null, aboutPhotoUrl: aboutPhotoPath ? photoUrl(aboutPhotoPath) : null };
+  return { ...rest, homeContent: homeContent(rest.homeContent), heroPhotoUrl: heroPhotoPath ? photoUrl(heroPhotoPath) : null, aboutPhotoUrl: aboutPhotoPath ? photoUrl(aboutPhotoPath) : null };
 }
 
 function assertTimezone(timezone: string) {

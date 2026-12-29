@@ -44,6 +44,8 @@ export type CreateBookingInput = {
   notes?: string | null;
   idempotencyKey: string;
   managementToken: string;
+  /** 1.20: the language she booked in; her messages are written in it. */
+  language?: "es" | "en";
 } & (PublicVisit | StaffVisit);
 
 /**
@@ -123,6 +125,7 @@ export async function createBooking(input: CreateBookingInput) {
         data: {
           reference: bookingReference(),
           idempotencyKey: input.idempotencyKey,
+          language: input.language === "en" ? "en" : "es",
           managementTokenHash,
           customerId: customer.id,
           serviceId: primary.service.id,

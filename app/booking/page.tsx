@@ -9,53 +9,65 @@ import { formatMoney } from "@/lib/format-money";
 import { publicCatalog } from "@/lib/public-catalog";
 import { getSalonSettings } from "@/lib/settings";
 import { addLocalDays, isValidLocalDate, localToday } from "@/lib/timezone";
+import { localizeCatalog, localizeExtras, menuEnglish } from "@/lib/menu-english";
+import { pageAlternates, tr } from "@/lib/i18n";
+import { currentLang } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = {
-  title: "Reserva tu cita de uñas en línea",
-  description: "Elige manicura, gelish, pedicura o un paquete, ve los horarios libres y el precio exacto, y reserva en 2 minutos. Estudio de uñas en Guadalajara.",
-  alternates: { canonical: "/booking" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const lang = await currentLang();
+  return {
+    title: tr(lang, "Reserva tu cita de uñas en línea"),
+    description: tr(lang, "Elige manicura, gelish, pedicura o un paquete, ve los horarios libres y el precio exacto, y reserva en 2 minutos. Estudio de uñas en Guadalajara."),
+    alternates: pageAlternates(lang, "/booking"),
+  };
+}
 
 export default async function BookingPage({ searchParams }: { searchParams: Promise<{ service?: string; paquete?: string; date?: string }> }) {
-  const [{ categories, technicians, bundles }, settings, query, popular, extras] = await Promise.all([
+  const lang = await currentLang();
+  const t = (es: string, vars?: Record<string, string | number>) => tr(lang, es, vars);
+  const [rawCatalog, settings, query, popular, rawExtras, english] = await Promise.all([
     publicCatalog(),
     getSalonSettings(),
     searchParams,
     popularServiceIds().catch(() => [] as string[]),
     // 1.15: extras live only on this page, never on the home page.
     bookingExtras(db).catch(() => []),
+    lang === "en" ? menuEnglish() : Promise.resolve(new Map()),
   ]);
+  const { categories, technicians, bundles } = localizeCatalog(rawCatalog, lang, english);
+  const extras = localizeExtras(rawExtras, lang, english);
   const today = localToday(settings.timezone);
   const maxDate = addLocalDays(today, settings.bookingHorizonDays);
   const initialDate = query.date && isValidLocalDate(query.date) && query.date >= today && query.date <= maxDate ? query.date : undefined;
   // The same cancellation words as the booking summary and the visit page ("hasta 2 días antes").
-  const cancelWindow = settings.cancellationCutoffHours > 0 ? cancellationWindow(settings.cancellationCutoffHours).replace(" de tu cita", "") : "";
-  const deposit = settings.depositMode === "PERCENT" && settings.depositPercent > 0
-    ? `del ${settings.depositPercent}%`
-    : settings.depositMode === "FIXED" && settings.depositFixedCents > 0 ? `de ${formatMoney(settings.depositFixedCents, settings.locale, settings.currency)}` : "";
+  const cancelWindow = settings.cancellationCutoffHours > 0 ? cancellationWindow(settings.cancellationCutoffHours, lang).replace(lang === "en" ? " your appointment" : " de tu cita", "") : "";
+  const amount = settings.depositMode === "PERCENT" && settings.depositPercent > 0
+    ? `${settings.depositPercent}%`
+    : settings.depositMode === "FIXED" && settings.depositFixedCents > 0 ? formatMoney(settings.depositFixedCents, settings.locale, settings.currency) : "";
+  const deposit = amount ? (lang === "en" ? amount : settings.depositMode === "PERCENT" ? `del ${amount}` : `de ${amount}`) : "";
   const promises = [
-    "Precio exacto antes de confirmar",
-    cancelWindow ? `Cancela en línea ${cancelWindow}` : "Cancela en línea",
-    ...(deposit ? [settings.depositSmart ? `Anticipo ${deposit} solo en citas largas o con dos especialistas` : `Anticipo ${deposit} para confirmar tu cita`] : []),
-    "Atención solo con cita",
+    t("Precio exacto antes de confirmar"),
+    cancelWindow ? t("Cancela en línea {window}", { window: cancelWindow }) : t("Cancela en línea"),
+    ...(deposit ? [settings.depositSmart ? t("Anticipo {amount} solo en citas largas o con dos especialistas", { amount: deposit }) : t("Anticipo {amount} para confirmar tu cita", { amount: deposit })] : []),
+    t("Atención solo con cita"),
   ];
-  const short = [...(deposit ? [`Anticipo ${deposit}`] : ["Precio exacto"]), ...(cancelWindow ? [`cancela ${cancelWindow}`] : [])];
-  const help = contactChannel({ whatsapp: settings.whatsapp, phone: settings.phone, message: `Hola, tengo una duda antes de reservar en ${settings.name}.` });
+  const short = [...(deposit ? [t("Anticipo {amount}", { amount: deposit })] : [t("Precio exacto")]), ...(cancelWindow ? [t("cancela {window}", { window: cancelWindow })] : [])];
+  const help = contactChannel({ whatsapp: settings.whatsapp, phone: settings.phone, message: lang === "en" ? `Hi, I have a question before booking at ${settings.name}.` : `Hola, tengo una duda antes de reservar en ${settings.name}.` });
 
   return (
     <main>
       <section className="page-hero compact-hero booking-hero">
         <div className="container">
-          <h1>Reserva tu cita</h1>
-          <p className="booking-lead">Elige tu servicio, el día y la hora. Toma menos de dos minutos.</p>
+          <h1>{t("Reserva tu cita")}</h1>
+          <p className="booking-lead">{t("Elige tu servicio, el día y la hora. Toma menos de dos minutos.")}</p>
           {/* Promises taken from the salon's real rules. On phones they shrink to one line (1.17.1). */}
-          <ul className="booking-promises" aria-label="Así reservas">
+          <ul className="booking-promises" aria-label={t("Así reservas")}>
             {promises.map((promise) => <li key={promise}>{promise}</li>)}
           </ul>
           <p className="booking-promises-line">{short.join(" · ")}</p>
           {help.kind !== "none" ? (
-            <p className="booking-help">¿Dudas? <a href={help.href} target={help.kind === "whatsapp" ? "_blank" : undefined} rel="noreferrer">{help.kind === "whatsapp" ? "Escríbenos por WhatsApp" : "Llámanos"}</a></p>
+            <p className="booking-help">{t("¿Dudas?")} <a href={help.href} target={help.kind === "whatsapp" ? "_blank" : undefined} rel="noreferrer">{help.kind === "whatsapp" ? t("Escríbenos por WhatsApp") : t("Llámanos")}</a></p>
           ) : null}
         </div>
       </section>

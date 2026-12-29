@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { joinWaitlist } from "@/lib/booking/waitlist";
+import { requestLang } from "@/lib/i18n/server";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
 import { enforceRateLimit } from "@/lib/rate-limit";
@@ -21,6 +22,6 @@ export async function POST(request: Request) {
     if (!parsed.success) {
       throw new AppError("Revisa tu nombre y tu WhatsApp.", 400, "INVALID_WAITLIST_REQUEST", { fields: parsed.error.flatten().fieldErrors });
     }
-    return jsonResponse(await joinWaitlist(parsed.data), { status: 201 });
+    return jsonResponse(await joinWaitlist({ ...parsed.data, language: requestLang(request) }), { status: 201 });
   });
 }

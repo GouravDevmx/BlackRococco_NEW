@@ -102,6 +102,13 @@ def main():
                 owner.keyboard.press("Escape")
             owner.locator(".admin-tabs").get_by_role("button", name=re.compile(rf"^{name}( \d+ por (enviar|revisar))?$")).click()
 
+        def open_group(name: str):
+            """Opens a folding group in Admin › Página de inicio or Servicios (left open if it already is)."""
+            group = owner.locator("details", has=owner.locator("summary", has_text=name)).first
+            group.wait_for(timeout=15000)
+            if group.get_attribute("open") is None:
+                group.locator("summary").click()
+
         # ---------------- Journey 1: the owner builds her menu ----------------
         print("Journey 1 · Owner builds the menu")
 
@@ -158,7 +165,7 @@ def main():
             expect(cats.locator(".category-row strong")).to_have_text(["Pies", "Manos"], timeout=15000)
             page = owner_ctx.new_page()
             page.goto(f"{BASE}/")
-            expect(page.locator(".hm-menu-cat h3")).to_have_text(["Pies", "Manos"])
+            expect(page.locator(".sm-tabs [role=tab]")).to_contain_text(["Pies", "Manos"])
             page.close()
             cats.get_by_role("button", name="Subir Manos").click()
             expect(cats.locator(".category-row strong")).to_have_text(["Manos", "Pies"], timeout=15000)
@@ -218,7 +225,7 @@ def main():
             assert sql("select count(*) from \"TechnicianService\" ts join \"Service\" s on s.id=ts.\"serviceId\" where s.name='Gelish con diseño'") == "3"
             page = owner_ctx.new_page()
             page.goto(f"{BASE}/")
-            expect(page.locator(".hm-menu li", has_text="Gelish con diseño")).to_contain_text("$450.50")
+            expect(page.locator(".sm-card", has_text="Gelish con diseño")).to_contain_text("$450.50")
             page.close()
         _()
 
@@ -305,18 +312,40 @@ def main():
         def _():
             tab("Página de inicio")
             expect(owner.locator(".notice", has_text="Las fotos aún no están conectadas")).to_be_visible(timeout=15000)
-            owner.get_by_label("Título").first.fill("Manicura rusa en Zapopan")
+            owner.get_by_label("Título (español)").first.fill("Manicura rusa en Zapopan")
+            owner.get_by_label("Título (English)").first.fill("Russian manicure in Zapopan")
+            # 1.20: the highlights are hers to edit; the Google rating shows only when she ticks it.
+            first_highlight = owner.locator(".hp-highlight").first
+            first_highlight.get_by_label("Cifra").fill("4,000+")
+            owner.get_by_text("Mostrar también la calificación de Google").click()
+            open_group("Reseñas")
             owner.get_by_label("Enlace a tu perfil de Google").fill("https://www.google.com/maps/place/?q=place_id:ChIJTEST1234567890")
-            owner.get_by_label("Calificación").fill("4.9")
+            owner.get_by_label("Calificación", exact=True).fill("4.9")
             owner.get_by_label("Número de reseñas").fill("23")
+            open_group("Secciones visibles")
+            owner.get_by_label("Eventos y empresas").uncheck()
             owner.get_by_role("button", name="Guardar página de inicio").click()
             expect(owner.locator(".alert.success", has_text="Página de inicio guardada")).to_be_visible(timeout=15000)
             page = owner_ctx.new_page()
             page.goto(f"{BASE}/")
             expect(page.get_by_role("heading", level=1)).to_have_text("Manicura rusa en Zapopan")
-            expect(page.locator(".hm-rating")).to_contain_text("4.9 · 23 reseñas en Google")
-            expect(page.locator(".hm-rating")).to_have_attribute("href", re.compile("place_id:ChIJTEST"))
+            highlights = page.locator(".hm20-highlights")
+            expect(highlights).to_contain_text("4,000+")
+            expect(highlights).to_contain_text("clientas satisfechas")
+            expect(highlights).to_contain_text("23 reseñas en Google")
+            expect(highlights.locator("a")).to_have_attribute("href", re.compile("place_id:ChIJTEST"))
+            expect(page.locator(".hm20-groups")).to_have_count(0)
+            # The same page in English, with her English title and the English highlights.
+            page.get_by_role("link", name="EN, English").first.click()
+            expect(page).to_have_url(re.compile(r"/en$"))
+            expect(page.locator("html")).to_have_attribute("lang", "en")
+            expect(page.get_by_role("heading", level=1)).to_have_text("Russian manicure in Zapopan")
+            expect(page.locator(".hm20-highlights")).to_contain_text("happy clients")
             page.close()
+            open_group("Secciones visibles")
+            owner.get_by_label("Eventos y empresas").check()
+            owner.get_by_role("button", name="Guardar página de inicio").click()
+            expect(owner.locator(".alert.success", has_text="Página de inicio guardada")).to_be_visible(timeout=15000)
             tab("Configuración")
             expect(owner.locator(".calendar-settings")).to_contain_text("Falta la clave de Google en Railway", timeout=15000)
         _()
@@ -324,7 +353,9 @@ def main():
         @step("1.19: an announcement with an end date shows above every public page; the guides answer questions and lead to booking")
         def _():
             tab("Página de inicio")
-            owner.get_by_label("Texto del aviso").fill("Agenda de enero abierta")
+            open_group("Aviso arriba de la página")
+            owner.get_by_label("Texto del aviso (español)").fill("Agenda de enero abierta")
+            owner.get_by_label("Texto del aviso (English)").fill("January bookings are open")
             owner.get_by_label("Enlace (opcional)").fill("/booking")
             owner.get_by_label("Mostrar hasta (incluido)").fill("2099-12-31")
             owner.get_by_role("button", name="Guardar página de inicio").click()
@@ -333,6 +364,8 @@ def main():
             page.goto(f"{BASE}/servicios")
             expect(page.locator(".site-announcement a")).to_have_text("Agenda de enero abierta")
             expect(page.locator(".site-announcement a")).to_have_attribute("href", "/booking")
+            page.goto(f"{BASE}/en/servicios")
+            expect(page.locator(".site-announcement a")).to_have_text("January bookings are open")
             page.goto(f"{BASE}/guias")
             expect(page.get_by_role("heading", level=1)).to_have_text("Guías")
             page.get_by_role("link", name="¿Qué es la manicura rusa?").click()
@@ -346,6 +379,7 @@ def main():
             page.close()
             # Past its end date it disappears without anyone remembering to remove it.
             tab("Página de inicio")
+            open_group("Aviso arriba de la página")
             owner.get_by_label("Mostrar hasta (incluido)").fill("2020-01-01")
             owner.get_by_role("button", name="Guardar página de inicio").click()
             expect(owner.locator(".alert.success", has_text="Página de inicio guardada")).to_be_visible(timeout=15000)
@@ -796,7 +830,7 @@ def main():
             inside = "el => !!el.closest('#mobile-menu, .menu-toggle')"
             page.goto(f"{BASE}/")
             page.get_by_role("button", name="Abrir menú").click()
-            expect(page.locator("#mobile-menu nav a")).to_have_text(["Servicios", "Galería", "Mi cita", "Mi cuenta"])
+            expect(page.locator("#mobile-menu nav a")).to_have_text(["Inicio", "Servicios", "Galería", "Mi cita", "Mi cuenta"])
             for key in ("Tab", "Shift+Tab"):
                 for _ in range(12):
                     page.keyboard.press(key)
@@ -806,7 +840,12 @@ def main():
             page.get_by_role("button", name="Abrir menú").click()
             page.locator("#mobile-menu").get_by_role("link", name="Servicios").click()
             expect(page.locator("#mobile-menu")).to_be_hidden()
-            page.wait_for_function("document.activeElement && document.activeElement.id === 'servicios'")
+            page.wait_for_url(re.compile(r"/servicios$"))
+            page.wait_for_function("document.activeElement && !!document.activeElement.closest('main')")
+            # 1.20: "Inicio" is always there to go home.
+            page.get_by_role("button", name="Abrir menú").click()
+            page.locator("#mobile-menu").get_by_role("link", name="Inicio").click()
+            page.wait_for_url(re.compile(r"/$"))
             page.get_by_role("button", name="Abrir menú").click()
             page.locator("#mobile-menu").get_by_role("link", name="Mi cita").click()
             page.wait_for_url(re.compile(r"/appointment"))
@@ -828,7 +867,7 @@ def main():
 
         # ---------------- Journey 5: the booked time is always the time on screen ----------------
         print("Journey 5 · Time selection with late, reordered and failed hold replies")
-        slots_ctx = browser.new_context(**phone)
+        slots_ctx = browser.new_context(**phone, bypass_csp=True)  # wait_for_function evaluates strings, which the 1.19 security policy blocks
         # Scripts what happens to each "hold this time" request, in order:
         #   pass    - normal
         #   delay   - the server really holds it, but the reply reaches the page only when released
@@ -1483,6 +1522,71 @@ def main():
             saved = sql("select a.\"bookedPriceCents\" || '|' || a.\"bookedDurationMinutes\" || '|' || a.\"bookedServiceName\" from \"Appointment\" a join \"Customer\" c on c.id=a.\"customerId\" where c.\"phoneE164\"='+523355556611'")
             assert saved == "45000|60|Manicure gel con Bebida de cortesía", saved
             panel.get_by_role("button", name="Cerrar detalles").click()
+        _()
+
+        # ---------------- Journey 6: 1.20, the site in English ----------------
+        print("Journey 6 · English pages, English menu names, booking in English")
+
+        @step("1.20: the owner writes English names in Servicios › Menú en inglés; the panel's logo goes back to the agenda")
+        def _():
+            if owner.locator(".drawer").count():
+                owner.keyboard.press("Escape")
+            tab("Servicios")
+            open_group("Menú en inglés")
+            row = owner.locator(".me-row", has=owner.locator(".me-spanish strong", has_text=re.compile(r"^Pedicure spa$")))
+            row.get_by_label("English name").fill("Spa pedicure")
+            row.get_by_label("English description").fill("Exfoliation, massage and polish.")
+            owner.locator(".me-row", has=owner.locator(".me-spanish strong", has_text=re.compile(r"^Pies$"))).get_by_label("English name").fill("Feet")
+            # Two items changed (the service's name and description, and the category).
+            owner.get_by_role("button", name=re.compile(r"^Guardar 2 cambios$")).click()
+            expect(owner.get_by_text("Menú en inglés guardado.")).to_be_visible(timeout=15000)
+            assert sql("select mt.name from \"MenuTranslation\" mt join \"Service\" s on s.id = mt.\"entityId\" where s.name = 'Pedicure spa'") == "Spa pedicure"
+            # The logo is the panel's home: today's agenda, not the public site.
+            owner.locator(".admin-brand").click()
+            expect(owner.locator(".admin-tabs button.active")).to_have_text("Agenda")
+            assert "/admin" in owner.url and "#" not in owner.url
+        _()
+
+        @step("1.20: a visitor switches to English, reads a service before booking, books in English; her page and her message are in English")
+        def _():
+            # Earlier journeys booked many visits from this same address: start this one with a fresh allowance.
+            sql('DELETE FROM "RateLimitBucket"')
+            ctx = browser.new_context(**phone)
+            page = ctx.new_page()
+            page.goto(f"{BASE}/")
+            page.get_by_role("link", name="EN, English").first.click()
+            expect(page).to_have_url(re.compile(r"/en$"))
+            # Reading never books: the card opens the service page; "Book" is its own button.
+            page.get_by_role("tab", name=re.compile(r"^Feet")).click()
+            card = page.locator(".sm-card", has=page.locator(".sm-name", has_text=re.compile(r"^Spa pedicure$")))
+            expect(card).to_contain_text("Exfoliation, massage and polish.")
+            card.get_by_role("link", name="See details of Spa pedicure").click()
+            expect(page).to_have_url(re.compile(r"/en/servicios/pedicure-spa$"))
+            expect(page.get_by_role("heading", level=1)).to_have_text("Spa pedicure")
+            expect(page.locator(".crumbs")).to_contain_text("Home")
+            page.get_by_role("link", name="See times and book").click()
+            expect(page).to_have_url(re.compile(r"/en/booking\?service="))
+            expect(page.get_by_role("heading", name="What can we pamper you with today?")).to_be_visible()
+            expect(page.locator(".bk-item.chosen")).to_contain_text("Spa pedicure")
+            page.get_by_role("button", name="Choose a time").click()
+            expect(page.get_by_role("heading", name="When shall we expect you?")).to_be_visible(timeout=15000)
+            page.locator(".visit-plan-option").first.click()
+            expect(page.get_by_role("heading", name="Your details")).to_be_visible(timeout=15000)
+            page.get_by_label("Full name").fill("Grace Visitor")
+            page.get_by_label("Phone").fill("33 5555 7788")
+            page.get_by_role("button", name="Book my appointment").click()
+            page.wait_for_url(re.compile(r"/en/appointment/manage"), timeout=20000)
+            expect(page.get_by_test_id("status-banner")).to_contain_text(re.compile(r"Appointment confirmed|Booking received"), timeout=15000)
+            expect(page.get_by_test_id("visit-lines")).to_contain_text("Spa pedicure")
+            assert sql("select a.language from \"Appointment\" a join \"Customer\" c on c.id = a.\"customerId\" where c.\"phoneE164\" = '+523355557788'") == "en"
+            message = sql("select n.message from \"NotificationOutbox\" n join \"Appointment\" a on a.id = n.\"appointmentId\" join \"Customer\" c on c.id = a.\"customerId\" where c.\"phoneE164\" = '+523355557788' order by n.\"createdAt\" limit 1")
+            assert message.startswith("Hi Grace,") and "Spa pedicure" in message and "/en/appointment/manage" in message, message
+            # Switching back keeps her on the same page, in Spanish.
+            page.goto(f"{BASE}/en/servicios")
+            page.get_by_role("link", name="ES, Español").first.click()
+            expect(page).to_have_url(re.compile(r"/servicios$"))
+            expect(page.get_by_role("heading", level=1)).to_have_text("Servicios y precios")
+            ctx.close()
         _()
 
         slots_ctx.close()

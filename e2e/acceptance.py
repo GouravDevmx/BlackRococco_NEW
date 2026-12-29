@@ -419,7 +419,7 @@ with sync_playwright() as p:
         visitor = phone_page("no-accounts")
         visitor.goto(f"{BASE}/")
         visitor.get_by_role("button", name="Abrir menú").click()
-        expect(visitor.locator("#mobile-menu nav a")).to_have_text(["Servicios", "Galería", "Mi cita"])
+        expect(visitor.locator("#mobile-menu nav a")).to_have_text(["Inicio", "Servicios", "Galería", "Mi cita"])
         visitor.goto(f"{BASE}/customer")
         expect(visitor.get_by_role("heading", name="Mi cuenta llega muy pronto")).to_be_visible()
         visitor.context.close()

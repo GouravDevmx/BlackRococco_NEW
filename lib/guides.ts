@@ -1,3 +1,4 @@
+import { guidesEnglish } from "./guides-en";
 /**
  * 1.19: short guides that answer what people search before booking ("¿qué es la manicura
  * rusa?", "gelish o acrílico", "cómo cuidar el gelish"). General, accurate advice: nothing here
@@ -177,4 +178,10 @@ export function servicesForGuide<T extends { name: string }>(guide: Guide, servi
 export function guidesForService(name: string) {
   const folded = fold(name);
   return guides.filter((guide) => guide.serviceWords.some((word) => folded.includes(word)));
+}
+
+/** 1.20: the text of a guide in the page's language (Spanish when there is no English). */
+export function guideText(guide: Guide, lang: "es" | "en") {
+  const english = lang === "en" ? guidesEnglish[guide.slug] : undefined;
+  return english ?? { title: guide.title, description: guide.description, intro: guide.intro, sections: guide.sections, faq: guide.faq };
 }

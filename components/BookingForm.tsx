@@ -7,7 +7,8 @@ import { bestBundleOffer, extraMinutes } from "@/lib/booking/upsell";
 import { sameVisit, type VisitRef } from "@/lib/booking/visit-match";
 import { depositFor, visitMinutes, type DepositRule } from "@/lib/booking/pricing";
 import { formatMoney } from "@/lib/format-money";
-import { cancellationWindow, CHANGE_POLICY } from "@/lib/policy-copy";
+import { cancellationWindow, changePolicy } from "@/lib/policy-copy";
+import { useI18n } from "@/components/LangProvider";
 import { categoryServices, type BookingExtra, type CatalogBundle, type CatalogCategory, type CatalogPhoto, type CatalogService, type CatalogTechnician } from "@/lib/catalog-shape";
 import { userMessage } from "@/lib/user-message";
 import { BODY_AREA_LABELS } from "@/lib/catalog";
@@ -25,6 +26,7 @@ type Quote = { version: string; totalCents: number; depositCents: number; balanc
 type ApiError = { error?: string; code?: string };
 type DayKind = "duo" | "sequential" | "open" | "full" | "closed";
 // 1.17.1 (GS, 28 Dec: booking on phones is confusing): a day either has times or it doesn't.
+// (Spanish keys; shown through t() so English pages say "Full" / "Closed".)
 const FULL_LABELS: Partial<Record<DayKind, string>> = { full: "Lleno", closed: "Cerrado" };
 type Step = "service" | "time" | "details";
 const STEP_ORDER: Step[] = ["service", "time", "details"];
@@ -138,6 +140,9 @@ export default function BookingForm({
   const [availability, setAvailability] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [availabilityRetry, setAvailabilityRetry] = useState(0);
   const [selectedPlanId, setSelectedPlanId] = useState("");
+  // 1.20 (GS): reading a service's full description never selects it.
+  const [openInfo, setOpenInfo] = useState<string[]>([]);
+  const toggleInfo = (id: string) => setOpenInfo((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
   const [holdingPlanId, setHoldingPlanId] = useState("");
   const [quote, setQuote] = useState<Quote | null>(null);
   // The token of the hold behind the selected time. Each selection gets its own token,
@@ -168,9 +173,12 @@ export default function BookingForm({
   const activeToken = useRef("");
 
   const money = useCallback((cents: number) => formatMoney(cents, settings.locale, settings.currency), [settings.locale, settings.currency]);
-  const timeOf = (value: string) => new Intl.DateTimeFormat(settings.locale, { timeZone: settings.timezone, hour: "numeric", minute: "2-digit" }).format(new Date(value));
-  const longDay = (value: string) => new Intl.DateTimeFormat(settings.locale, { timeZone: settings.timezone, weekday: "long", day: "numeric", month: "long" }).format(new Date(value));
-  const dayLabel = (local: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(settings.locale, { timeZone: "UTC", ...options }).format(new Date(`${local}T12:00:00Z`));
+  // 1.20: the page's language for words and dates (money keeps the salon's format).
+  const { t, lang, lp } = useI18n();
+  const dateLocale = lang === "en" ? "en-US" : settings.locale;
+  const timeOf = (value: string) => new Intl.DateTimeFormat(dateLocale, { timeZone: settings.timezone, hour: "numeric", minute: "2-digit" }).format(new Date(value));
+  const longDay = (value: string) => new Intl.DateTimeFormat(dateLocale, { timeZone: settings.timezone, weekday: "long", day: "numeric", month: "long" }).format(new Date(value));
+  const dayLabel = (local: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(dateLocale, { timeZone: "UTC", ...options }).format(new Date(`${local}T12:00:00Z`));
 
   const chosenBundles = bundleIds.map((id) => bundleById.get(id)!).filter(Boolean);
   const inBundle = new Map(chosenBundles.flatMap((bundle) => bundle.serviceIds.map((id) => [id, bundle] as const)));
@@ -201,8 +209,8 @@ export default function BookingForm({
   const parts = [...new Set([...lineServices].sort((a, b) => a.categoryOrder - b.categoryOrder).map((service) => service.groupKey))];
   // "Manos", "Pies", or the category name for another area (Cabello…).
   const partName = (groupKey: string) => {
-    if (groupKey === "area:HANDS") return BODY_AREA_LABELS.HANDS;
-    if (groupKey === "area:FEET") return BODY_AREA_LABELS.FEET;
+    if (groupKey === "area:HANDS") return t(BODY_AREA_LABELS.HANDS);
+    if (groupKey === "area:FEET") return t(BODY_AREA_LABELS.FEET);
     const service = lineServices.find((item) => item.groupKey === groupKey);
     return categories.find((category) => category.id === service?.categoryId)?.name ?? "";
   };
@@ -322,14 +330,14 @@ export default function BookingForm({
         cache: "no-store",
       }).then(async (response) => {
         const data = await responseJson<{ plans?: Plan[]; nextDates?: string[]; date?: string; advancedFrom?: string; utilization?: number } & ApiError>(response);
-        if (!response.ok) throw new ServerMessage(data.error || "No pudimos consultar los horarios en este momento.");
+        if (!response.ok) throw new ServerMessage(data.error || t("No pudimos consultar los horarios en este momento."));
         if (version !== requestVersion.current) return;
         if (data.advancedFrom && data.date && data.plans?.length && !dateChosen.current) {
           // Today is full or closed: the server already sent the first day with times.
           dateChosen.current = true;
           jumped.current = true;
-          const next = new Intl.DateTimeFormat(settings.locale, { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${data.date}T12:00:00Z`));
-          setNotice(`${day === today ? "Hoy ya no quedan horarios" : "Ese día no hay horarios"}: te mostramos el ${next}.`);
+          const next = new Intl.DateTimeFormat(dateLocale, { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${data.date}T12:00:00Z`));
+          setNotice(day === today ? t("Hoy ya no quedan horarios: te mostramos el {day}.", { day: next }) : t("Ese día no hay horarios: te mostramos el {day}.", { day: next }));
           prefetched.current = { key: [encoded, technician, data.date, firstGroup].join("|"), plans: data.plans, utilization: data.utilization ?? 0 };
           setDateValue(data.date);
           return;
@@ -338,8 +346,8 @@ export default function BookingForm({
           // Today is full or closed: open the first day with times instead of an empty list.
           dateChosen.current = true;
           jumped.current = true;
-          const next = new Intl.DateTimeFormat(settings.locale, { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${data.nextDates[0]}T12:00:00Z`));
-          setNotice(`${day === today ? "Hoy ya no quedan horarios" : "Ese día no hay horarios"}: te mostramos el ${next}.`);
+          const next = new Intl.DateTimeFormat(dateLocale, { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${data.nextDates[0]}T12:00:00Z`));
+          setNotice(day === today ? t("Hoy ya no quedan horarios: te mostramos el {day}.", { day: next }) : t("Ese día no hay horarios: te mostramos el {day}.", { day: next }));
           setDateValue(data.nextDates[0]);
           return;
         }
@@ -347,11 +355,11 @@ export default function BookingForm({
       }).catch((reason: unknown) => {
         if (controller.signal.aborted || version !== requestVersion.current) return;
         setAvailability("error");
-        setError(reason instanceof ServerMessage ? reason.message : "No pudimos consultar los horarios. Revisa tu conexión e intenta de nuevo.");
+        setError(reason instanceof ServerMessage ? reason.message : t("No pudimos consultar los horarios. Revisa tu conexión e intenta de nuevo."));
       });
     });
     return () => controller.abort();
-  }, [requestKey, releaseHold, clearSelection, availabilityRetry, services, settings.locale, today]);
+  }, [requestKey, releaseHold, clearSelection, availabilityRetry, services, dateLocale, today, t]);
 
   // The same services and specialist for any day: what each day of the strip looks like.
   const dotsKey = requestKey ? requestKey.split("|").filter((_, index) => index !== 2).join("|") : "";
@@ -412,11 +420,11 @@ export default function BookingForm({
         body: JSON.stringify({ name: name.trim(), phone, date, serviceIds: lines.map((line) => line.serviceId), technicianId: chosenTechnician || null }),
       });
       const data = await responseJson<ApiError>(response);
-      if (!response.ok) throw new ServerMessage(data.error || "No pudimos apuntarte. Intenta de nuevo.");
+      if (!response.ok) throw new ServerMessage(data.error || t("No pudimos apuntarte. Intenta de nuevo."));
       setWaitDone((current) => [...current, date]);
       setWaitOpen(false);
     } catch (reason) {
-      setWaitError(reason instanceof ServerMessage ? reason.message : "No pudimos apuntarte. Revisa tu conexión e intenta de nuevo.");
+      setWaitError(reason instanceof ServerMessage ? reason.message : t("No pudimos apuntarte. Revisa tu conexión e intenta de nuevo."));
     } finally {
       setWaitSending(false);
     }
@@ -435,11 +443,11 @@ export default function BookingForm({
       setClock(now);
       if (now >= expiresAt) {
         activeToken.current = ""; clearSelection(); showStep("time");
-        setError("El tiempo para completar la reserva terminó. Elige de nuevo tu horario.");
+        setError(t("El tiempo para completar la reserva terminó. Elige de nuevo tu horario."));
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [heldQuote, clearSelection]);
+  }, [heldQuote, clearSelection, t]);
 
   // Back and Forward only land on a step that still makes sense (no time held → no "Tus datos").
   const chosenCount = lines.length;
@@ -475,7 +483,7 @@ export default function BookingForm({
   function toggleService(id: string) {
     setError("");
     if (inBundle.has(id)) return;
-    if (!serviceIds.includes(id) && lines.length >= MAX_SERVICES) { setError(`Puedes reservar hasta ${MAX_SERVICES} servicios en una visita.`); return; }
+    if (!serviceIds.includes(id) && lines.length >= MAX_SERVICES) { setError(t("Puedes reservar hasta {n} servicios en una visita.", { n: MAX_SERVICES })); return; }
     setServiceIds((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
   }
 
@@ -495,10 +503,10 @@ export default function BookingForm({
     setError("");
     if (bundleIds.includes(bundle.id)) { setBundleIds((current) => current.filter((id) => id !== bundle.id)); return; }
     if (chosenBundles.some((other) => other.serviceIds.some((id) => bundle.serviceIds.includes(id)))) {
-      setError("Ese paquete repite un servicio de otro paquete que ya elegiste."); return;
+      setError(t("Ese paquete repite un servicio de otro paquete que ya elegiste.")); return;
     }
     const others = lines.filter((line) => !bundle.serviceIds.includes(line.serviceId)).length;
-    if (others + bundle.serviceIds.length > MAX_SERVICES) { setError(`Puedes reservar hasta ${MAX_SERVICES} servicios en una visita.`); return; }
+    if (others + bundle.serviceIds.length > MAX_SERVICES) { setError(t("Puedes reservar hasta {n} servicios en una visita.", { n: MAX_SERVICES })); return; }
     // A service already chosen on its own now comes inside the bundle.
     setServiceIds((current) => current.filter((id) => !bundle.serviceIds.includes(id)));
     setBundleIds((current) => [...current, bundle.id]);
@@ -535,11 +543,11 @@ export default function BookingForm({
       if (!response.ok || !data.quote) {
         // Only a time the server rejected is removed from the list; a dropped connection or a busy server is not.
         if (response.status >= 400 && response.status < 500 && response.status !== 429) setPlans((current) => current.filter((item) => item.id !== plan.id));
-        throw new ServerMessage(data.error || "Ese horario ya no está disponible.");
+        throw new ServerMessage(data.error || t("Ese horario ya no está disponible."));
       }
       if (!sameVisit(data.quote, visitOf(plan))) {
         releaseToken(token);
-        throw new ServerMessage("No pudimos apartar ese horario. Elígelo de nuevo.");
+        throw new ServerMessage(t("No pudimos apartar ese horario. Elígelo de nuevo."));
       }
       setClock(nowMs()); setSelectedPlanId(plan.id); setQuote(data.quote); setHeldToken(token);
       idempotencyKey.current = crypto.randomUUID();
@@ -549,7 +557,7 @@ export default function BookingForm({
       inFlight.current.delete(token);
       if (seq !== selectionSeq.current) return;
       if (activeToken.current === token) activeToken.current = "";
-      setError(reason instanceof ServerMessage ? reason.message : "No pudimos apartar ese horario. Revisa tu conexión e intenta de nuevo.");
+      setError(reason instanceof ServerMessage ? reason.message : t("No pudimos apartar ese horario. Revisa tu conexión e intenta de nuevo."));
     } finally {
       if (seq === selectionSeq.current) setHoldingPlanId("");
     }
@@ -557,9 +565,9 @@ export default function BookingForm({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!selectedPlan || !heldQuote || !heldToken) { showStep("time"); setError("Elige un horario antes de continuar."); return; }
+    if (!selectedPlan || !heldQuote || !heldToken) { showStep("time"); setError(t("Elige un horario antes de continuar.")); return; }
     if (phoneDigits.length < 10) {
-      setError("Escribe tu teléfono completo, a 10 dígitos.");
+      setError(t("Escribe tu teléfono completo, a 10 dígitos."));
       // The message under the field is where she is looking: take her there.
       const field = (event.currentTarget as HTMLFormElement).elements.namedItem("phone");
       if (field instanceof HTMLInputElement) field.focus();
@@ -583,35 +591,35 @@ export default function BookingForm({
       const data = await responseJson<{ managePath?: string } & ApiError>(response);
       if (data.code === "QUOTE_CHANGED") {
         // Nothing was booked: hold the same time again to show the new total.
-        setNotice("El precio de tu visita cambió. Revisa el nuevo total y confirma de nuevo.");
+        setNotice(t("El precio de tu visita cambió. Revisa el nuevo total y confirma de nuevo."));
         setSubmitting(false);
         await selectPlan(selectedPlan);
         return;
       }
       if (data.code && SLOT_GONE_CODES.has(data.code)) {
         releaseHold(); clearSelection(); showStep("time"); setSubmitting(false);
-        setError(data.code === "HOLD_EXPIRED" ? "Tu horario apartado venció. Elige de nuevo; tus datos se conservan." : "Ese horario acaba de ocuparse. Elige otro; tus datos se conservan.");
+        setError(data.code === "HOLD_EXPIRED" ? t("Tu horario apartado venció. Elige de nuevo; tus datos se conservan.") : t("Ese horario acaba de ocuparse. Elige otro; tus datos se conservan."));
         return;
       }
-      if (!response.ok || !data.managePath) throw new Error(data.error || "No fue posible crear la cita.");
+      if (!response.ok || !data.managePath) throw new Error(data.error || t("No fue posible crear la cita."));
       activeToken.current = "";
       // Replace, so Back from the confirmation never returns to this filled-in form.
-      window.location.replace(data.managePath);
+      window.location.replace(lp(data.managePath));
     } catch (reason) {
-      setError(userMessage(reason, "No fue posible crear la cita.")); setSubmitting(false);
+      setError(userMessage(reason, t("No fue posible crear la cita."))); setSubmitting(false);
     }
   }
 
   if (!categories.length) {
-    return <div className="bk-empty"><h2>Las reservas abren muy pronto</h2><p>Estamos preparando nuestro menú de servicios.</p></div>;
+    return <div className="bk-empty"><h2>{t("Las reservas abren muy pronto")}</h2><p>{t("Estamos preparando nuestro menú de servicios.")}</p></div>;
   }
 
   const showingBundles = categoryId === BUNDLES_TAB && bundles.length > 0;
   const category = categories.find((item) => item.id === categoryId) || categories[0];
   const tabs = [...categories.map((item) => ({ id: item.id, name: item.name, chosen: categoryServices(item).filter((service) => serviceIds.includes(service.id) && !inBundle.has(service.id)).length })),
-    ...(bundles.length ? [{ id: BUNDLES_TAB, name: "Paquetes", chosen: bundleIds.length }] : [])];
+    ...(bundles.length ? [{ id: BUNDLES_TAB, name: t("Paquetes"), chosen: bundleIds.length }] : [])];
   const activeTab = showingBundles ? BUNDLES_TAB : category.id;
-  const extraLabel = (extra: BookingExtra) => [extra.priceCents ? `+${money(extra.priceCents)}` : "Sin costo", extra.durationMinutes ? `+${minutes(extra.durationMinutes)}` : ""].filter(Boolean).join(", ");
+  const extraLabel = (extra: BookingExtra) => [extra.priceCents ? `+${money(extra.priceCents)}` : t("Sin costo"), extra.durationMinutes ? `+${minutes(extra.durationMinutes)}` : ""].filter(Boolean).join(", ");
   // Checkboxes, Uber Eats style: right under a chosen service, what can go with it.
   const extraChoices = (line: { serviceId: string; bundleId: string | null; extraIds: string[] }, legend: string) => {
     const offered = offeredWith(line.serviceId);
@@ -631,7 +639,7 @@ export default function BookingForm({
   };
   const visitChoices = () => (
     <fieldset className="bk-extras" key="visit">
-      <legend>Para toda tu visita</legend>
+      <legend>{t("Para toda tu visita")}</legend>
       {visitWide.map((extra) => (
         <label className="bk-extra" key={extra.id}>
           <input type="checkbox" checked={chosenVisitExtras.includes(extra.id)} disabled={!lines.length} onChange={() => toggleVisitExtra(extra.id)} data-extra={extra.id} />
@@ -654,7 +662,7 @@ export default function BookingForm({
   const fitsAlongside = (service: CatalogService) => lines.length > 0 && !parts.includes(service.groupKey) && extraMinutes(lineServices, service) === 0;
   const sideCategory = lines.length ? categories.find((item) => !parts.includes(item.id) && categoryServices(item).some((service) => !inBundle.has(service.id) && fitsAlongside(service))) : undefined;
   const savedCents = chosenBundles.reduce((total, bundle) => total + Math.max(0, bundle.regularPriceCents - bundle.priceCents), 0);
-  const nameList = (ids: string[]) => ids.map((id) => services.get(id)?.name).filter(Boolean).join(" y ");
+  const nameList = (ids: string[]) => ids.map((id) => services.get(id)?.name).filter(Boolean).join(t(" y "));
   function openCategory(id: string) {
     setCategoryId(id);
     panelRef.current?.scrollIntoView({ block: "start" });
@@ -664,9 +672,9 @@ export default function BookingForm({
     const bundled = inBundle.get(service.id);
     const cover = service.photos[0];
     return (
-      <li className={`bk-item ${chosen || bundled ? "chosen" : ""}`} key={service.id}>
+      <li className={`bk-item ${chosen || bundled ? "chosen" : ""} ${openInfo.includes(service.id) ? "info-open" : ""}`} key={service.id}>
         {cover ? (
-          <button type="button" className="bk-thumb" onClick={() => setLightbox({ photos: service.photos, label: service.name, index: 0 })} aria-label={`Ver ${service.photos.length === 1 ? "la foto" : `las ${service.photos.length} fotos`} de ${service.name}`}>
+          <button type="button" className="bk-thumb" onClick={() => setLightbox({ photos: service.photos, label: service.name, index: 0 })} aria-label={service.photos.length === 1 ? t("Ver la foto de {name}", { name: service.name }) : t("Ver las {n} fotos de {name}", { n: service.photos.length, name: service.name })}>
             <img src={cover.url} alt="" width={cover.width} height={cover.height} loading="lazy" />
             {service.photos.length > 1 ? <span>{service.photos.length}</span> : null}
           </button>
@@ -678,15 +686,20 @@ export default function BookingForm({
             <span className="bk-facts"><span>{minutes(service.durationMinutes)}</span><b>{money(service.priceCents)}</b></span>
             {popular.has(service.id) || (!chosen && !bundled && fitsAlongside(service)) ? (
               <span className="bk-tags">
-                {popular.has(service.id) ? <em className="bk-tag">Lo más pedido</em> : null}
-                {!chosen && !bundled && fitsAlongside(service) ? <em className="bk-tag fits">Sin tiempo extra</em> : null}
+                {popular.has(service.id) ? <em className="bk-tag">{t("Lo más pedido")}</em> : null}
+                {!chosen && !bundled && fitsAlongside(service) ? <em className="bk-tag fits">{t("Sin tiempo extra")}</em> : null}
               </span>
             ) : null}
-            {bundled ? <small className="bk-deposit-note">Incluido en tu paquete {bundled.name}</small> : null}
+            {bundled ? <small className="bk-deposit-note">{t("Incluido en tu paquete {name}", { name: bundled.name })}</small> : null}
           </span>
           <span className="bk-check" aria-hidden="true">{chosen || bundled ? "✓" : "+"}</span>
         </button>
-        {chosen ? extraChoices(lines.find((line) => line.serviceId === service.id && !line.bundleId)!, `Agrega a tu ${service.name}`) : null}
+        {service.description && service.description.length > 70 ? (
+          <button type="button" className="text-button bk-info" aria-expanded={openInfo.includes(service.id)} onClick={() => toggleInfo(service.id)}>
+            {openInfo.includes(service.id) ? t("Ocultar detalles") : t("Ver detalles")}<span className="sr-only">: {service.name}</span>
+          </button>
+        ) : null}
+        {chosen ? extraChoices(lines.find((line) => line.serviceId === service.id && !line.bundleId)!, t("Agrega a tu {name}", { name: service.name })) : null}
         {chosen && visitWide.length && isFirst({ serviceId: service.id, bundleId: null }) ? visitChoices() : null}
       </li>
     );
@@ -697,9 +710,9 @@ export default function BookingForm({
     const names = bundle.serviceIds.map((id) => services.get(id)?.name).filter(Boolean).join(" + ");
     const saving = bundle.regularPriceCents - bundle.priceCents;
     return (
-      <li className={`bk-item ${chosen ? "chosen" : ""}`} key={bundle.id}>
+      <li className={`bk-item ${chosen ? "chosen" : ""} ${openInfo.includes(bundle.id) ? "info-open" : ""}`} key={bundle.id}>
         {cover ? (
-          <button type="button" className="bk-thumb" onClick={() => setLightbox({ photos: bundle.photos, label: bundle.name, index: 0 })} aria-label={`Ver fotos de ${bundle.name}`}>
+          <button type="button" className="bk-thumb" onClick={() => setLightbox({ photos: bundle.photos, label: bundle.name, index: 0 })} aria-label={t("Ver fotos de {name}", { name: bundle.name })}>
             <img src={cover.url} alt="" width={cover.width} height={cover.height} loading="lazy" />
             {bundle.photos.length > 1 ? <span>{bundle.photos.length}</span> : null}
           </button>
@@ -708,52 +721,57 @@ export default function BookingForm({
           <span className="bk-pick-text">
             <strong>{bundle.name}</strong>
             <small>{bundle.description || names}</small>
-            {bundle.description ? <small className="bk-includes">Incluye {names}</small> : null}
+            {bundle.description ? <small className="bk-includes">{t("Incluye {names}", { names })}</small> : null}
             <span className="bk-facts"><span>{minutes(bundle.durationMinutes)}</span><b>{money(bundle.priceCents)}</b>{saving > 0 ? <s>{money(bundle.regularPriceCents)}</s> : null}</span>
           </span>
           <span className="bk-check" aria-hidden="true">{chosen ? "✓" : "+"}</span>
         </button>
-        {chosen ? lines.filter((line) => line.bundleId === bundle.id).map((line) => extraChoices(line, `Agrega a ${services.get(line.serviceId)?.name ?? "este servicio"}`)) : null}
+        {(bundle.description || names).length > 70 ? (
+          <button type="button" className="text-button bk-info" aria-expanded={openInfo.includes(bundle.id)} onClick={() => toggleInfo(bundle.id)}>
+            {openInfo.includes(bundle.id) ? t("Ocultar detalles") : t("Ver detalles")}<span className="sr-only">: {bundle.name}</span>
+          </button>
+        ) : null}
+        {chosen ? lines.filter((line) => line.bundleId === bundle.id).map((line) => extraChoices(line, t("Agrega a {name}", { name: services.get(line.serviceId)?.name ?? t("este servicio") }))) : null}
         {chosen && visitWide.length && firstLine?.bundleId === bundle.id ? visitChoices() : null}
       </li>
     );
   };
   const days = Array.from({ length: 21 }, (_, index) => addDays(today, index)).filter((day) => day <= maxDate);
-  const periods = [["Mañana", 0, 12], ["Tarde", 12, 17], ["Noche", 17, 24]] as const;
+  const periods = [[t("Mañana"), 0, 12, t("Horarios de la mañana")], [t("Tarde"), 12, 17, t("Horarios de la tarde")], [t("Noche"), 17, 24, t("Horarios de la noche")]] as const;
   const hourOf = (plan: Plan) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: settings.timezone, hour: "2-digit", hourCycle: "h23" }).format(new Date(plan.startAt)));
   const stepIndex = { service: 0, time: 1, details: 2 }[step];
   const minutes = (total: number) => (total < 60 ? `${total} min` : `${Math.floor(total / 60)} h${total % 60 ? ` ${total % 60} min` : ""}`);
 
   return (
     <form className="bk" onSubmit={submit}>
-      <ol className="bk-steps" aria-label="Pasos de tu reserva" ref={stepsRef}>
-        {["Servicio", "Horario", "Tus datos"].map((label, index) => (
+      <ol className="bk-steps" aria-label={t("Pasos de tu reserva")} ref={stepsRef}>
+        {[t("Servicio"), lang === "en" ? "Time" : "Horario", t("Tus datos")].map((label, index) => (
           <li key={label} aria-current={index === stepIndex ? "step" : undefined} className={index < stepIndex ? "done" : ""}>
             {index < stepIndex ? <button type="button" onClick={() => goTo((["service", "time", "details"] as const)[index])}>{label}</button> : <span>{label}</span>}
           </li>
         ))}
       </ol>
 
-      {error ? <p className="alert error" role="alert">{error}{availability === "error" ? <> <button type="button" className="text-button" onClick={() => setAvailabilityRetry((value) => value + 1)}>Reintentar</button></> : null}</p> : null}
+      {error ? <p className="alert error" role="alert">{error}{availability === "error" ? <> <button type="button" className="text-button" onClick={() => setAvailabilityRetry((value) => value + 1)}>{t("Reintentar")}</button></> : null}</p> : null}
       {notice && step === "time" ? <p className="notice notice-warm" role="status">{notice}</p> : null}
 
       <div className="bk-layout">
         <div className="bk-main">
           {step === "service" ? (
             <section className="bk-panel" ref={panelRef}>
-              <h2 className="bk-title bk-title-service">¿Qué te consentimos hoy?</h2>
+              <h2 className="bk-title bk-title-service">{t("¿Qué te consentimos hoy?")}</h2>
               {tabs.length > 1 ? (
-                <div className="bk-cats" role="tablist" aria-label="Categorías">
+                <div className="bk-cats" role="tablist" aria-label={t("Categorías")}>
                   {tabs.map((item) => (
                     <button type="button" role="tab" key={item.id} aria-selected={item.id === activeTab} onClick={() => setCategoryId(item.id)}>
-                      {item.name}{item.chosen ? <span className="bk-count" aria-label={`${item.chosen} elegido${item.chosen === 1 ? "" : "s"}`}>{item.chosen}</span> : null}
+                      {item.name}{item.chosen ? <span className="bk-count" aria-label={item.chosen === 1 ? t("1 elegido") : t("{n} elegidos", { n: item.chosen })}>{item.chosen}</span> : null}
                     </button>
                   ))}
                 </div>
               ) : null}
               {showingBundles ? (
                 <div className="bk-sub">
-                  <p className="bk-quiet">Servicios juntos a un precio especial. Manos y pies se hacen al mismo tiempo, con dos especialistas.</p>
+                  <p className="bk-quiet">{t("Servicios juntos a un precio especial. Manos y pies se hacen al mismo tiempo, con dos especialistas.")}</p>
                   <ul className="bk-list">{bundles.map(bundleRow)}</ul>
                 </div>
               ) : (
@@ -767,7 +785,7 @@ export default function BookingForm({
                   ))}
                   {category.services.length ? (
                     <div className="bk-sub">
-                      {category.subcategories.length ? <h3>Más servicios</h3> : null}
+                      {category.subcategories.length ? <h3>{t("Más servicios")}</h3> : null}
                       <ul className="bk-list">{category.services.map(serviceRow)}</ul>
                     </div>
                   ) : null}
@@ -778,20 +796,20 @@ export default function BookingForm({
 
           {step === "time" ? (
             <section className="bk-panel">
-              <h2 className="bk-title bk-title-time">¿Cuándo te esperamos?</h2>
+              <h2 className="bk-title bk-title-time">{t("¿Cuándo te esperamos?")}</h2>
               {specialists.length && (pickWho || chosenTechnician) ? (
                 <fieldset className="bk-field">
-                  <legend>{together ? `Con quién (${partName(parts[0])})` : "Con quién"}</legend>
-                  {together ? <p className="bk-quiet">{parts.slice(1).map(partName).join(" y ")} lo hace otra especialista al mismo tiempo.</p> : null}
+                  <legend>{together ? t("Con quién ({part})", { part: partName(parts[0]) }) : t("Con quién")}</legend>
+                  {together ? <p className="bk-quiet">{t("{parts} lo hace otra especialista al mismo tiempo.", { parts: parts.slice(1).map(partName).join(t(" y ")) })}</p> : null}
                   <div className="bk-chips bk-chips-row bk-who-chips">
-                    {[{ id: "", name: "Sin preferencia" }, ...specialists].map((technician) => (
+                    {[{ id: "", name: t("Sin preferencia") }, ...specialists].map((technician) => (
                       <button type="button" key={technician.id || "any"} aria-pressed={chosenTechnician === technician.id} onClick={() => setTechnicianId(technician.id)}>{technician.name}</button>
                     ))}
                   </div>
                 </fieldset>
               ) : null}
               <fieldset className="bk-field">
-                <legend>Qué día</legend>
+                <legend>{t("Qué día")}</legend>
                 <div className="bk-days">
                   {days.map((day) => {
                     const kind = dayKinds.key === dotsKey ? dayKinds.kinds[day] : undefined;
@@ -803,36 +821,36 @@ export default function BookingForm({
                       <button type="button" key={day} aria-pressed={date === day} onClick={() => setDate(day)} className={full ? "day-full" : few ? "day-few" : undefined} data-kind={kind}>
                         <small>{dayLabel(day, { weekday: "short" }).replace(".", "")}</small>
                         {/* The spoken name starts with the visible text ("sáb 26"), so voice control finds it, then adds the month. */}
-                        <strong>{dayLabel(day, { day: "numeric" })}</strong><span className="sr-only"> de {dayLabel(day, { month: "long" })}</span>
+                        <strong>{dayLabel(day, { day: "numeric" })}</strong><span className="sr-only">{lang === "en" ? " " : " de "}{dayLabel(day, { month: "long" })}</span>
                         {/* A dot means there are times; a full day says so in words. */}
-                        {full ? <em className="bk-day-full">{full}</em> : few ? <em className="bk-day-few">{few === 1 ? "queda 1" : `quedan ${few}`}</em> : <i className={`bk-dot ${kind ? "dot-open" : "dot-unknown"}`} aria-hidden="true" />}
+                        {full ? <em className="bk-day-full">{t(full)}</em> : few ? <em className="bk-day-few">{few === 1 ? t("queda 1") : t("quedan {n}", { n: few })}</em> : <i className={`bk-dot ${kind ? "dot-open" : "dot-unknown"}`} aria-hidden="true" />}
                       </button>
                     );
                   })}
                   {/* Any other day: the phone's own date picker, behind one button at the end of the row. */}
                   <label className={`bk-day-more ${days.includes(date) ? "" : "chosen"}`}>
-                    <small>{days.includes(date) ? "Más" : dayLabel(date, { weekday: "short" }).replace(".", "")}</small>
-                    <strong>{days.includes(date) ? "fechas" : `${dayLabel(date, { day: "numeric" })} ${dayLabel(date, { month: "short" }).replace(".", "")}`}</strong>
-                    <input type="date" aria-label="Otra fecha" min={today} max={maxDate} value={date}
+                    <small>{days.includes(date) ? t("Más") : dayLabel(date, { weekday: "short" }).replace(".", "")}</small>
+                    <strong>{days.includes(date) ? t("fechas") : `${dayLabel(date, { day: "numeric" })} ${dayLabel(date, { month: "short" }).replace(".", "")}`}</strong>
+                    <input type="date" aria-label={t("Otra fecha")} min={today} max={maxDate} value={date}
                       onClick={(event) => { try { event.currentTarget.showPicker?.(); } catch { /* the browser opens its own picker */ } }}
                       onChange={(event) => event.target.value && setDate(event.target.value)} />
                   </label>
                 </div>
               </fieldset>
               {specialists.length > 1 && !pickWho && !chosenTechnician ? (
-                <p className="bk-who-line"><button type="button" className="text-button" onClick={() => setPickWho(true)}>¿Prefieres a alguien?</button></p>
+                <p className="bk-who-line"><button type="button" className="text-button" onClick={() => setPickWho(true)}>{t("¿Prefieres a alguien?")}</button></p>
               ) : null}
               <div className="bk-field" aria-live="polite">
                 <p className="bk-legend">{dayLabel(date, { weekday: "long", day: "numeric", month: "long" })}</p>
                 {/* Said once, instead of "Ahorras 1 h" on every time. */}
                 {together && availability === "ready" && listedPlans.some((plan) => plan.mode !== "sequential") ? (
-                  <p className="bk-quiet bk-together-note">{parts.map(partName).join(" y ")} a la vez, con dos especialistas.</p>
+                  <p className="bk-quiet bk-together-note">{t("{parts} a la vez, con dos especialistas.", { parts: parts.map(partName).join(t(" y ")) })}</p>
                 ) : null}
                 {/* Real count of the times on screen: a short list is worth saying. */}
                 {availability === "ready" && shownPlans.length > 0 && shownPlans.length <= 4 ? (
-                  <p className="bk-scarce">{shownPlans.length === 1 ? "Solo queda 1 horario este día" : `Solo quedan ${shownPlans.length} horarios este día`}</p>
+                  <p className="bk-scarce">{shownPlans.length === 1 ? t("Solo queda 1 horario este día") : t("Solo quedan {n} horarios este día", { n: shownPlans.length })}</p>
                 ) : null}
-                {availability === "loading" ? <p className="bk-quiet"><span className="spinner" /> Buscando horarios…</p> : null}
+                {availability === "loading" ? <p className="bk-quiet"><span className="spinner" /> {t("Buscando horarios…")}</p> : null}
                 {(() => {
                   // NAIL-901 near miss: this day only fits one after the other; another day both at once.
                   if (availability !== "ready" || parts.length < 2 || dayKinds.key !== dotsKey || dayKinds.kinds[date] !== "sequential") return null;
@@ -840,42 +858,42 @@ export default function BookingForm({
                   if (!duoDay) return null;
                   return (
                     <p className="bk-near-miss" role="note">
-                      Este día van uno después de otro. A la vez, hay lugar el{" "}
+                      {t("Este día van uno después de otro. A la vez, hay lugar el")}{" "}
                       <button type="button" className="text-button" onClick={() => setDate(duoDay)}>{dayLabel(duoDay, { weekday: "long", day: "numeric", month: "short" })}</button>.
                     </p>
                   );
                 })()}
                 {availability === "ready" && !plans.length ? (
                   <div className="bk-none">
-                    <p>No quedan horarios este día{chosenTechnician ? ` con ${specialists.find((item) => item.id === chosenTechnician)?.name}` : ""}.</p>
+                    <p>{chosenTechnician ? t("No quedan horarios este día con {name}.", { name: specialists.find((item) => item.id === chosenTechnician)?.name ?? "" }) : t("No quedan horarios este día.")}</p>
                     {chosenTechnician && otherTimes.key === requestKey && otherTimes.count > 0 ? (
                       <p className="bk-near-miss">
-                        Con otra especialista sí {otherTimes.count === 1 ? "hay 1 horario" : `hay ${otherTimes.count} horarios`} este día.{" "}
-                        <button type="button" className="text-button" onClick={() => setTechnicianId("")}>Ver sin preferencia</button>
+                        {otherTimes.count === 1 ? t("Con otra especialista sí hay 1 horario este día.") : t("Con otra especialista sí hay {n} horarios este día.", { n: otherTimes.count })}{" "}
+                        <button type="button" className="text-button" onClick={() => setTechnicianId("")}>{t("Ver sin preferencia")}</button>
                       </p>
                     ) : null}
                     {nextDates.length ? (
                       <>
-                        <p className="bk-quiet">Próximos días con horario:</p>
+                        <p className="bk-quiet">{t("Próximos días con horario:")}</p>
                         <div className="bk-chips">{nextDates.map((day) => <button type="button" key={day} onClick={() => setDate(day)}>{dayLabel(day, { weekday: "long", day: "numeric", month: "short" })}</button>)}</div>
                       </>
-                    ) : <p className="bk-quiet">Prueba otra fecha o escríbenos y te buscamos un espacio.</p>}
+                    ) : <p className="bk-quiet">{t("Prueba otra fecha o escríbenos y te buscamos un espacio.")}</p>}
                   </div>
                 ) : null}
-                {periods.map(([label, from, to]) => {
+                {periods.map(([label, from, to, groupLabel]) => {
                   const group = listedPlans.filter((plan) => hourOf(plan) >= from && hourOf(plan) < to);
                   if (!group.length) return null;
                   return (
                     <div className="bk-period" key={label}>
                       <h3>{label}</h3>
-                      <div className="time-grid" role="group" aria-label={`Horarios de la ${label.toLowerCase()}`}>
+                      <div className="time-grid" role="group" aria-label={groupLabel}>
                         {group.map((plan) => (
                           <button type="button" key={plan.id} className={`visit-plan-option ${selectedPlanId === plan.id ? "selected" : ""}`} aria-pressed={selectedPlanId === plan.id} aria-busy={holdingPlanId === plan.id}
                             data-start={plan.startAt} data-technicians={plan.items.map((item) => item.technicianId).join(",")} onClick={() => selectPlan(plan)} disabled={holdingPlanId === plan.id}>
                             <strong>{timeOf(plan.startAt)}</strong>
-                            <small>{holdingPlanId === plan.id ? "Apartando…" : `hasta ${timeOf(plan.endAt)}`}</small>
+                            <small>{holdingPlanId === plan.id ? t("Apartando…") : t("hasta {time}", { time: timeOf(plan.endAt) })}</small>
                             {plan.visitDurationMinutes > shortestVisit ? <em className="plan-length">{minutes(plan.visitDurationMinutes)}</em> : null}
-                            {plan.mode === "sequential" ? <em className="plan-sequence">Uno después de otro</em> : null}
+                            {plan.mode === "sequential" ? <em className="plan-sequence">{t("Uno después de otro")}</em> : null}
                           </button>
                         ))}
                       </div>
@@ -883,47 +901,47 @@ export default function BookingForm({
                   );
                 })}
                 {hidingGaps ? (
-                  <button type="button" className="text-button more-times" onClick={() => setAllTimes(true)}>{shownPlans.length - tightPlans.length === 1 ? "Ver 1 horario más" : `Ver ${shownPlans.length - tightPlans.length} horarios más`}</button>
+                  <button type="button" className="text-button more-times" onClick={() => setAllTimes(true)}>{shownPlans.length - tightPlans.length === 1 ? t("Ver 1 horario más") : t("Ver {n} horarios más", { n: shownPlans.length - tightPlans.length })}</button>
                 ) : null}
                 {/* NAIL-503: if a time opens this day, the studio writes to her on WhatsApp. */}
                 {availability === "ready" && lines.length ? (
                   waitDone.includes(date) ? (
-                    <p className="bk-wait-done" role="status">Listo: si se libera un horario el {dayLabel(date, { weekday: "long", day: "numeric" })}, te escribimos por WhatsApp.</p>
+                    <p className="bk-wait-done" role="status">{t("Listo: si se libera un horario el {day}, te escribimos por WhatsApp.", { day: dayLabel(date, { weekday: "long", day: "numeric" }) })}</p>
                   ) : waitOpen ? (
-                    <div className="bk-wait" role="group" aria-label="Avisarme si se libera un horario"
+                    <div className="bk-wait" role="group" aria-label={t("Avisarme si se libera un horario")}
                       onKeyDown={(event) => { if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") { event.preventDefault(); void joinWaitlist(); } }}>
-                      <p><strong>Te avisamos si se libera un horario</strong> el {dayLabel(date, { weekday: "long", day: "numeric", month: "long" })}.</p>
-                      <label>Nombre<input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" minLength={2} maxLength={120} /></label>
+                      <p><strong>{t("Te avisamos si se libera un horario")}</strong> {t("el {day}.", { day: dayLabel(date, { weekday: "long", day: "numeric", month: "long" }) })}</p>
+                      <label>{t("Nombre")}<input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" minLength={2} maxLength={120} /></label>
                       <label>WhatsApp<input value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" autoComplete="tel" placeholder="33 1234 5678" /></label>
                       {waitError ? <p className="form-error" role="alert">{waitError}</p> : null}
                       <div className="bk-wait-actions">
-                        <button type="button" className="button small" onClick={() => void joinWaitlist()} disabled={waitSending || phone.replace(/\D/g, "").length < 10 || name.trim().length < 2}>{waitSending ? "Guardando…" : "Avísame"}</button>
-                        <button type="button" className="text-button" onClick={() => setWaitOpen(false)}>Ahora no</button>
+                        <button type="button" className="button small" onClick={() => void joinWaitlist()} disabled={waitSending || phone.replace(/\D/g, "").length < 10 || name.trim().length < 2}>{waitSending ? t("Guardando…") : t("Avísame")}</button>
+                        <button type="button" className="text-button" onClick={() => setWaitOpen(false)}>{t("Ahora no")}</button>
                       </div>
                     </div>
                   ) : (
                     <button type="button" className="text-button bk-wait-open" onClick={() => setWaitOpen(true)}>
-                      {plans.length ? "¿No está tu hora? Avísame si se libera" : "Avísame si se libera un horario este día"}
+                      {plans.length ? t("¿No está tu hora? Avísame si se libera") : t("Avísame si se libera un horario este día")}
                     </button>
                   )
                 ) : null}
               </div>
-              {heldQuote ? <p className="hold-banner" role="status">Apartamos este horario para ti por {Math.floor(holdSeconds / 60)}:{String(holdSeconds % 60).padStart(2, "0")} min.</p> : null}
+              {heldQuote ? <p className="hold-banner" role="status">{t("Apartamos este horario para ti por {time} min.", { time: `${Math.floor(holdSeconds / 60)}:${String(holdSeconds % 60).padStart(2, "0")}` })}</p> : null}
             </section>
           ) : null}
 
           {step === "details" && selectedPlan && heldQuote ? (
             <section className="bk-panel bk-details">
-              <h2 className="bk-title bk-title-details">Tus datos</h2>
-              <section className="bk-review price-summary" aria-label="Resumen de tu visita">
+              <h2 className="bk-title bk-title-details">{t("Tus datos")}</h2>
+              <section className="bk-review price-summary" aria-label={t("Resumen de tu visita")}>
                 <div className="bk-review-head">
                   <p className="summary-when" data-testid="summary-when" data-start={heldQuote.items[0]?.startAt}>{longDay(selectedPlan.startAt)}<span>{timeOf(selectedPlan.startAt)} – {timeOf(selectedPlan.endAt)}</span></p>
-                  <button type="button" className="text-button" onClick={() => goTo("time")}>Cambiar horario</button>
+                  <button type="button" className="text-button" onClick={() => goTo("time")}>{t("Cambiar horario")}</button>
                 </div>
                 <dl>
                   {chosenBundles.map((bundle) => (
                     <div key={bundle.id}>
-                      <dt>Paquete {bundle.name}
+                      <dt>{t("Paquete {name}", { name: bundle.name })}
                         <small>{selectedPlan.items.filter((item) => item.bundleId === bundle.id).map((item) => item.serviceName).join(" + ")}</small>
                       </dt>
                       <dd>{money(bundle.priceCents)}</dd>
@@ -933,78 +951,78 @@ export default function BookingForm({
                     <div key={item.position}><dt>{item.serviceName}</dt><dd>{money(item.priceCents - extrasOf(item).reduce((sum, extra) => sum + extra.priceCents, 0))}</dd></div>
                   ))}
                   {selectedPlan.items.flatMap((item) => extrasOf(item).map((extra) => (
-                    <div key={`${item.position}-${extra.id}`} className="bk-review-extra" data-testid="summary-extra"><dt>+ {extra.name}<small>{extra.wholeVisit ? "para tu visita" : `con ${item.serviceName}`}{extra.durationMinutes ? `, ${minutes(extra.durationMinutes)}` : ""}</small></dt><dd>{extra.priceCents ? money(extra.priceCents) : "Sin costo"}</dd></div>
+                    <div key={`${item.position}-${extra.id}`} className="bk-review-extra" data-testid="summary-extra"><dt>+ {extra.name}<small>{extra.wholeVisit ? t("para tu visita") : t("con {name}", { name: item.serviceName })}{extra.durationMinutes ? `, ${minutes(extra.durationMinutes)}` : ""}</small></dt><dd>{extra.priceCents ? money(extra.priceCents) : t("Sin costo")}</dd></div>
                   )))}
-                  <div className="total"><dt>Total<small>lo pagas en el salón</small></dt><dd data-testid="final-total">{money(heldQuote.totalCents)}</dd></div>
+                  <div className="total"><dt>{t("Total")}<small>{t("lo pagas en el salón")}</small></dt><dd data-testid="final-total">{money(heldQuote.totalCents)}</dd></div>
                   {heldQuote.depositCents > 0 ? (
-                    <div className="due-now"><dt>Anticipo para confirmar</dt><dd data-testid="deposit-due">{money(heldQuote.depositCents)}</dd></div>
+                    <div className="due-now"><dt>{t("Anticipo para confirmar")}</dt><dd data-testid="deposit-due">{money(heldQuote.depositCents)}</dd></div>
                   ) : null}
                 </dl>
                 <p className="bk-quiet">{heldQuote.depositCents > 0
-                  ? `Se confirma al recibir el anticipo; tienes ${settings.paymentHoldMinutes} min para enviarlo.`
-                  : "Se confirma al reservar."}</p>
+                  ? t("Se confirma al recibir el anticipo; tienes {n} min para enviarlo.", { n: settings.paymentHoldMinutes })
+                  : t("Se confirma al reservar.")}</p>
               </section>
               <div className="field-grid">
-                <label>Nombre completo<input name="name" value={name} onChange={(event) => setName(event.target.value)} required minLength={2} maxLength={100} autoComplete="name" /></label>
-                <label>Teléfono<input name="phone" aria-label="Teléfono" value={phone} onChange={(event) => setPhone(event.target.value)} required minLength={10} maxLength={30} inputMode="tel" autoComplete="tel" placeholder="33 1234 5678" aria-invalid={phoneIncomplete || undefined} aria-describedby="phone-hint" />
+                <label>{t("Nombre completo")}<input name="name" value={name} onChange={(event) => setName(event.target.value)} required minLength={2} maxLength={100} autoComplete="name" /></label>
+                <label>{t("Teléfono")}<input name="phone" aria-label={t("Teléfono")} value={phone} onChange={(event) => setPhone(event.target.value)} required minLength={10} maxLength={30} inputMode="tel" autoComplete="tel" placeholder="33 1234 5678" aria-invalid={phoneIncomplete || undefined} aria-describedby="phone-hint" />
                   {phoneIncomplete
-                    ? <small className="field-error" id="phone-hint" data-testid="phone-hint">Escribe tu teléfono completo, a 10 dígitos (ej. 33 1234 5678).</small>
-                    : <small className="field-hint" id="phone-hint">Te escribiremos por WhatsApp a este número.</small>}</label>
+                    ? <small className="field-error" id="phone-hint" data-testid="phone-hint">{t("Escribe tu teléfono completo, a 10 dígitos (ej. 33 1234 5678).")}</small>
+                    : <small className="field-hint" id="phone-hint">{t("Te escribiremos por WhatsApp a este número.")}</small>}</label>
               </div>
               <details className="bk-more" open={Boolean(email || notes)}>
-                <summary>Agregar correo o una nota para el salón (opcional)</summary>
+                <summary>{t("Agregar correo o una nota para el salón (opcional)")}</summary>
                 <div className="field-grid">
-                  <label>Correo<input name="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" /></label>
-                  <label>Nota para el salón<textarea name="notes" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} placeholder="Diseño, color, retiro previo o lo que debamos saber" /></label>
+                  <label>{t("Correo")}<input name="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" /></label>
+                  <label>{t("Nota para el salón")}<textarea name="notes" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} placeholder={t("Diseño, color, retiro previo o lo que debamos saber")} /></label>
                 </div>
               </details>
               {/* 1.17.1: no checkbox to tick; the button itself accepts the policy, written right under it. */}
-              <button className="button large full" disabled={submitting}>{submitting ? "Reservando…" : "Reservar mi cita"}</button>
-              <p className="hold-banner" role="timer">Tu horario sigue apartado por {Math.floor(holdSeconds / 60)}:{String(holdSeconds % 60).padStart(2, "0")} min.</p>
-              <p className="bk-policy-line">Al reservar aceptas la política del estudio: cancelas en línea {cancellationWindow(settings.cancellationCutoffHours)}. {CHANGE_POLICY}</p>
+              <button className="button large full" disabled={submitting}>{submitting ? t("Reservando…") : t("Reservar mi cita")}</button>
+              <p className="hold-banner" role="timer">{t("Tu horario sigue apartado por {time} min.", { time: `${Math.floor(holdSeconds / 60)}:${String(holdSeconds % 60).padStart(2, "0")}` })}</p>
+              <p className="bk-policy-line">{t("Al reservar aceptas la política del estudio: cancelas en línea {window}.", { window: cancellationWindow(settings.cancellationCutoffHours, lang) })} {changePolicy(lang)}</p>
             </section>
           ) : null}
         </div>
 
         {step !== "details" ? (
-          <aside className={`bk-bar ${lines.length ? "" : "is-empty"} ${step === "time" ? "on-time" : ""}`} aria-label="Tu visita">
-            <h2 className="bk-bar-title">Tu visita</h2>
+          <aside className={`bk-bar ${lines.length ? "" : "is-empty"} ${step === "time" ? "on-time" : ""}`} aria-label={t("Tu visita")}>
+            <h2 className="bk-bar-title">{t("Tu visita")}</h2>
             {lines.length ? (
               <ul className="bk-bar-list">
-                {chosenBundles.map((bundle) => <li key={bundle.id}><span>Paquete {bundle.name}</span><span>{money(bundle.priceCents)}</span></li>)}
+                {chosenBundles.map((bundle) => <li key={bundle.id}><span>{t("Paquete {name}", { name: bundle.name })}</span><span>{money(bundle.priceCents)}</span></li>)}
                 {selected.map((service) => <li key={service.id}><span>{service.name}</span><span>{money(service.priceCents)}</span></li>)}
                 {lines.flatMap((line) => extrasOf(line).map((extra) => (
-                  <li key={`${lineKey(line)}-${extra.id}`} className="bk-bar-extra" data-testid="bar-extra"><span>+ {extra.name}</span><span>{extra.priceCents ? money(extra.priceCents) : "Sin costo"}</span></li>
+                  <li key={`${lineKey(line)}-${extra.id}`} className="bk-bar-extra" data-testid="bar-extra"><span>+ {extra.name}</span><span>{extra.priceCents ? money(extra.priceCents) : t("Sin costo")}</span></li>
                 )))}
               </ul>
-            ) : <p className="bk-bar-hint">Elige uno o más servicios. Manos y pies se pueden hacer al mismo tiempo.</p>}
+            ) : <p className="bk-bar-hint">{t("Elige uno o más servicios. Manos y pies se pueden hacer al mismo tiempo.")}</p>}
             <div className="bk-bar-text">
-              <strong>{[...chosenBundles.map((bundle) => `Paquete ${bundle.name}`), ...selected.map((service) => service.name)].join(" + ")}{extrasCount ? ` + ${extrasCount === 1 ? "1 extra" : `${extrasCount} extras`}` : ""}</strong>
-              <span data-testid="visit-length">{minutes(listedMinutes)}{together ? ", al mismo tiempo" : ""}</span>
+              <strong>{[...chosenBundles.map((bundle) => t("Paquete {name}", { name: bundle.name })), ...selected.map((service) => service.name)].join(" + ")}{extrasCount ? ` + ${extrasCount === 1 ? "1 extra" : `${extrasCount} extras`}` : ""}</strong>
+              <span data-testid="visit-length">{minutes(listedMinutes)}{together ? t(", al mismo tiempo") : ""}</span>
               <span className="bk-bar-total" data-testid="bar-total">{money(listedTotal)}</span>
             </div>
-            {together && lines.length ? <p className="bk-bar-note">{parts.map(partName).join(" y ")} al mismo tiempo, con dos especialistas.</p> : null}
-            {expectedDeposit > 0 && lines.length ? <p className="bk-bar-note">Anticipo para confirmar: {money(expectedDeposit)}</p> : null}
-            {savedCents > 0 ? <p className="bk-bar-note bk-saving">Ahorras {money(savedCents)} con tu paquete.</p> : null}
+            {together && lines.length ? <p className="bk-bar-note">{t("{parts} al mismo tiempo, con dos especialistas.", { parts: parts.map(partName).join(t(" y ")) })}</p> : null}
+            {expectedDeposit > 0 && lines.length ? <p className="bk-bar-note">{t("Anticipo para confirmar: {amount}", { amount: money(expectedDeposit) })}</p> : null}
+            {savedCents > 0 ? <p className="bk-bar-note bk-saving">{t("Ahorras {amount} con tu paquete.", { amount: money(savedCents) })}</p> : null}
             {/* One suggestion at a time, always here: the bundle that saves her money, else the other zona. */}
             {step === "service" && offer ? (
               <button type="button" className="bk-nudge" onClick={() => toggleBundle(bundleById.get(offer.bundle.id)!)}>
                 {offer.kind === "switch"
-                  ? `Ahorra ${money(offer.savingCents)}: cambia al paquete ${offer.bundle.name}`
-                  : `+ ${nameList(offer.missingIds)} por solo ${money(offer.extraCents)} (ahorras ${money(offer.savingCents)})`}
+                  ? t("Ahorra {amount}: cambia al paquete {name}", { amount: money(offer.savingCents), name: offer.bundle.name })
+                  : t("+ {names} por solo {extra} (ahorras {saving})", { names: nameList(offer.missingIds), extra: money(offer.extraCents), saving: money(offer.savingCents) })}
               </button>
             ) : step === "service" && sideCategory ? (
-              <button type="button" className="bk-nudge" onClick={() => openCategory(sideCategory.id)}>+ Agrega {sideCategory.name.toLowerCase()} sin alargar tu visita</button>
+              <button type="button" className="bk-nudge" onClick={() => openCategory(sideCategory.id)}>{t("+ Agrega {name} sin alargar tu visita", { name: lang === "en" ? sideCategory.name : sideCategory.name.toLowerCase() })}</button>
             ) : null}
             {step === "service" ? (
               <div className="bk-bar-actions">
-                <button type="button" className="button" disabled={!lines.length} onClick={() => goTo("time")}>Elegir horario</button>
+                <button type="button" className="button" disabled={!lines.length} onClick={() => goTo("time")}>{t("Elegir horario")}</button>
               </div>
             ) : (
               <div className="bk-bar-actions">
-                <button type="button" className="text-button" onClick={() => goTo("service")}>Cambiar</button>
+                <button type="button" className="text-button" onClick={() => goTo("service")}>{t("Cambiar")}</button>
                 {/* Tapping a time already moves on; until then the button says what to do. */}
-                <button type="button" className="button" disabled={!heldQuote} onClick={() => goTo("details")}>{heldQuote ? "Continuar" : "Elige un horario"}</button>
+                <button type="button" className="button" disabled={!heldQuote} onClick={() => goTo("details")}>{heldQuote ? t("Continuar") : t("Elige un horario")}</button>
               </div>
             )}
           </aside>

@@ -69,11 +69,13 @@ export function HeroNailArt({ className = "" }: { className?: string }) {
 }
 
 /** A single nail on a soft card, tinted per service so the menu reads at a glance. */
-export function ServiceSwatch({ index, label }: { index: number; label: string }) {
+export function ServiceSwatch({ index, label, uid }: { index: number; label: string; uid?: string }) {
   const shade = SHADES[index % SHADES.length];
-  const id = `sw${index}`;
+  const id = `sw${uid ?? index}`;
+  // An empty label means the drawing is decoration next to the service's name.
+  const a11y = label ? { role: "img", "aria-label": label } : { "aria-hidden": true as const };
   return (
-    <svg className="nail-art" viewBox="0 0 240 180" role="img" aria-label={label} preserveAspectRatio="xMidYMid slice">
+    <svg className="nail-art" viewBox="0 0 240 180" {...a11y} preserveAspectRatio="xMidYMid slice">
       <defs>
         <linearGradient id={`${id}-bg`} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#FBF7F3" />

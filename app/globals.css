@@ -2372,3 +2372,216 @@ body { font-size: 16px; line-height: 1.6; }
 .site-announcement { border-bottom: 1px solid var(--gold-soft); color: var(--ink); background: var(--ivory); }
 .page-hero dt, .page-hero .muted, .page-hero small, .page-hero .menu-note { color: var(--on-noir-muted); }
 .page-hero dd { color: #fffaf4; }
+
+/* ==========================================================================
+   1.20 (GS, 28 Dec 18:21): Spanish and English, a way home on every page, and a richer home
+   page again: the velvet hero with the arch, the salon's highlights, the menu as cards with
+   room to read (details and booking are separate), steps, reasons, reviews, groups.
+   ========================================================================== */
+
+/* Language switch and "Inicio" */
+.lang-switch { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 1px solid rgba(220, 195, 145, 0.45); border-radius: 999px; color: var(--on-noir); font-size: 0.84rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.lang-switch:hover, .lang-switch:focus-visible { border-color: var(--champagne); color: var(--champagne); }
+.site-nav > .lang-switch > .lang-switch-code, .lang-switch-footer > .lang-switch-code { display: none; }
+.lang-switch-bar { display: none; margin-left: auto; margin-right: 4px; min-height: 40px; }
+.lang-switch-bar .lang-switch-name { display: none; }
+.lang-switch-footer { justify-self: start; margin-top: 6px; border-color: rgba(220, 195, 145, 0.35); color: #f1e8df; }
+.site-nav { gap: 26px; }
+@media (max-width: 860px) { .lang-switch-bar { display: inline-flex; } }
+.mobile-menu nav a[aria-current="page"] { color: var(--champagne); }
+
+/* Hero */
+.hm20-hero { display: block; min-height: 0; background:
+  radial-gradient(70% 80% at 88% 18%, rgba(122, 52, 70, 0.5) 0%, rgba(122, 52, 70, 0) 60%),
+  radial-gradient(60% 70% at 0% 100%, rgba(73, 38, 47, 0.55) 0%, rgba(73, 38, 47, 0) 62%),
+  var(--noir); }
+.hm20-hero-grid { display: grid; gap: 34px; padding-top: clamp(34px, 7vw, 84px); padding-bottom: clamp(40px, 7vw, 88px); }
+.hm20-hero .hm-hero-copy { order: 0; align-self: center; padding: 0; }
+.hm20-hero h1, .hm-hero.no-photo.hm20-hero h1 { max-width: 14ch; font-size: clamp(2.4rem, 10vw, 4.4rem); }
+.hm20-hero .hm-hero-sub { max-width: 46ch; }
+.hm20-highlights { display: flex; flex-wrap: wrap; gap: 18px 0; margin: 30px 0 0; padding: 22px 0 0; border-top: 1px solid rgba(220, 195, 145, 0.24); list-style: none; }
+.hm20-highlights li { flex: 1 1 30%; min-width: 128px; padding: 0 16px; border-left: 1px solid rgba(220, 195, 145, 0.3); }
+.hm20-highlights li:first-child { padding-left: 0; border-left: 0; }
+.hm20-highlights strong { display: block; color: var(--champagne); font-family: var(--font-display); font-size: clamp(1.8rem, 6vw, 2.4rem); font-weight: 500; line-height: 1; font-variant-numeric: lining-nums; }
+.hm20-highlights span { display: block; margin-top: 6px; max-width: 22ch; color: var(--on-noir); font-size: 0.9rem; line-height: 1.4; }
+.hm20-highlights li:not(.has-value) span { margin-top: 0; font-family: var(--font-display); font-size: 1.15rem; font-style: italic; line-height: 1.3; }
+.hm20-highlights a { color: inherit; text-decoration: none; }
+.hm20-highlights a:hover span { text-decoration: underline; text-decoration-color: var(--champagne); }
+.hm20-highlights .hm-stars { display: flex; margin-bottom: 2px; }
+.hm20-arch { position: relative; width: min(78%, 320px); aspect-ratio: 4 / 5; justify-self: center; margin: 14px 0 6px; border-radius: 999px 999px 18px 18px; }
+.hm20-arch > img, .hm20-arch > .nail-art { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.hm20-arch::before { content: ""; position: absolute; inset: -12px; border: 1px solid rgba(220, 195, 145, 0.4); border-radius: 999px 999px 30px 30px; pointer-events: none; }
+.hm20-frame { position: absolute; inset: -26px; z-index: 2; color: var(--champagne); pointer-events: none; }
+.hm20-frame .corner-flourish { width: 40px; height: 40px; }
+@media (min-width: 900px) {
+  .hm20-hero-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: clamp(40px, 6vw, 96px); align-items: center; }
+  .hm20-arch { width: 100%; max-width: 440px; margin: 0; justify-self: end; }
+  .hm20-frame { inset: -30px; }
+  .hm20-frame .corner-flourish { width: 58px; height: 58px; }
+  .hm20-highlights { max-width: 620px; }
+}
+
+/* Menu: tabs and cards */
+.hm20-menu .hm-head { align-items: flex-end; }
+.hm20-menu .hm-note { margin-bottom: 0; }
+.sm { margin-top: 22px; }
+.sm-tabs { display: flex; gap: 8px; overflow-x: auto; margin: 0 -20px 20px; padding: 2px 20px 6px; scrollbar-width: none; }
+.sm-tabs::-webkit-scrollbar { display: none; }
+.sm-tabs button { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
+.sm-tabs button:hover { border-color: var(--ink); }
+.sm-tabs button[aria-selected="true"] { border-color: var(--noir); background: var(--noir); color: var(--on-noir); }
+.sm-tabs button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.sm-count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--ivory); color: var(--muted); font-size: 0.75rem; }
+.sm-tabs button[aria-selected="true"] .sm-count { background: rgba(246, 239, 232, 0.16); color: var(--on-noir); }
+.sm-note { margin: -6px 0 16px; color: var(--muted); font-size: 0.95rem; }
+.sm-grid { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.sm-card { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.sm-media { position: relative; overflow: hidden; align-self: start; aspect-ratio: 4 / 5; border-radius: 10px; background: var(--ivory); }
+.sm-media a, .sm-media img, .sm-media .nail-art { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sm-flag { position: absolute; left: 6px; top: 6px; padding: 2px 8px; border-radius: 999px; background: rgba(16, 12, 13, 0.86); color: var(--on-noir); font-size: 0.7rem; font-weight: 600; line-height: 1.5; }
+.sm-save { top: auto; bottom: 6px; background: var(--surface); color: var(--gold-text); border: 1px solid var(--gold-mark); }
+.sm-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name price" "desc desc" "incl incl" "meta meta" "act act"; align-content: start; column-gap: 12px; }
+.sm-name { grid-area: name; margin: 0; font-family: var(--font-display); font-size: 1.22rem; font-weight: 500; line-height: 1.2; }
+.sm-name a { color: var(--ink); text-decoration: none; }
+.sm-name a:hover { text-decoration: underline; text-decoration-color: var(--gold); text-underline-offset: 3px; }
+.sm-price { grid-area: price; margin: 0; text-align: right; white-space: nowrap; }
+.sm-price strong { font-family: var(--font-display); font-size: 1.2rem; font-weight: 500; font-variant-numeric: lining-nums tabular-nums; }
+.sm-price s { display: block; color: var(--muted); font-size: 0.8rem; }
+.sm-desc { grid-area: desc; display: -webkit-box; margin: 6px 0 0; overflow: hidden; color: var(--charcoal); font-size: 0.92rem; line-height: 1.5; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.sm-includes { grid-area: incl; margin: 6px 0 0; color: var(--muted); font-size: 0.86rem; }
+.sm-meta { grid-area: meta; display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--muted); font-size: 0.86rem; }
+.sm-meta .icon { width: 15px; height: 15px; color: var(--gold-mark); }
+.sm-actions { grid-area: act; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-top: 12px; }
+.sm-details { display: inline-flex; align-items: center; min-height: 40px; color: var(--ink); font-size: 0.92rem; font-weight: 600; text-decoration: underline; text-decoration-color: var(--gold); text-underline-offset: 4px; }
+.sm-book.button, .sm-book.button:hover { min-height: 40px; margin-left: auto; padding: 0 18px; }
+@media (min-width: 640px) {
+  .sm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .sm-card { grid-template-columns: 1fr; grid-template-rows: auto 1fr; padding: 0; overflow: hidden; }
+  .sm-media { aspect-ratio: 16 / 10; border-radius: 0; }
+  .sm-body { padding: 4px 18px 18px; }
+  .sm-card:hover { border-color: var(--gold-soft); }
+}
+@media (min-width: 1000px) {
+  .sm-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sm-tabs { margin: 0 0 26px; padding: 2px 0 6px; flex-wrap: wrap; overflow: visible; }
+}
+
+/* Steps: a real sequence, so it is numbered */
+.hm20-steps { background: var(--ivory); }
+.hm20-step-list { display: grid; gap: 22px; margin: 22px 0 28px; padding: 0; list-style: none; counter-reset: none; }
+.hm20-step-list li { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 14px; }
+.hm20-step-n { grid-row: span 2; display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--gold-mark); border-radius: 50%; color: var(--gold-text); font-family: var(--font-display); font-size: 1.3rem; }
+.hm20-step-list h3 { margin: 2px 0 4px; font-size: 1.05rem; font-weight: 600; }
+.hm20-step-list p { margin: 0; color: var(--charcoal); font-size: 0.95rem; }
+@media (min-width: 900px) { .hm20-step-list { grid-template-columns: repeat(3, 1fr); gap: 36px; } }
+
+/* Why us: the studio's words and its reasons, on black */
+.hm20-why { color: var(--on-noir); background: var(--noir); }
+.hm .hm20-why h2 { color: #fffaf4; }
+.hm20-why-grid { display: grid; gap: 34px; }
+.hm20-why-copy > p { max-width: 62ch; margin: 0 0 14px; color: var(--on-noir-muted); }
+.hm20-pillars { display: grid; gap: 22px; margin: 28px 0 0; padding: 0; list-style: none; }
+.hm20-pillars li { padding-top: 14px; border-top: 1px solid rgba(220, 195, 145, 0.35); }
+.hm20-pillars h3 { margin: 0 0 6px; color: #fffaf4; font-family: var(--font-display); font-size: 1.3rem; font-weight: 400; }
+.hm20-pillars p { margin: 0; color: var(--on-noir-muted); font-size: 0.95rem; }
+.hm20-why-media img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 999px 999px 14px 14px; }
+.hm-section.hm20-why + .hm-section { border-top: 0; }
+@media (min-width: 700px) { .hm20-pillars { grid-template-columns: 1fr 1fr; gap: 28px 36px; } }
+.hm20-why-grid { grid-template-areas: "copy" "pillars" "media"; }
+.hm20-why-copy { grid-area: copy; }
+.hm20-pillars { grid-area: pillars; margin-top: 0; }
+.hm20-why-media { grid-area: media; }
+@media (min-width: 900px) {
+  /* With a photo: words and reasons on the left, the photo on the right. Without: words left, reasons right. */
+  .hm20-why.has-photo .hm20-why-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); grid-template-areas: "copy media" "pillars media"; column-gap: 72px; row-gap: 30px; align-items: start; }
+  .hm20-why:not(.has-photo) .hm20-why-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); grid-template-areas: "copy pillars"; column-gap: 72px; align-items: start; }
+  .hm20-why.has-photo .hm20-why-media { align-self: center; }
+}
+/* Phones: the highlights as a short list; the arch smaller so the menu comes sooner. */
+@media (max-width: 639px) {
+  .hm20-highlights { display: grid; gap: 12px; }
+  .hm20-highlights li, .hm20-highlights li:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; padding: 0; border-left: 0; }
+  .hm20-highlights li a { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .hm20-highlights strong { font-size: 1.9rem; }
+  .hm20-highlights span { margin-top: 0; max-width: none; }
+  .hm20-highlights li:not(.has-value) span { font-size: 1.1rem; }
+  .hm20-arch { width: min(60%, 240px); margin-top: 6px; }
+}
+.hm20-highlights strong { font-weight: 600; font-variation-settings: "opsz" 14; letter-spacing: 0.01em; }
+
+/* Reviews invite */
+.hm20-invite { max-width: 60ch; margin-top: 8px; }
+
+/* Groups and companies: a black card on the light page */
+.hm-section.hm20-groups { border-top: 0; }
+.hm20-groups-card { display: grid; gap: 20px; padding: clamp(26px, 5vw, 48px); border-radius: 14px; color: var(--on-noir); background:
+  radial-gradient(80% 120% at 100% 0%, rgba(122, 52, 70, 0.45) 0%, rgba(122, 52, 70, 0) 60%), var(--noir); }
+.hm .hm20-groups-card h2 { color: #fffaf4; }
+.hm20-groups-card p { max-width: 60ch; margin: 0; color: var(--on-noir-muted); }
+.hm20-groups-card .button.light, .hm20-groups-card .button.light:hover { justify-self: start; border: 0; background: var(--on-noir); color: var(--noir); }
+@media (min-width: 900px) { .hm20-groups-card { grid-template-columns: 1fr auto; align-items: center; gap: 40px; } }
+.hm-section.hm-reviews + .hm20-groups { padding-top: 0; background: var(--ivory); }
+
+/* 1.20: Admin › Página de inicio, Spanish and English side by side, in folding groups. */
+.hp-form { display: grid; gap: 14px; }
+.hp-help { margin: 0; }
+.hp-group { padding: 0; }
+.hp-group > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 18px 20px; cursor: pointer; list-style: none; }
+.hp-group > summary::-webkit-details-marker { display: none; }
+.hp-group > summary::after { content: "+"; margin-left: auto; color: var(--gold-text); font-size: 1.3rem; line-height: 1; }
+.hp-group[open] > summary::after { content: "–"; }
+.hp-group > summary h3 { margin: 0; }
+.hp-group > summary span { color: var(--muted); font-size: 0.88rem; }
+.hp-group[open] { padding-bottom: 20px; }
+.hp-group > :not(summary) { margin-left: 20px; margin-right: 20px; }
+.hp-group > * + * { margin-top: 14px; }
+.hp-group h4 { margin-bottom: 0; }
+.hp-pair { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.hp-pair legend { margin-bottom: 6px; padding: 0; font-weight: 600; font-size: 0.92rem; }
+.hp-pair label { display: grid; gap: 4px; font-weight: 400; }
+.hp-pair label > span { color: var(--muted); font-size: 0.78rem; font-weight: 600; }
+.hp-pair input, .hp-pair textarea { width: 100%; }
+@media (min-width: 760px) { .hp-pair { grid-template-columns: 1fr 1fr; } .hp-pair legend { grid-column: 1 / -1; } }
+.hp-list { display: grid; gap: 10px; }
+.hp-item { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.hp-item-body { display: grid; gap: 12px; min-width: 0; }
+.hp-item-tools { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
+.hp-highlight { display: grid; gap: 12px; }
+.hp-value { display: grid; gap: 4px; max-width: 160px; font-weight: 600; font-size: 0.92rem; }
+@media (min-width: 760px) { .hp-highlight { grid-template-columns: 140px minmax(0, 1fr); align-items: start; } .hp-item { grid-template-columns: minmax(0, 1fr) auto; align-items: start; } }
+.hp-sections { display: grid; gap: 4px; }
+.hp-save { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 0; background: linear-gradient(to top, var(--paper) 70%, rgba(251, 247, 243, 0)); }
+/* 1.20: the panel's logo and the phone header name are buttons back to today's agenda. */
+button.admin-brand { width: 100%; border: 0; border-bottom: 1px solid rgba(255,255,255,0.1); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.admin-brand:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+button.admin-brand:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.admin-mobile-home { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.admin-mobile-home span { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border: 1px solid var(--gold); border-radius: 50%; color: var(--gold-text); font-family: var(--font-display); font-style: italic; }
+.admin-mobile-home strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 1.20: services page — details and booking side by side. */
+.sv-meta > span { margin-right: auto; }
+.sv-more { color: var(--ink); font-weight: 600; font-size: 0.86rem; text-decoration: underline; text-decoration-color: var(--gold); text-underline-offset: 3px; }
+/* 1.20: booking — "Ver detalles" opens a service's whole description in place, without choosing it. */
+.bk-info { grid-column: 2; justify-self: start; min-height: 32px; margin-top: -6px; font-size: 0.85rem; }
+.bk-item.info-open .bk-pick-text > small { display: block; -webkit-line-clamp: unset; overflow: visible; }
+/* 1.20: Servicios › Menú en inglés */
+.me-panel { margin-top: 18px; }
+.me-form { display: grid; gap: 18px; }
+.me-group { display: grid; gap: 0; margin: 0; padding: 0; border: 0; min-width: 0; }
+.me-group legend { margin-bottom: 6px; padding: 0; color: var(--gold-text); font-weight: 600; font-size: 0.85rem; }
+.me-row { display: grid; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+.me-spanish { display: grid; align-content: start; gap: 2px; min-width: 0; }
+.me-missing { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px solid var(--gold-mark); border-radius: 999px; color: var(--gold-text); font-size: 0.72rem; font-style: normal; font-weight: 600; vertical-align: 2px; }
+.me-spanish small { color: var(--muted); font-size: 0.82rem; }
+.me-english { display: grid; gap: 8px; min-width: 0; }
+.me-english label { display: grid; gap: 3px; font-weight: 400; }
+.me-english label > span { color: var(--muted); font-size: 0.76rem; font-weight: 600; }
+@media (min-width: 860px) { .me-row { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 20px; } }
+
+/* 1.20: the whole service card opens its page; the booking button stays its own target. */
+.sm-card { position: relative; }
+.sm-card.has-page .sm-name a::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; }
+.sm-card.has-page .sm-name a:focus-visible { outline: none; }
+.sm-card.has-page:has(.sm-name a:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.sm-card.has-page { cursor: pointer; }
+.sm-card .sm-actions a { position: relative; z-index: 2; }

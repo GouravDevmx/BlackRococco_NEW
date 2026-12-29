@@ -11,6 +11,7 @@ export function emptyHomeSettings() {
     aboutPhotoPath: null, aboutPhotoWidth: null, aboutPhotoHeight: null, aboutTitle: null, aboutText: null,
     googleReviewsUrl: null, googleRating: null, googleReviewCount: null, reviewsOpen: true, googleCalendarId: null,
     announcementText: null, announcementLink: null, announcementUntil: null, instagramFollowers: null,
+  homeContent: null,
   };
 }
 

@@ -16,6 +16,7 @@ import AdminTeam from "./AdminTeam";
 import type { Role } from "./types";
 
 type Tab = "agenda" | "messages" | "services" | "gallery" | "home" | "reviews" | "team" | "customers" | "settings" | "staff";
+const TAB_HASH: Record<Tab, string> = { agenda: "agenda", messages: "mensajes", services: "servicios", gallery: "galeria", home: "pagina-de-inicio", reviews: "resenas", team: "equipo", customers: "clientes", settings: "configuracion", staff: "personal" };
 const roleLabels: Record<Role, string> = { OWNER: "Propietaria", MANAGER: "Gerencia", RECEPTIONIST: "Recepción", TECHNICIAN: "Especialista" };
 
 export default function AdminDashboard({
@@ -33,7 +34,7 @@ export default function AdminDashboard({
   currency: string;
   salonName: string;
 }) {
-  const [tab, setTab] = useState<Tab>("agenda");
+  const [tab, setTabState] = useState<Tab>("agenda");
   const canManage = user.role === "OWNER" || user.role === "MANAGER";
   const canMessage = user.role !== "TECHNICIAN";
   // A visit to open in the Agenda (from Mensajes or Clientes), on its own day.
@@ -45,6 +46,24 @@ export default function AdminDashboard({
   const [reload, setReload] = useState(0);
   // An open panel outlives its 12-hour session: say so once and stop asking the server.
   const [expired, setExpired] = useState(false);
+  // 1.20 (GS): the section lives in the address (#mensajes…), so reloading or going back keeps it.
+  const setTab = useCallback((next: Tab) => {
+    setTabState(next);
+    const hash = next === "agenda" ? "" : `#${TAB_HASH[next]}`;
+    if (window.location.hash !== hash) window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${hash}`);
+  }, []);
+  useEffect(() => {
+    const fromHash = () => {
+      const wanted = (Object.keys(TAB_HASH) as Tab[]).find((key) => `#${TAB_HASH[key]}` === window.location.hash);
+      if (wanted) setTabState(wanted);
+    };
+    fromHash();
+    window.addEventListener("hashchange", fromHash);
+    return () => window.removeEventListener("hashchange", fromHash);
+  }, []);
+  /** The logo and the name go back to the panel's start: today's agenda, fresh. */
+  const goHome = () => { if (tab === "agenda") setReload((value) => value + 1); setTab("agenda"); window.scrollTo({ top: 0 }); };
+
   useEffect(() => {
     const onExpired = () => setExpired(true);
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
@@ -74,7 +93,7 @@ export default function AdminDashboard({
     if (!item.appointmentId) return;
     setFocus({ id: item.appointmentId, startAt: item.startAt });
     setTab("agenda");
-  }, []);
+  }, [setTab]);
   const tabs: { id: Tab; label: string; visible: boolean }[] = [
     { id: "agenda", label: "Agenda", visible: true },
     { id: "messages", label: "Mensajes", visible: canMessage },
@@ -96,7 +115,7 @@ export default function AdminDashboard({
   return (
     <main className="admin-app">
       <aside className="admin-sidebar">
-        <Link href="/" className="admin-brand"><span>BR</span><div><strong>{salonName}</strong><small>Panel de operación</small></div></Link>
+        <button type="button" className="admin-brand" onClick={goHome}><span>BR</span><div><strong>{salonName}</strong><small>Panel de operación<span className="sr-only">, ir a la agenda de hoy</span></small></div></button>
         <nav className="admin-tabs" aria-label="Secciones del panel">
           {tabs.filter((item) => item.visible).map((item) => (
             <button type="button" key={item.id} className={tab === item.id ? "active" : ""} onClick={() => { if (item.id === tab) setReload((value) => value + 1); setTab(item.id); if (item.id === "messages") void countMessages(); }}>
@@ -106,11 +125,11 @@ export default function AdminDashboard({
           ))}
         </nav>
         <div className="admin-user"><div className="avatar">{user.name.slice(0, 1).toUpperCase()}</div><div><strong>{user.name}</strong><small>{roleLabels[user.role]}</small></div></div>
-        <div className="admin-sidebar-actions"><Link href="/" className="button ghost small">Ver sitio público</Link><Link href="/admin/change-password" className="button ghost small">Cambiar contraseña</Link><button className="button danger-ghost small" type="button" onClick={logout}>Cerrar sesión</button></div>
+        <div className="admin-sidebar-actions"><Link href="/" className="button ghost small" target="_blank" rel="noreferrer">Ver sitio público</Link><Link href="/admin/change-password" className="button ghost small">Cambiar contraseña</Link><button className="button danger-ghost small" type="button" onClick={logout}>Cerrar sesión</button></div>
       </aside>
       <section className="admin-main">
         <h1 className="sr-only">{tabs.find((item) => item.id === tab)?.label || "Panel"} · {salonName}</h1>
-        <header className="admin-mobile-header"><strong>{salonName}</strong><select aria-label="Sección del panel" value={tab} onChange={(event) => setTab(event.target.value as Tab)}>{tabs.filter((item) => item.visible).map((item) => <option value={item.id} key={item.id}>{item.label}{item.id === "messages" && waiting ? ` (${waiting})` : ""}{item.id === "reviews" && pendingReviews ? ` (${pendingReviews})` : ""}</option>)}</select></header>
+        <header className="admin-mobile-header"><button type="button" className="admin-mobile-home" onClick={goHome}><span>BR</span><strong>{salonName}<span className="sr-only">, ir a la agenda de hoy</span></strong></button><select aria-label="Sección del panel" value={tab} onChange={(event) => setTab(event.target.value as Tab)}>{tabs.filter((item) => item.visible).map((item) => <option value={item.id} key={item.id}>{item.label}{item.id === "messages" && waiting ? ` (${waiting})` : ""}{item.id === "reviews" && pendingReviews ? ` (${pendingReviews})` : ""}</option>)}</select></header>
         {expired ? (
           <div className="session-ended" role="alert">
             <p><strong>Tu sesión terminó.</strong> Por seguridad dura 12 horas. Entra de nuevo para ver la agenda al día y guardar cambios.</p>

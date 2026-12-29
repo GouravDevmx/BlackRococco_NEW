@@ -1,6 +1,9 @@
 import { appOrigin, configuredAppUrl } from "@/lib/app-url";
 import { randomUUID } from "node:crypto";
 import { AppError, asAppError } from "./errors";
+import { tr } from "./i18n";
+import { cancellationWindow } from "./policy-copy";
+import { requestLang } from "./i18n/server";
 
 export async function readJson<T = unknown>(request: Request): Promise<T> {
   try {
@@ -22,14 +25,26 @@ function requestId(request?: Request): string {
   return request?.headers.get("x-request-id") || randomUUID();
 }
 
-function errorResponse(error: unknown, id: string = randomUUID()): Response {
+/** The English text of a server error: from the dictionary, or built from its details when it has numbers in it. */
+function englishMessage(error: AppError) {
+  const cutoff = Number((error.details as { cutoffHours?: unknown } | undefined)?.cutoffHours);
+  if (error.code === "CANCELLATION_CUTOFF" && Number.isFinite(cutoff)) {
+    return `Online cancellation was ${cancellationWindow(cutoff, "en")}. To cancel or change your time now, contact the studio.`;
+  }
+  const longReview = /^Tu reseña puede tener hasta (\d+) caracteres\.$/.exec(error.message);
+  if (longReview) return `Your review can be up to ${longReview[1]} characters.`;
+  return tr("en", error.message);
+}
+
+function errorResponse(error: unknown, id: string = randomUUID(), english = false): Response {
   const appError = asAppError(error);
   if (appError.status >= 500) {
     console.error("API_ERROR", { requestId: id, code: appError.code, error });
   }
   return jsonResponse(
     {
-      error: appError.message,
+      // 1.20: visitors on the English pages get the English text when there is one.
+      error: english ? englishMessage(appError) : appError.message,
       code: appError.code,
       requestId: id,
       // Validation details are useful to clients, but upstream/network/database
@@ -51,7 +66,7 @@ export async function apiHandler(
     response.headers.set("X-Request-Id", id);
     return response;
   } catch (error) {
-    const response = errorResponse(error, id);
+    const response = errorResponse(error, id, requestLang(request) === "en" && !new URL(request.url).pathname.startsWith("/api/admin"));
     response.headers.set("X-Request-Id", id);
     return response;
   }

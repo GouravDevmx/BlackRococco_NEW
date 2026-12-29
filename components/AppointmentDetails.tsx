@@ -5,16 +5,18 @@ import { useEffect, useState } from "react";
 import { Icon } from "@/components/Icons";
 import { contactChannel } from "@/lib/contact";
 import { formatMoney } from "@/lib/format-money";
-import { cancellationPolicyText, cancellationWindow, CHANGE_POLICY } from "@/lib/policy-copy";
+import { cancellationPolicyText, cancellationWindow, changePolicy } from "@/lib/policy-copy";
+import { useI18n } from "@/components/LangProvider";
 import ReviewForm from "./ReviewForm";
 import type { PublicAppointment } from "./appointment-types";
 import { appointmentStatusLabels } from "./appointment-types";
+import { tr, type Lang } from "@/lib/i18n";
 
 function money(cents: number, currency: string, locale: string) {
   return formatMoney(cents, locale, currency);
 }
 
-function calendarUrl(appointment: PublicAppointment) {
+function calendarUrl(appointment: PublicAppointment, lang: Lang) {
   const compact = (value: string) =>
     new Date(value).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const serviceNames = appointment.items.map((item) => [item.service.name, ...(item.service.extras ?? []).map((extra) => extra.name)].join(" + ")).join(" + ");
@@ -22,7 +24,7 @@ function calendarUrl(appointment: PublicAppointment) {
     action: "TEMPLATE",
     text: `${serviceNames || appointment.service.name} — ${appointment.salon.name}`,
     dates: `${compact(appointment.startAt)}/${compact(appointment.endAt)}`,
-    details: `Reserva ${appointment.reference}. ${serviceNames}`,
+    details: `${tr(lang, "Reserva")} ${appointment.reference}. ${serviceNames}`,
     ...(appointment.salon.address ? { location: appointment.salon.address } : {}),
   });
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
@@ -35,7 +37,7 @@ function googleWriteFor(url: string) {
 }
 
 /** 1.18: the same visit as an .ics file, for Apple Calendar and Outlook (Google has its own link). */
-function icsHref(appointment: PublicAppointment) {
+function icsHref(appointment: PublicAppointment, lang: Lang) {
   const compact = (value: string) => new Date(value).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const escape = (value: string) => value.replace(/[\\;,]/g, (match) => `\\${match}`).replace(/\n/g, "\\n");
   const names = appointment.items.map((item) => item.service.name).join(" + ") || appointment.service.name;
@@ -47,7 +49,7 @@ function icsHref(appointment: PublicAppointment) {
     `DTSTART:${compact(appointment.startAt)}`,
     `DTEND:${compact(appointment.endAt)}`,
     `SUMMARY:${escape(`${names} — ${appointment.salon.name}`)}`,
-    `DESCRIPTION:${escape(`Reserva ${appointment.reference}`)}`,
+    `DESCRIPTION:${escape(`${tr(lang, "Reserva")} ${appointment.reference}`)}`,
     ...(appointment.salon.address ? [`LOCATION:${escape(appointment.salon.address)}`] : []),
     "BEGIN:VALARM", "TRIGGER:-PT2H", "ACTION:DISPLAY", `DESCRIPTION:${escape(names)}`, "END:VALARM",
     "END:VEVENT", "END:VCALENDAR",
@@ -74,6 +76,8 @@ export default function AppointmentDetails({
   // The deadline is compared on the server's clock (serverNow), not the device's.
   const [closedFor, setClosedFor] = useState<string | null>(null);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const { t, lang, lp } = useI18n();
+  const dateLocale = lang === "en" ? "en-US" : appointment.salon.locale;
   useEffect(() => {
     if (!appointment.paymentDueAt) return;
     const offset = Date.parse(appointment.serverNow) - Date.now();
@@ -85,18 +89,18 @@ export default function AppointmentDetails({
     }, Math.max(0, remaining) + 250);
     return () => window.clearTimeout(timer);
   }, [appointment.paymentDueAt, appointment.serverNow, onRefresh]);
-  const timeFormatter = new Intl.DateTimeFormat(appointment.salon.locale, {
+  const timeFormatter = new Intl.DateTimeFormat(dateLocale, {
     timeZone: appointment.salon.timezone,
     hour: "numeric",
     minute: "2-digit",
   });
-  const dayFormatter = new Intl.DateTimeFormat(appointment.salon.locale, { timeZone: appointment.salon.timezone, weekday: "long", day: "numeric", month: "long" });
-  const shortFormatter = new Intl.DateTimeFormat(appointment.salon.locale, { timeZone: appointment.salon.timezone, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const dayFormatter = new Intl.DateTimeFormat(dateLocale, { timeZone: appointment.salon.timezone, weekday: "long", day: "numeric", month: "long" });
+  const shortFormatter = new Intl.DateTimeFormat(dateLocale, { timeZone: appointment.salon.timezone, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   const salonMoney = (cents: number) => money(cents, appointment.salon.currency, appointment.salon.locale);
   const contact = (message: string) => contactChannel({ whatsapp: appointment.salon.whatsapp, phone: appointment.salon.phone, message });
-  const generalContact = contact(`Hola, tengo una consulta sobre mi cita ${appointment.reference}.`);
-  const changeContact = contact(`Hola, quiero cambiar el horario de mi cita ${appointment.reference}.`);
-  const paymentContact = contact(`Hola, quiero pagar el anticipo de mi cita ${appointment.reference}.`);
+  const generalContact = contact(lang === "en" ? `Hi, I have a question about my appointment ${appointment.reference}.` : `Hola, tengo una consulta sobre mi cita ${appointment.reference}.`);
+  const changeContact = contact(lang === "en" ? `Hi, I'd like to change the time of my appointment ${appointment.reference}.` : `Hola, quiero cambiar el horario de mi cita ${appointment.reference}.`);
+  const paymentContact = contact(lang === "en" ? `Hi, I'd like to pay the deposit for my appointment ${appointment.reference}.` : `Hola, quiero pagar el anticipo de mi cita ${appointment.reference}.`);
   const upcoming = ["PENDING", "CONFIRMED"].includes(appointment.status);
   // Confirmed, or already in the salon: the payment line still applies.
   const atOrBeforeVisit = ["CONFIRMED", "CHECKED_IN", "IN_SERVICE"].includes(appointment.status);
@@ -118,7 +122,7 @@ export default function AppointmentDetails({
   for (const item of appointment.items) {
     const bundle = item.service.bundleName;
     if (bundle) {
-      if (!bundlesShown.has(bundle)) rows.push({ key: `bundle-${bundle}`, name: `Paquete ${bundle}`, cents: bundles.get(bundle) ?? 0 });
+      if (!bundlesShown.has(bundle)) rows.push({ key: `bundle-${bundle}`, name: t("Paquete {name}", { name: bundle }), cents: bundles.get(bundle) ?? 0 });
       bundlesShown.add(bundle);
     } else {
       rows.push({ key: item.id, name: item.service.name, cents: item.service.priceCents });
@@ -133,96 +137,96 @@ export default function AppointmentDetails({
     <article className="appointment-card visit-summary" aria-live="polite">
       <header className="vs-when">
         <span className={`status status-${appointment.status.toLowerCase()}`}>
-          {appointmentStatusLabels[appointment.status] || appointment.status}
+          {appointmentStatusLabels[appointment.status] ? t(appointmentStatusLabels[appointment.status]) : appointment.status}
         </span>
         <h2 className="vs-day" data-testid="visit-when" data-start={appointment.startAt}>{dayFormatter.format(start)}</h2>
         <p className="vs-time">{timeFormatter.format(start)} – {timeFormatter.format(end)}</p>
       </header>
 
-      <ul className="vs-lines" aria-label="Tu visita" data-testid="visit-lines">
+      <ul className="vs-lines" aria-label={t("Tu visita")} data-testid="visit-lines">
         {rows.map((row) => (
           <li key={row.key} className={row.extra ? "is-extra" : ""}>
             <span>{row.extra ? `+ ${row.name}` : row.name}</span>
-            <span>{row.cents ? salonMoney(row.cents) : "Sin costo"}</span>
+            <span>{row.cents ? salonMoney(row.cents) : t("Sin costo")}</span>
           </li>
         ))}
       </ul>
-      <p className="vs-total"><span>Total</span><strong className="appointment-price">{salonMoney(netPrice)}</strong></p>
+      <p className="vs-total"><span>{t("Total")}</span><strong className="appointment-price">{salonMoney(netPrice)}</strong></p>
 
       {appointment.depositDue && !deadlinePassed ? (
         <div className="notice notice-warm payment-due">
-          <strong>Paga el anticipo de {salonMoney(appointment.totalDepositCents)} para confirmar tu cita</strong>
-          <p>{appointment.paymentDueAt ? <>Antes del <b>{shortFormatter.format(new Date(appointment.paymentDueAt))}</b>; si no llega, el horario se libera.</> : "Pregúntanos hasta cuándo puedes pagarlo."}{netPrice > 0 ? ` En el salón pagas el total, ${salonMoney(netPrice)}.` : ""}</p>
-          <p className="vs-how">{appointment.manualPaymentInstructions || "El estudio te enviará los datos para pagarlo."}</p>
+          <strong>{t("Paga el anticipo de {amount} para confirmar tu cita", { amount: salonMoney(appointment.totalDepositCents) })}</strong>
+          <p>{appointment.paymentDueAt ? <>{t("Antes del")} <b>{shortFormatter.format(new Date(appointment.paymentDueAt))}</b>{t("; si no llega, el horario se libera.")}</> : t("Pregúntanos hasta cuándo puedes pagarlo.")}{netPrice > 0 ? ` ${t("En el salón pagas el total, {amount}.", { amount: salonMoney(netPrice) })}` : ""}</p>
+          <p className="vs-how">{appointment.manualPaymentInstructions || t("El estudio te enviará los datos para pagarlo.")}</p>
           {paymentContact.kind !== "none"
-            ? <a className="button small" href={paymentContact.href} target="_blank" rel="noreferrer">{paymentContact.kind === "whatsapp" ? "Pedir los datos por WhatsApp" : "Llamar al estudio"}</a>
+            ? <a className="button small" href={paymentContact.href} target="_blank" rel="noreferrer">{paymentContact.kind === "whatsapp" ? t("Pedir los datos por WhatsApp") : t("Llamar al estudio")}</a>
             : null}
         </div>
       ) : null}
       {deadlinePassed ? (
         <div className="notice payment-expired">
-          <strong>El plazo para pagar el anticipo terminó.</strong>
-          <p>Si ya pagaste, comunícate con el estudio con tu referencia. Si no, el horario se libera y puedes reservar otro.</p>
-          <p><a className="text-link" href="/booking">Reservar otro horario</a></p>
+          <strong>{t("El plazo para pagar el anticipo terminó.")}</strong>
+          <p>{t("Si ya pagaste, comunícate con el estudio con tu referencia. Si no, el horario se libera y puedes reservar otro.")}</p>
+          <p><a className="text-link" href={lp("/booking")}>{t("Reservar otro horario")}</a></p>
         </div>
       ) : null}
       {atOrBeforeVisit && appointment.paymentStatus === "PAID" ? (
-        <p className="vs-paid">Anticipo recibido: {salonMoney(appointment.totalDepositCents)}{netPrice > 0 ? ` · en el salón pagas ${salonMoney(netPrice)}` : ""}</p>
+        <p className="vs-paid">{t("Anticipo recibido: {amount}", { amount: salonMoney(appointment.totalDepositCents) })}{netPrice > 0 ? ` · ${t("en el salón pagas {amount}", { amount: salonMoney(netPrice) })}` : ""}</p>
       ) : null}
       {atOrBeforeVisit && appointment.paymentStatus === "NOT_REQUIRED" && netPrice > 0 ? (
-        <p className="vs-paid">En el salón pagas {salonMoney(netPrice)}.</p>
+        <p className="vs-paid">{t("En el salón pagas {amount}.", { amount: salonMoney(netPrice) })}</p>
       ) : null}
       {expiredUnpaid ? (
-        <div className="notice"><strong>El plazo para pagar el anticipo venció y liberamos el horario.</strong><p><a className="text-link" href="/booking">Reservar de nuevo</a></p></div>
+        <div className="notice"><strong>{t("El plazo para pagar el anticipo venció y liberamos el horario.")}</strong><p><a className="text-link" href={lp("/booking")}>{t("Reservar de nuevo")}</a></p></div>
       ) : null}
       {appointment.status === "CANCELLED" && appointment.paymentStatus === "REFUND_PENDING" ? (
-        <div className="notice"><strong>Tu reembolso está en proceso.</strong><p>El estudio te avisará cuando se complete.</p></div>
+        <div className="notice"><strong>{t("Tu reembolso está en proceso.")}</strong><p>{t("El estudio te avisará cuando se complete.")}</p></div>
       ) : null}
       {appointment.status === "CANCELLED" && appointment.paymentStatus === "REFUNDED" ? (
-        <div className="notice"><strong>Reembolsamos tu anticipo de {salonMoney(appointment.totalDepositCents)}.</strong></div>
+        <div className="notice"><strong>{t("Reembolsamos tu anticipo de {amount}.", { amount: salonMoney(appointment.totalDepositCents) })}</strong></div>
       ) : null}
       {appointment.status === "CANCELLED" && appointment.paymentStatus === "PAID" ? (
-        <div className="notice"><strong>Tu anticipo quedó registrado.</strong><p>Si tienes dudas sobre él, comunícate con el estudio.</p></div>
+        <div className="notice"><strong>{t("Tu anticipo quedó registrado.")}</strong><p>{t("Si tienes dudas sobre él, comunícate con el estudio.")}</p></div>
       ) : null}
-      {appointment.cancellationReason ? <div className="notice"><strong>Motivo:</strong> {appointment.cancellationReason}</div> : null}
-      {appointment.notes ? <p className="muted"><strong>Notas:</strong> {appointment.notes}</p> : null}
+      {appointment.cancellationReason ? <div className="notice"><strong>{t("Motivo:")}</strong> {t(appointment.cancellationReason)}</div> : null}
+      {appointment.notes ? <p className="muted"><strong>{t("Notas:")}</strong> {appointment.notes}</p> : null}
       {address && upcoming ? (
-        <p className="vs-where"><Icon name="pin" /><span>{address} · <a className="text-link" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`} target="_blank" rel="noreferrer">Cómo llegar</a></span></p>
+        <p className="vs-where"><Icon name="pin" /><span>{address} · <a className="text-link" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`} target="_blank" rel="noreferrer">{t("Cómo llegar")}</a></span></p>
       ) : null}
 
       <div className="action-row vs-actions">
-        {appointment.status === "CONFIRMED" ? <a className="button secondary" href={calendarUrl(appointment)} target="_blank" rel="noreferrer">Agregar a Google Calendar</a> : null}
-        {appointment.status === "CONFIRMED" ? <a className="text-button" href={icsHref(appointment)} download={`cita-${appointment.reference}.ics`}>iPhone u Outlook</a> : null}
-        {upcoming && changeContact.kind !== "none" ? <a className="button secondary" href={changeContact.href} target="_blank" rel="noreferrer">Cambiar horario</a> : null}
-        {!upcoming && generalContact.kind === "whatsapp" ? <a className="button ghost" href={generalContact.href} target="_blank" rel="noreferrer">Escribir al estudio</a> : null}
-        {appointment.canCancel && onCancel && !confirmingCancel ? <button className="text-button vs-cancel" type="button" onClick={() => setConfirmingCancel(true)}>Cancelar visita</button> : null}
+        {appointment.status === "CONFIRMED" ? <a className="button secondary" href={calendarUrl(appointment, lang)} target="_blank" rel="noreferrer">{t("Agregar a Google Calendar")}</a> : null}
+        {appointment.status === "CONFIRMED" ? <a className="text-button" href={icsHref(appointment, lang)} download={`cita-${appointment.reference}.ics`}>{t("iPhone u Outlook")}</a> : null}
+        {upcoming && changeContact.kind !== "none" ? <a className="button secondary" href={changeContact.href} target="_blank" rel="noreferrer">{t("Cambiar horario")}</a> : null}
+        {!upcoming && generalContact.kind === "whatsapp" ? <a className="button ghost" href={generalContact.href} target="_blank" rel="noreferrer">{t("Escribir al estudio")}</a> : null}
+        {appointment.canCancel && onCancel && !confirmingCancel ? <button className="text-button vs-cancel" type="button" onClick={() => setConfirmingCancel(true)}>{t("Cancelar visita")}</button> : null}
       </div>
       {appointment.canCancel && onCancel && confirmingCancel ? (
-        <div className="notice" role="group" aria-label="Confirmar cancelación">
-          <strong>¿Cancelar tu visita?</strong>
-          <p>Liberamos tu horario para otra clienta.</p>
+        <div className="notice" role="group" aria-label={t("Confirmar cancelación")}>
+          <strong>{t("¿Cancelar tu visita?")}</strong>
+          <p>{t("Liberamos tu horario para otra clienta.")}</p>
           <div className="action-row">
-            <button className="button danger-ghost" type="button" onClick={onCancel} disabled={cancelling}>{cancelling ? "Cancelando…" : "Sí, cancelar"}</button>
-            <button className="button ghost" type="button" onClick={() => setConfirmingCancel(false)} disabled={cancelling}>No, conservarla</button>
+            <button className="button danger-ghost" type="button" onClick={onCancel} disabled={cancelling}>{cancelling ? t("Cancelando…") : t("Sí, cancelar")}</button>
+            <button className="button ghost" type="button" onClick={() => setConfirmingCancel(false)} disabled={cancelling}>{t("No, conservarla")}</button>
           </div>
         </div>
       ) : null}
 
       {upcoming ? (
         <p className="fine-print change-policy">
-          {CHANGE_POLICY}{" "}
-          {appointment.canCancel ? cancellationPolicyText(appointment.cancellationCutoffHours) : `La cancelación en línea ya cerró (era ${cancellationWindow(appointment.cancellationCutoffHours)}).`}
-          {changeContact.kind === "none" ? " Responde al mensaje de confirmación o visita el estudio para pedir el cambio." : null}
+          {changePolicy(lang)}{" "}
+          {appointment.canCancel ? cancellationPolicyText(appointment.cancellationCutoffHours, lang) : t("La cancelación en línea ya cerró (era {window}).", { window: cancellationWindow(appointment.cancellationCutoffHours, lang) })}
+          {changeContact.kind === "none" ? ` ${t("Responde al mensaje de confirmación o visita el estudio para pedir el cambio.")}` : null}
         </p>
       ) : null}
       {appointment.canReview && reviewAccess ? (
-        <section className="vs-review" aria-label="Deja tu reseña">
-          <h3>¿Cómo te fue en tu visita?</h3>
-          <p className="muted">Tu reseña nos ayuda mucho. La publicamos con tu nombre y la inicial de tu apellido.</p>
+        <section className="vs-review" aria-label={t("Deja tu reseña")}>
+          <h3>{t("¿Cómo te fue en tu visita?")}</h3>
+          <p className="muted">{t("Tu reseña nos ayuda mucho. La publicamos con tu nombre y la inicial de tu apellido.")}</p>
           <ReviewForm googleWriteUrl={appointment.googleReviewsUrl ? googleWriteFor(appointment.googleReviewsUrl) : null} access={reviewAccess} defaultName={appointment.customer.name.split(/\s+/)[0] ?? ""} startOpen />
         </section>
       ) : null}
-      <p className="fine-print reference">Referencia: <strong>{appointment.reference}</strong></p>
+      <p className="fine-print reference">{t("Referencia:")} <strong>{appointment.reference}</strong></p>
     </article>
   );
 }

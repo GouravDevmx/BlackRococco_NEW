@@ -27,6 +27,12 @@ What the research says helps a salon site win bookings, and what we did about it
 
 The home page went from about 12 phone screens to under 7. One screen says what the studio is and how to book (main photo, title, Google rating); the menu is a printed-style price list; then real photos, the studio's story, reviews, groups and events, FAQ and how to get there. Buttons are black (ivory on dark) and in sentence case; the gold-gradient buttons are gone, so gold is only a thin accent again. The fade-in animation on every section is gone.
 
+## 1.20: two languages, a way home, a richer home page
+
+GS (28 Dec 18:21): the calmer 1.18 home lost room for information, and tapping a service started a booking. 1.20 brings back the velvet hero with the arch (the drawn nails until a main photo is uploaded), puts the salon's own highlights under the buttons ("4,000+ clientas satisfechas", "El estudio favorito de turistas y profesionales"; the Google rating only if she ticks it), and turns the menu into cards with a description, a "Ver detalles" link (the service page) and a separate "Reservar" button, one tab per category plus packages. "Tu cita en tres pasos" and "Por qué elegirnos" (her story with four reasons, on black) are back; groups and companies is a black card. Every section's text, in Spanish and English, and whether it shows, is edited in Admin › Página de inicio.
+
+The whole client side is in English at /en (same pages, same addresses after /en): a language switch in the header (EN/ES on phones), the footer and the mobile menu; hreflang pairs and an English sitemap; menu names in English from Servicios › Menú en inglés; clients who book in English get their confirmation, reminder and freed-time messages in English. "Inicio" is a link in the header and the menu; the admin logo goes back to today's agenda.
+
 ## Before launch, please confirm or fill in
 
 1. In Admin › Página de inicio: the main photo, the title and the studio's story, and your Google rating (it shows at the top with a link).

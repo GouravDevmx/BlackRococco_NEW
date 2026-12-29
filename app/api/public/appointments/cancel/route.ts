@@ -3,6 +3,8 @@ import { cancelAppointmentForCustomer } from "@/lib/booking/appointment-service"
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { localizeVisit } from "@/lib/menu-english";
+import { requestLang } from "@/lib/i18n/server";
 
 const schema = z.object({
   managementToken: z.string().min(32).max(200).optional(),
@@ -18,6 +20,7 @@ export async function POST(request: Request) {
     await enforceRateLimit(request, "appointment-cancel", 5, 30 * 60_000);
     const parsed = schema.safeParse(await readJson(request));
     if (!parsed.success) throw new AppError("Solicitud de cancelación inválida.", 400, "INVALID_CANCELLATION_INPUT");
-    return jsonResponse(await cancelAppointmentForCustomer(parsed.data));
+    const result = await cancelAppointmentForCustomer(parsed.data);
+    return jsonResponse({ ...result, appointment: await localizeVisit(result.appointment, requestLang(request)) });
   });
 }
