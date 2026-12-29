@@ -35,8 +35,8 @@ export const en: Record<string, string> = {
   "Ruta": "Breadcrumb",
 
   // Site-wide metadata
-  "{name}: manicura rusa en seco, gelish y pedicura spa en Guadalajara. Cutícula impecable, esmaltado que dura, precios claros y reserva en línea en 2 minutos.": "{name}: Russian dry manicure, gel polish and spa pedicures in Guadalajara. Flawless cuticles, polish that lasts, clear prices and online booking in 2 minutes.",
-  "Manicura rusa y uñas en Guadalajara": "Russian manicure and nails in Guadalajara",
+  "{name}: manicura rusa en seco, gelish y pedicura spa en Zapopan, Guadalajara. Cutícula impecable, esmaltado que dura, precios claros y reserva en línea en 2 minutos.": "{name}: Russian dry manicure, gel polish and spa pedicures in Zapopan, Guadalajara. Flawless cuticles, polish that lasts, clear prices and online booking in 2 minutes.",
+  "Manicura rusa y uñas en Zapopan y Guadalajara": "Russian manicure and nails in Zapopan and Guadalajara",
 
   // Home
   "Servicios desde {price}": "Services from {price}",
@@ -88,7 +88,7 @@ export const en: Record<string, string> = {
   "Reservar {name}": "Book {name}",
 
   // Services page and service pages
-  "Servicios y precios de uñas en Guadalajara": "Nail services and prices in Guadalajara",
+  "Servicios y precios de uñas en Zapopan y Guadalajara": "Nail services and prices in Zapopan and Guadalajara",
   "Precio y duración de cada servicio en Guadalajara. Toca un servicio para ver qué incluye, o «Reservar» para ver los horarios libres.": "The price and time of every service in Guadalajara. Tap a service to see what's included, or \"Book\" to see open times.",
   "Estamos preparando nuestro menú. Escríbenos y te ayudamos a reservar.": "We're preparing our menu. Message us and we'll help you book.",
   "por separado": "separately",
@@ -151,7 +151,7 @@ export const en: Record<string, string> = {
 
   // Booking page
   "Reserva tu cita de uñas en línea": "Book your nail appointment online",
-  "Elige manicura, gelish, pedicura o un paquete, ve los horarios libres y el precio exacto, y reserva en 2 minutos. Estudio de uñas en Guadalajara.": "Choose a manicure, gel polish, pedicure or package, see open times and the exact price, and book in 2 minutes. Nail studio in Guadalajara.",
+  "Elige manicura, gelish, pedicura o un paquete, ve los horarios libres y el precio exacto, y reserva en 2 minutos. Estudio de uñas en Zapopan, Guadalajara.": "Choose a manicure, gel polish, pedicure or package, see open times and the exact price, and book in 2 minutes. Nail studio in Guadalajara.",
   "Precio exacto antes de confirmar": "Exact price before you confirm",
   "Cancela en línea {window}": "Cancel online {window}",
   "Cancela en línea": "Cancel online",

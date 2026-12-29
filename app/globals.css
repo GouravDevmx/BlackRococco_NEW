@@ -2592,36 +2592,36 @@ button.admin-brand:focus-visible { outline: 2px solid var(--gold); outline-offse
    beige, small icons and words use a deeper gold, because #D4AF37 there is too pale to read.
    ========================================================================== */
 .site {
-  --paper: #f5f5dc;
-  --surface: #fffffa;
-  --ivory: #ecebcb;
-  --soft: #ecebcb;
-  --soft-2: #f1f0d4;
-  --beige: #e4e2be;
-  --line: #dddab8;
-  --line-strong: #c2bd92;
+  --paper: #f5efe0;
+  --surface: #fffdf8;
+  --ivory: #ece3cf;
+  --soft: #ece3cf;
+  --soft-2: #f1e9d8;
+  --beige: #e3d7bd;
+  --line: #ddd2ba;
+  --line-strong: #c3b48f;
   --black: #000;
   --ink: #000;
   --noir: #000;
   --noir-2: #0c0b08;
   --noir-3: #1a1810;
   --charcoal: #2a2822;
-  --muted: #4d4a3f;
+  --muted: #4d463b;
   --gold: #d4af37;
   --gold-soft: #d4af37;
   --gold-mark: #856710;
   --gold-text: #654e0b;
   --champagne: #d4af37;
-  --on-noir: #f5f5dc;
-  --on-noir-muted: #cfccb0;
-  --star-off: #9a9473;
-  --blush: #ecebcb;
-  --blush-2: #e4e2be;
+  --on-noir: #f5efe0;
+  --on-noir-muted: #d0c7b4;
+  --star-off: #9a8c6d;
+  --blush: #ece3cf;
+  --blush-2: #e3d7bd;
   min-height: 100vh;
   color: var(--ink);
   background: var(--paper);
 }
-body:has(> .site) { background: #f5f5dc; }
+body:has(> .site) { background: #f5efe0; }
 .site .hm20-hero { background: radial-gradient(60% 75% at 88% 18%, rgba(212, 175, 55, 0.17) 0%, rgba(212, 175, 55, 0) 65%), var(--noir); }
 .site .hm20-groups-card { border: 1px solid var(--gold); background: radial-gradient(80% 120% at 100% 0%, rgba(212, 175, 55, 0.16) 0%, rgba(212, 175, 55, 0) 60%), var(--noir); }
 .site .bk-item.chosen { background: linear-gradient(90deg, rgba(212, 175, 55, 0.16), rgba(212, 175, 55, 0)); }

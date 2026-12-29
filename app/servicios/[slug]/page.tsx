@@ -45,10 +45,10 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   if (!found) return { title: tr(lang, "Servicio no encontrado"), robots: { index: false } };
   const { service } = found;
   const price = formatMoney(service.priceCents, settings.locale, settings.currency);
-  const title = lang === "en" ? `${service.name} in Guadalajara` : `${serviceTitle(service.name, service.groupKey)} en Guadalajara`;
+  const title = lang === "en" ? `${service.name} in Zapopan, Guadalajara` : `${serviceTitle(service.name, service.groupKey)} en Zapopan, Guadalajara`;
   const description = lang === "en"
-    ? `${service.description ? `${asSentence(service.description)} ` : ""}${duration(service.durationMinutes, lang)}, ${price}. Book online at ${settings.name}, a nail studio in Guadalajara.`
-    : `${service.description ? `${asSentence(service.description)} ` : ""}${duration(service.durationMinutes)}, ${price}. Reserva en línea en ${settings.name}, estudio de uñas en Guadalajara.`;
+    ? `${service.description ? `${asSentence(service.description)} ` : ""}${duration(service.durationMinutes, lang)}, ${price}. Book online at ${settings.name}, a nail studio in Zapopan, Guadalajara.`
+    : `${service.description ? `${asSentence(service.description)} ` : ""}${duration(service.durationMinutes)}, ${price}. Reserva en línea en ${settings.name}, estudio de uñas en Zapopan, Guadalajara.`;
   return {
     title,
     description,

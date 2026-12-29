@@ -15,12 +15,12 @@ import { currentLang } from "@/lib/i18n/server";
 export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
   const [catalog, settings, lang] = await Promise.all([publicCatalog(), getSalonSettings(), currentLang()]);
-  const title = tr(lang, "Servicios y precios de uñas en Guadalajara");
+  const title = tr(lang, "Servicios y precios de uñas en Zapopan y Guadalajara");
   // Named from the real menu, so it never promises a service the salon no longer offers.
   const highlights = menuHighlights(catalog.categories.flatMap(categoryServices), catalog.bundles.length ? "paquetes de manos y pies" : undefined);
   const description = lang === "en"
-    ? "Russian manicure, gel polish, acrylic nails and spa pedicures in Guadalajara. The price and time of every service, and online booking in 2 minutes."
-    : `${highlights.charAt(0).toUpperCase()}${highlights.slice(1)} en Guadalajara. Precio y duración de cada servicio, y reserva en línea en 2 minutos.`;
+    ? "Russian manicure, gel polish, acrylic nails and spa pedicures in Zapopan, Guadalajara. The price and time of every service, and online booking in 2 minutes."
+    : `${highlights.charAt(0).toUpperCase()}${highlights.slice(1)} en Zapopan, Guadalajara. Precio y duración de cada servicio, y reserva en línea en 2 minutos.`;
   return {
     title,
     description,

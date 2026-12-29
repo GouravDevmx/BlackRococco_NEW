@@ -54,8 +54,8 @@ const loadSettings = cache(() =>
 
 export async function generateMetadata(): Promise<Metadata> {
   const [settings, lang] = await Promise.all([loadSettings(), currentLang()]);
-  const description = tr(lang, "{name}: manicura rusa en seco, gelish y pedicura spa en Guadalajara. Cutícula impecable, esmaltado que dura, precios claros y reserva en línea en 2 minutos.", { name: settings.name });
-  const tagline = tr(lang, "Manicura rusa y uñas en Guadalajara");
+  const description = tr(lang, "{name}: manicura rusa en seco, gelish y pedicura spa en Zapopan, Guadalajara. Cutícula impecable, esmaltado que dura, precios claros y reserva en línea en 2 minutos.", { name: settings.name });
+  const tagline = tr(lang, "Manicura rusa y uñas en Zapopan y Guadalajara");
   const base = siteUrl();
   return {
     ...(base ? { metadataBase: new URL(base) } : {}),

@@ -18,7 +18,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const lang = await currentLang();
   return {
     title: tr(lang, "Reserva tu cita de uñas en línea"),
-    description: tr(lang, "Elige manicura, gelish, pedicura o un paquete, ve los horarios libres y el precio exacto, y reserva en 2 minutos. Estudio de uñas en Guadalajara."),
+    description: tr(lang, "Elige manicura, gelish, pedicura o un paquete, ve los horarios libres y el precio exacto, y reserva en 2 minutos. Estudio de uñas en Zapopan, Guadalajara."),
     alternates: pageAlternates(lang, "/booking"),
   };
 }
