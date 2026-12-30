@@ -93,7 +93,9 @@ export function realAddress(settings: Pick<SalonSettings, "address"> | null | un
 /** A Google Maps link to the studio: directions to its Google place when known, else a search by address. */
 /** The map shown on the home page (Google's own embed; no key needed). */
 export function mapEmbedUrl(address: string, name: string, lang: "es" | "en" = "es") {
-  return `https://www.google.com/maps?q=${encodeURIComponent(`${name}, ${address}`)}&z=16&hl=${lang}&output=embed`;
+  // "260-A," reads as "260 a …" ("to" in Spanish) and Google draws a route: the letter is left out here.
+  const place = address.replace(/(\d)\s*-?\s*[A-Za-z](?=\s*(,|$))/g, "$1");
+  return `https://www.google.com/maps?q=${encodeURIComponent(`${name}, ${place}`)}&z=16&hl=${lang}&output=embed`;
 }
 
 export function mapsUrl(address: string, name: string, placeId?: string | null) {

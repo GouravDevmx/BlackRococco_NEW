@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { shortDescription, splitDescription } from "@/lib/description";
+import { mapEmbedUrl } from "@/lib/seo";
 import { serviceDetails } from "@/lib/service-details";
 
 describe("service descriptions (1.22)", () => {
@@ -31,5 +32,12 @@ describe("details window (1.22)", () => {
     expect(b.extras.map((extra) => extra.id)).toEqual(["e2"]);
     expect(pack.parts).toEqual([{ name: "a", includes: ["y"] }, { name: "b", includes: ["y"] }]);
     expect(pack.lines).toEqual([{ serviceId: "a", bundleId: "p" }, { serviceId: "b", bundleId: "p" }]);
+  });
+});
+
+describe("home page map (1.22)", () => {
+  it("leaves out the letter after the street number, which Google reads as a route", () => {
+    const query = new URL(mapEmbedUrl("Calz. de las Palmas 260-A, Granja, 45010 Zapopan, Jal.", "Black Rococó")).searchParams.get("q");
+    expect(query).toBe("Black Rococó, Calz. de las Palmas 260, Granja, 45010 Zapopan, Jal.");
   });
 });
