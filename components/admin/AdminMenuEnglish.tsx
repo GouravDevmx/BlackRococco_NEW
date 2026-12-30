@@ -75,7 +75,7 @@ export default function AdminMenuEnglish() {
                   <div className="me-english" lang="en">
                     <label><span>English name</span><input value={row.name} maxLength={120} onChange={(event) => edit(row.entityId, { name: event.target.value })} /></label>
                     {row.kind !== "category" && row.kind !== "subcategory" ? (
-                      <label><span>English description</span><textarea rows={2} maxLength={600} value={row.description} onChange={(event) => edit(row.entityId, { description: event.target.value })} /></label>
+                      <label><span>English description</span><textarea rows={4} maxLength={1200} value={row.description} onChange={(event) => edit(row.entityId, { description: event.target.value })} /></label>
                     ) : null}
                   </div>
                 </div>

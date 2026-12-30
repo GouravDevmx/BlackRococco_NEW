@@ -10,7 +10,7 @@ const fields = {
   name: z.string().trim().min(2).max(100),
   categoryId: z.string().min(1).max(100),
   subcategoryId: z.string().min(1).max(100).nullable(),
-  description: z.string().trim().max(500).nullable(),
+  description: z.string().trim().max(1200).nullable(),
   priceCents: z.number().int().min(0).max(10_000_000),
   durationMinutes: z.number().int().min(5).max(720),
   active: z.boolean(),

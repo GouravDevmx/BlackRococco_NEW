@@ -8,6 +8,8 @@ import { guideText, guidesForService } from "@/lib/guides";
 import { brand } from "@/lib/brand";
 import { categoryServices, publicCatalog } from "@/lib/public-catalog";
 import { depositLine } from "@/lib/deposit-copy";
+import { shortDescription, splitDescription } from "@/lib/description";
+import { Icon } from "@/components/Icons";
 import { formatMoney } from "@/lib/format-money";
 import { cancellationPolicyText } from "@/lib/policy-copy";
 import { asSentence, breadcrumbJsonLd, findServiceBySlug, serviceTitle, siteUrl } from "@/lib/seo";
@@ -47,8 +49,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const price = formatMoney(service.priceCents, settings.locale, settings.currency);
   const title = lang === "en" ? `${service.name} in Zapopan, Guadalajara` : `${serviceTitle(service.name, service.groupKey)} en Zapopan, Guadalajara`;
   const description = lang === "en"
-    ? `${service.description ? `${asSentence(service.description)} ` : ""}${duration(service.durationMinutes, lang)}, ${price}. Book online at ${settings.name}, a nail studio in Zapopan, Guadalajara.`
-    : `${service.description ? `${asSentence(service.description)} ` : ""}${duration(service.durationMinutes)}, ${price}. Reserva en línea en ${settings.name}, estudio de uñas en Zapopan, Guadalajara.`;
+    ? `${shortDescription(service.description) ? `${asSentence(shortDescription(service.description)!)} ` : ""}${duration(service.durationMinutes, lang)}, ${price}. Book online at ${settings.name}, a nail studio in Zapopan, Guadalajara.`
+    : `${shortDescription(service.description) ? `${asSentence(shortDescription(service.description)!)} ` : ""}${duration(service.durationMinutes)}, ${price}. Reserva en línea en ${settings.name}, estudio de uñas en Zapopan, Guadalajara.`;
   return {
     title,
     description,
@@ -79,6 +81,7 @@ export default async function ServicePage({ params }: Params) {
   const alongside = catalog.categories.flatMap(categoryServices).filter((item) => item.groupKey !== service.groupKey);
   const feet = service.groupKey === "area:FEET";
   const bundles = catalog.bundles.filter((bundle) => bundle.serviceIds.includes(service.id));
+  const about = splitDescription(service.description);
   const deposit = depositLine(settings, settings.locale, settings.currency, lang);
   const base = siteUrl() ?? "";
   const serviceSchema = {
@@ -119,7 +122,7 @@ export default async function ServicePage({ params }: Params) {
             <span aria-current="page">{service.name}</span>
           </nav>
           <h1>{service.name}</h1>
-          <p>{service.description || t(brand.services.fallbackDescription)} {t("En nuestro estudio de Guadalajara, con cita.")}</p>
+          <p>{about.summary || t(brand.services.fallbackDescription)} {t("En nuestro estudio de Guadalajara, con cita.")}</p>
           <dl className="svc-facts">
             <div><dt>{t("Precio")}</dt><dd>{money(service.priceCents)}</dd></div>
             <div><dt>{t("Duración")}</dt><dd>{duration(service.durationMinutes, lang)}</dd></div>
@@ -141,6 +144,13 @@ export default async function ServicePage({ params }: Params) {
         </div>
       </section>
       <div className="container svc-page">
+        {about.includes.length || about.notes.length ? (
+          <section aria-labelledby="incluye">
+            <h2 id="incluye">{t("Qué incluye")}</h2>
+            {about.includes.length ? <ul className="sd-list">{about.includes.map((line) => <li key={line}><Icon name="check" />{line}</li>)}</ul> : null}
+            {about.notes.map((note) => <p key={note}>{note}</p>)}
+          </section>
+        ) : null}
         {service.photos.length ? (
           <section aria-labelledby="fotos">
             <h2 id="fotos">{t("Fotos de {service}", { service: lower(service.name) })}</h2>

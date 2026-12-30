@@ -105,6 +105,6 @@ describe("1.20 home page content", () => {
 
   it("starts with GS's highlights and the Google rating off", () => {
     expect(DEFAULT_HOME.highlights[0]).toEqual({ value: "4,000+", label: { es: "clientas satisfechas", en: "happy clients" } });
-    expect(DEFAULT_HOME.showGoogleRating).toBe(false);
+    expect(DEFAULT_HOME.showGoogleRating).toBe(true);
   });
 });

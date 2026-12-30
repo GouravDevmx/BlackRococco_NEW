@@ -206,7 +206,7 @@ def main():
             drawer.get_by_label(re.compile(r"^Subcategoría")).select_option(label="Gelish")
             drawer.get_by_label("Precio ($)").fill("450.50")
             drawer.get_by_label("Duración").select_option(label="1 h")
-            drawer.get_by_label("Descripción corta (opcional)").fill("Gelish semipermanente con arte a mano alzada.")
+            drawer.get_by_label("Descripción (opcional)").fill("Gelish semipermanente con arte a mano alzada.")
             # Nothing else to set: no deposit or specialist boxes here.
             expect(drawer.get_by_label("Anticipo ($)")).to_have_count(0)
             expect(drawer.get_by_role("checkbox", name="Sofía")).to_have_count(0)
@@ -314,10 +314,10 @@ def main():
             expect(owner.locator(".notice", has_text="Las fotos aún no están conectadas")).to_be_visible(timeout=15000)
             owner.get_by_label("Título (español)").first.fill("Manicura rusa en Zapopan")
             owner.get_by_label("Título (English)").first.fill("Russian manicure in Zapopan")
-            # 1.20: the highlights are hers to edit; the Google rating shows only when she ticks it.
+            # 1.20: the highlights are hers to edit; the Google rating shows unless she unticks it (1.22).
             first_highlight = owner.locator(".hp-highlight").first
             first_highlight.get_by_label("Cifra").fill("4,000+")
-            owner.get_by_text("Mostrar también la calificación de Google").click()
+            expect(owner.get_by_label("Mostrar también la calificación de Google")).to_be_checked()
             open_group("Reseñas")
             owner.get_by_label("Enlace a tu perfil de Google").fill("https://www.google.com/maps/place/?q=place_id:ChIJTEST1234567890")
             owner.get_by_label("Calificación", exact=True).fill("4.9")
@@ -1569,8 +1569,19 @@ def main():
             expect(window).to_have_count(0)
             # Closing returns to the same card; the full page is one tap further.
             card.get_by_role("link", name="See details of Spa pedicure").click()
-            window.get_by_role("link", name="More information").click()
-            expect(page).to_have_url(re.compile(r"/en/servicios/pedicure-spa$"))
+            expect(window).to_contain_text("Next open times")
+            expect(window.locator(".sd-times li a").first).to_be_visible(timeout=15000)
+            # On phones the window fills the screen: Back closes it and stays on the page.
+            page.go_back()
+            expect(window).to_have_count(0)
+            expect(page).to_have_url(re.compile(r"/en$"))
+            # One tap on a time goes to "Your details" with the service and time taken.
+            card.get_by_role("link", name="See details of Spa pedicure").click()
+            window.locator(".sd-times li a").first.click()
+            expect(page).to_have_url(re.compile(r"/en/booking\?service=.*hora="))
+            expect(page.get_by_role("heading", name="Your details")).to_be_visible(timeout=20000)
+            # The service's own page stays for Google and shared links.
+            page.goto(f"{BASE}/en/servicios/pedicure-spa")
             expect(page.get_by_role("heading", level=1)).to_have_text("Spa pedicure")
             expect(page.locator(".crumbs")).to_contain_text("Home")
             page.get_by_role("link", name="See times and book").click()

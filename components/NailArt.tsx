@@ -82,7 +82,7 @@ export function ServiceSwatch({ index, label, uid }: { index: number; label: str
           <stop offset="1" stopColor="#EFE4DB" />
         </linearGradient>
       </defs>
-      <rect width="240" height="180" fill={`url(#${id}-bg)`} />
+      <rect x="-240" y="-180" width="720" height="540" fill={`url(#${id}-bg)`} />
       <circle cx="120" cy="96" r="62" fill="none" stroke="#B8955A" strokeOpacity="0.3" />
       <g transform="translate(90 24) scale(0.82)">
         <Nail shade={shade} x={6} y={0} rotate={0} id={id} />

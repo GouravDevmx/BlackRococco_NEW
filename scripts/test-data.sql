@@ -730,3 +730,171 @@ BEGIN
 ]$json$) ON CONFLICT DO NOTHING;
 END
 $seed$;
+
+-- 1.22: DRAFT texts of what each service includes, for the details window (the salon still has to
+-- confirm them). Added once, only while the description is still a single line; edits are kept.
+DO $details$
+BEGIN
+  UPDATE "Service" SET "description" = "description" || '
+
+- Revisión de tus uñas y tu piel
+- Retiro del esmalte anterior
+- Limpieza de cutícula en seco, con torno y fresas de precisión
+- Corte y limado a la forma que elijas
+- Esmaltado ultrafino, pegado a la cutícula
+- Aceite de cutícula al terminar
+
+Para quien quiere un acabado muy limpio sin gelish. El esmalte tradicional se retira en casa.' WHERE "id" = 'cmy6hb7k6000pl901h4aadeg3' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "MenuTranslation" SET "description" = "description" || '
+
+- A check of your nails and skin
+- Removal of your old polish
+- Dry cuticle cleaning with an e-file and precision bits
+- Cut and file to the shape you choose
+- Ultra-thin polish, right up to the cuticle
+- Cuticle oil to finish
+
+For a very clean finish without gel. Regular polish comes off at home.' WHERE "entityId" = 'cmy6hb7k6000pl901h4aadeg3' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "Service" SET "description" = "description" || '
+
+- Revisión de tus uñas y tu piel
+- Limpieza de cutícula en seco, con torno y fresas de precisión
+- Corte y limado a la forma que elijas
+- Base que empareja la uña
+- Gelish en un tono, curado en lámpara
+- Aceite de cutícula al terminar
+
+El gelish no se arranca: se retira en el estudio para cuidar tu uña.' WHERE "id" = 'cmy6hbn0w000rl901a0asfa6v' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "MenuTranslation" SET "description" = "description" || '
+
+- A check of your nails and skin
+- Dry cuticle cleaning with an e-file and precision bits
+- Cut and file to the shape you choose
+- A base coat that evens out the nail
+- Gel polish in one shade, cured under a lamp
+- Cuticle oil to finish
+
+Never peel gel polish: we remove it at the studio to protect your nails.' WHERE "entityId" = 'cmy6hbn0w000rl901a0asfa6v' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "Service" SET "description" = "description" || '
+
+- Corte y limado a la forma que elijas
+- Arreglo básico de cutícula
+- Gelish en un solo tono, curado en lámpara
+- Sellado con brillo intenso o mate
+- Aceite de cutícula al terminar
+
+Sales con el esmalte seco. ¿Traes gel de otro lugar? Agrega «Retiro de gel».' WHERE "id" = 'cmy6hbxq0000tl901cjudc3s8' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "MenuTranslation" SET "description" = "description" || '
+
+- Cut and file to the shape you choose
+- Basic cuticle care
+- Gel polish in one shade, cured under a lamp
+- A high-shine or matte top coat
+- Cuticle oil to finish
+
+Your polish is dry when you leave. Coming with gel from another place? Add “Gel removal”.' WHERE "entityId" = 'cmy6hbxq0000tl901cjudc3s8' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "Service" SET "description" = "description" || '
+
+- Corte y limado a la forma que elijas
+- Arreglo básico de cutícula
+- Gelish en los tonos que elijas
+- Francés, baby boomer o diseño a mano alzada
+- Sellado con brillo intenso o mate
+- Aceite de cutícula al terminar
+
+Trae tu foto de referencia o mándala por WhatsApp antes de tu cita.' WHERE "id" = 'cmy6hc7ls000vl901cuxzcdmv' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "MenuTranslation" SET "description" = "description" || '
+
+- Cut and file to the shape you choose
+- Basic cuticle care
+- Gel polish in the shades you choose
+- French tips, baby boomer or freehand design
+- A high-shine or matte top coat
+- Cuticle oil to finish
+
+Bring your reference photo, or send it on WhatsApp before your visit.' WHERE "entityId" = 'cmy6hc7ls000vl901cuxzcdmv' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "Service" SET "description" = "description" || '
+
+- Baño tibio para tus pies
+- Corte, limado y arreglo de cutícula
+- Limado de durezas
+- Exfoliación y mascarilla
+- Masaje relajante
+- Esmaltado en el tono que elijas
+
+Trae sandalias si puedes: el esmalte tradicional necesita tiempo para secar.' WHERE "id" = 'cmy6hdf4l0013l901lj9ldpsq' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "MenuTranslation" SET "description" = "description" || '
+
+- A warm foot bath
+- Cut, file and cuticle care
+- Smoothing of rough skin
+- Exfoliation and mask
+- A relaxing massage
+- Polish in the shade you choose
+
+Bring sandals if you can: regular polish needs time to dry.' WHERE "entityId" = 'cmy6hdf4l0013l901lj9ldpsq' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "Service" SET "description" = "description" || '
+
+- Corte y limado
+- Arreglo de cutícula
+- Limado de durezas
+- Gelish en un solo tono, curado en lámpara
+- Aceite de cutícula al terminar
+
+El gelish sale seco: puedes ponerte tus zapatos al terminar.' WHERE "id" = 'cmy6hdnzg0015l9015ri5r2jf' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "MenuTranslation" SET "description" = "description" || '
+
+- Cut and file
+- Cuticle care
+- Smoothing of rough skin
+- Gel polish in one shade, cured under a lamp
+- Cuticle oil to finish
+
+Gel polish is dry when you leave, so you can put your shoes on right away.' WHERE "entityId" = 'cmy6hdnzg0015l9015ri5r2jf' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "Service" SET "description" = "description" || '
+
+- Corte y limado a la forma que elijas
+- Arreglo de cutícula
+- Exfoliación de manos
+- Baño de parafina tibia
+- Masaje de manos
+- Esmaltado en el tono que elijas
+
+Ideal si sientes las manos resecas.' WHERE "id" = 'cmy6hch30000xl901p3ybjy4z' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "MenuTranslation" SET "description" = "description" || '
+
+- Cut and file to the shape you choose
+- Cuticle care
+- Hand exfoliation
+- A warm paraffin bath
+- A hand massage
+- Polish in the shade you choose
+
+Ideal if your hands feel dry.' WHERE "entityId" = 'cmy6hch30000xl901p3ybjy4z' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "Service" SET "description" = "description" || '
+
+- Preparación de la uña natural
+- Extensión con acrílico al largo que elijas
+- Forma: almendra, cuadrada, coffin o la que prefieras
+- Limado y pulido
+- Color en un tono
+- Aceite de cutícula al terminar
+
+El acrílico necesita retoque conforme crece tu uña; te decimos cuándo volver.' WHERE "id" = 'cmy6hcvlt000zl901aply0hk9' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "MenuTranslation" SET "description" = "description" || '
+
+- Preparation of your natural nails
+- Acrylic extension to the length you choose
+- Shape: almond, square, coffin or the one you prefer
+- Filing and buffing
+- Color in one shade
+- Cuticle oil to finish
+
+Acrylic needs a fill as your nails grow; we tell you when to come back.' WHERE "entityId" = 'cmy6hcvlt000zl901aply0hk9' AND "description" <> '' AND position(chr(10) in "description") = 0;
+  UPDATE "ServiceExtra" SET "name" = 'Copa de vino, tequila o mezcal', "description" = 'Para acompañar tu cita. Solo mayores de 18 años.' WHERE "id" = 'cmy6l76ne0005m8012618kmj8' AND "name" = 'Vino o Otro Alcohol';
+  UPDATE "ServiceExtra" SET "name" = 'Masaje de cabeza', "description" = 'Un masaje relajante durante tu cita.' WHERE "id" = 'cmy6s95zh000jk3017ec166zu' AND "name" = 'Headache relief';
+  UPDATE "MenuTranslation" SET "name" = 'Glass of wine, tequila or mezcal', "description" = 'To enjoy during your visit. Over 18s only.' WHERE "entityId" = 'cmy6l76ne0005m8012618kmj8' AND "name" = 'Wine or another drink';
+  UPDATE "MenuTranslation" SET "name" = 'Head massage', "description" = 'A relaxing massage during your visit.' WHERE "entityId" = 'cmy6s95zh000jk3017ec166zu' AND "name" = 'Headache relief';
+  UPDATE "SalonSettings" SET "name" = 'Black Rococó' WHERE "name" = 'Black Rococco';
+END
+$details$;

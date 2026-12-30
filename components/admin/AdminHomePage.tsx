@@ -13,6 +13,7 @@ type Slot = "hero" | "about";
 const json = (method: string, body: unknown) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 const SECTION_LABELS: Record<SectionKey, string> = {
+  promos: "Paquetes y promociones",
   services: "Servicios y precios",
   steps: "Tu cita en tres pasos",
   why: "Sobre el estudio y por qué elegirnos",

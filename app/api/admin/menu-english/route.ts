@@ -46,7 +46,7 @@ const schema = z.object({
     entityId: z.string().min(1).max(100),
     kind: z.enum(["category", "subcategory", "service", "bundle", "extra"]),
     name: z.string().trim().max(120),
-    description: z.string().trim().max(600).nullable().optional(),
+    description: z.string().trim().max(1200).nullable().optional(),
   })).max(500),
 });
 

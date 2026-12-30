@@ -62,7 +62,7 @@ def spanish_leftovers(page) -> str:
     text = page.evaluate("""() => {
         const copy = document.body.cloneNode(true);
         // The salon's own words stay as she wrote them: menu names, reviews, address, the language switch.
-        copy.querySelectorAll('.sm-name, .sm-desc, .sm-includes, .bk-pick-text, .bk-extra-text, .bk-bar-list, .bk-bar-text strong, .vs-lines, blockquote, .hm-review-by, .hm-reply, select, option, .lang-switch, .wordmark, address, .hm-visit-list dd, .footer-grid p, .gd-related a, .svc-links a, .crumbs [aria-current], h1, .sv-line h3, .sv-group h2, .sv-group > ul p, .sm-tabs, .bk-cats, .bk-sub h3, script, style, [hidden]').forEach((el) => el.remove());
+        copy.querySelectorAll('.pr-card h3, .pr-includes, .sm-name, .sm-desc, .sm-includes, .bk-pick-text, .bk-extra-text, .bk-bar-list, .bk-bar-text strong, .vs-lines, blockquote, .hm-review-by, .hm-reply, select, option, .lang-switch, .wordmark, address, .hm-visit-list dd, .footer-grid p, .gd-related a, .svc-links a, .crumbs [aria-current], h1, .sv-line h3, .sv-group h2, .sv-group > ul p, .sm-tabs, .bk-cats, .bk-sub h3, script, style, [hidden]').forEach((el) => el.remove());
         return copy.innerText;
     }""")
     found = sorted(set(match[0] for match in SPANISH_UI.findall(text)))

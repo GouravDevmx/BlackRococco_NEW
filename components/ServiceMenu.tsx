@@ -94,13 +94,13 @@ export default function ServiceMenu({ tabs }: { tabs: MenuTab[] }) {
               // A service card opens its page wherever it is tapped (its name is the link, stretched over
               // the card); "Reservar" sits above it and books.
               <li className={`sm-card ${card.detailsHref ? "has-page" : ""}`} key={card.id}>
-                <div className="sm-media">
+                <div className={`sm-media ${card.photo ? "" : "drawn"}`}>
                   {card.photo ? <img src={card.photo.url} alt="" loading="lazy" width={card.photo.width} height={card.photo.height} /> : <ServiceSwatch index={cardIndex + index * 2} label="" uid={`${index}-${cardIndex}`} />}
                   {card.popular ? <span className="sm-flag">{t("Lo más pedido")}</span> : null}
                   {card.saving ? <span className="sm-flag sm-save">{t("Ahorras {amount}", { amount: card.saving })}</span> : null}
                 </div>
                 <div className="sm-body">
-                  <h3 className="sm-name">{card.detailsHref ? <Link href={card.detailsHref} data-service-details="">{card.name}</Link> : card.name}</h3>
+                  <h3 className="sm-name">{card.detailsHref ? <Link href={card.detailsHref} data-service-details={card.id}>{card.name}</Link> : <button type="button" className="sm-open" data-service-details={card.id}>{card.name}</button>}</h3>
                   <p className="sm-price">
                     <strong>{card.price}</strong>
                     {card.regularPrice ? <s aria-label={t("Precio por separado {amount}", { amount: card.regularPrice })}>{card.regularPrice}</s> : null}
@@ -109,7 +109,7 @@ export default function ServiceMenu({ tabs }: { tabs: MenuTab[] }) {
                   {card.includes ? <p className="sm-includes">{t("Incluye {names}", { names: card.includes })}</p> : null}
                   <p className="sm-meta"><Icon name="clock" />{card.duration}</p>
                   <div className="sm-actions">
-                    {card.detailsHref ? <Link className="sm-details" href={card.detailsHref} data-service-details="" aria-label={t("Ver detalles de {name}", { name: card.name })}>{t("Ver detalles")}</Link> : null}
+                    {card.detailsHref ? <Link className="sm-details" href={card.detailsHref} data-service-details={card.id} aria-label={t("Ver detalles de {name}", { name: card.name })}>{t("Ver detalles")}</Link> : <button type="button" className="sm-details sm-open" data-service-details={card.id} aria-label={t("Ver detalles de {name}", { name: card.name })}>{t("Ver detalles")}</button>}
                     <a className="button small sm-book" href={card.bookHref} aria-label={t("Reservar {name}", { name: card.name })}>{t("Reservar")}</a>
                   </div>
                 </div>

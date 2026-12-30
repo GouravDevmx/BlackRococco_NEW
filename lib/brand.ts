@@ -22,7 +22,7 @@ export const brand = {
     titleStart: "Uñas impecables que",
     titleAccent: "duran semanas.",
     lede:
-      "Manicura rusa en seco, cutícula perfecta y un esmaltado ultrafino que no se levanta. Atención con cita, una clienta a la vez, en un estudio privado.",
+      "Manicura rusa en seco, cutícula perfecta y un esmaltado ultrafino que no se levanta. Atención con cita, sin prisas, en un estudio privado.",
     primaryCta: "Reservar mi cita",
     secondaryCta: "Ver precios",
     badge: "Agenda en línea · reserva en 2 minutos",
@@ -114,7 +114,7 @@ export const brand = {
   /** 1.18: the calmer home page. Title, subtitle and the studio text can be changed in Admin › Página de inicio. */
   home: {
     heroTitle: "Uñas impecables que duran semanas",
-    heroSubtitle: "Manicura rusa en seco, gelish y pedicura spa en Guadalajara. Una clienta a la vez, solo con cita.",
+    heroSubtitle: "Manicura rusa en seco, gelish y pedicura spa en Guadalajara. Sin prisas, solo con cita.",
     facts: ["Instrumental esterilizado en cada cita", "Ves el precio final antes de reservar", "Cancelas en línea"],
     menuTitle: "Servicios y precios",
     menuNote: "Toca un servicio para ver los horarios libres.",

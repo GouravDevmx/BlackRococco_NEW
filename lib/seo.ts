@@ -1,4 +1,5 @@
 import { displayPhone, validWhatsappDigits } from "./contact";
+import { shortDescription } from "./description";
 import type { SalonSettings } from "@prisma/client";
 import { configuredAppUrl } from "./app-url";
 import type { CatalogBundle, CatalogCategory, CatalogPhoto, CatalogService } from "./catalog-shape";
@@ -90,6 +91,11 @@ export function realAddress(settings: Pick<SalonSettings, "address"> | null | un
 }
 
 /** A Google Maps link to the studio: directions to its Google place when known, else a search by address. */
+/** The map shown on the home page (Google's own embed; no key needed). */
+export function mapEmbedUrl(address: string, name: string, lang: "es" | "en" = "es") {
+  return `https://www.google.com/maps?q=${encodeURIComponent(`${name}, ${address}`)}&z=16&hl=${lang}&output=embed`;
+}
+
 export function mapsUrl(address: string, name: string, placeId?: string | null) {
   const where = /guadalajara|zapopan|jal\b|jalisco/i.test(address) ? address : `${address}, Guadalajara, Jalisco`;
   if (placeId) return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${name}, ${where}`)}&destination_place_id=${encodeURIComponent(placeId)}`;
@@ -181,14 +187,14 @@ export function salonJsonLd(input: {
                   "@type": "Offer",
                   price: money(service.priceCents),
                   priceCurrency: currency,
-                  itemOffered: { "@type": "Service", name: service.name, ...(service.description ? { description: service.description } : {}), ...(url ? { url } : {}) },
+                  itemOffered: { "@type": "Service", name: service.name, ...(shortDescription(service.description) ? { description: shortDescription(service.description) } : {}), ...(url ? { url } : {}) },
                 };
               }),
               ...(input.bundles ?? []).map((bundle) => ({
                 "@type": "Offer",
                 price: money(bundle.priceCents),
                 priceCurrency: currency,
-                itemOffered: { "@type": "Service", name: bundle.name, ...(bundle.description ? { description: bundle.description } : {}) },
+                itemOffered: { "@type": "Service", name: bundle.name, ...(shortDescription(bundle.description) ? { description: shortDescription(bundle.description) } : {}) },
               })),
             ],
           },

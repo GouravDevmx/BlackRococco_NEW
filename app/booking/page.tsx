@@ -23,7 +23,7 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default async function BookingPage({ searchParams }: { searchParams: Promise<{ service?: string; paquete?: string; date?: string }> }) {
+export default async function BookingPage({ searchParams }: { searchParams: Promise<{ service?: string; paquete?: string; date?: string; extras?: string; paso?: string; hora?: string }> }) {
   const lang = await currentLang();
   const t = (es: string, vars?: Record<string, string | number>) => tr(lang, es, vars);
   const [rawCatalog, settings, query, popular, rawExtras, english] = await Promise.all([
@@ -90,6 +90,9 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
           initialServiceIds={query.service ? query.service.split(",").map((id) => id.trim()).filter(Boolean).slice(0, 6) : []}
           initialBundleIds={query.paquete ? [query.paquete] : []}
           initialDate={initialDate}
+          initialExtraIds={query.extras ? query.extras.split(",").slice(0, 12) : []}
+          initialStep={query.paso === "horario" ? "time" : "service"}
+          initialStartAt={initialDate && query.hora && !Number.isNaN(Date.parse(query.hora)) ? query.hora : undefined}
           popularIds={popular}
         />
       </div>

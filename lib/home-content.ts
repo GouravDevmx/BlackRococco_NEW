@@ -19,7 +19,7 @@ export type TextPair = { es: string; en: string };
 const highlight = z.object({ value: short(16), label: textPair(70) });
 const titled = (titleMax: number, textMax: number) => z.object({ title: textPair(titleMax), text: textPair(textMax) });
 
-export const SECTION_KEYS = ["services", "steps", "why", "work", "reviews", "groups", "faq", "visit"] as const;
+export const SECTION_KEYS = ["promos", "services", "steps", "why", "work", "reviews", "groups", "faq", "visit"] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
 
 export const homeContentSchema = z.object({
@@ -33,6 +33,8 @@ export const homeContentSchema = z.object({
   highlights: z.array(highlight).max(4),
   showGoogleRating: z.boolean(),
   facts: z.array(textPair(70)).max(4),
+  promosTitle: textPair(60),
+  promosNote: textPair(160),
   servicesTitle: textPair(60),
   servicesNote: textPair(160),
   stepsTitle: textPair(60),
@@ -52,7 +54,7 @@ export type HomeContent = z.infer<typeof homeContentSchema>;
 export const DEFAULT_HOME: HomeContent = {
   english: {
     heroTitle: "Flawless nails that last for weeks",
-    heroSubtitle: "Russian dry manicure, gel polish and spa pedicures in Guadalajara. One client at a time, by appointment only.",
+    heroSubtitle: "Russian dry manicure, gel polish and spa pedicures in Guadalajara. Never rushed, by appointment only.",
     aboutTitle: "A small studio, on purpose",
     aboutText:
       "We book few appointments a day so every client gets our full attention for her whole service. Before we start, we agree on shape, length and shade with you, and we use the Russian dry technique for a clean finish that lasts.",
@@ -62,14 +64,15 @@ export const DEFAULT_HOME: HomeContent = {
   highlights: [
     { value: "4,000+", label: { es: "clientas satisfechas", en: "happy clients" } },
     { value: "", label: { es: "El estudio favorito de turistas y profesionales", en: "A favorite of travelers and professionals" } },
-    { value: "", label: { es: "Una clienta a la vez, solo con cita", en: "One client at a time, by appointment" } },
   ],
-  showGoogleRating: false,
+  showGoogleRating: true,
   facts: [
     { es: "Instrumental esterilizado en cada cita", en: "Sterilized tools at every appointment" },
     { es: "Ves el precio final antes de reservar", en: "You see the final price before you book" },
     { es: "Cancelas en línea", en: "Cancel online" },
   ],
+  promosTitle: { es: "Paquetes y promociones", en: "Packages and offers" },
+  promosNote: { es: "Manos y pies al mismo tiempo, con dos especialistas: pagas menos y terminas antes.", en: "Hands and feet at the same time, with two specialists: pay less and finish sooner." },
   servicesTitle: { es: "Servicios y precios", en: "Services and prices" },
   servicesNote: { es: "Toca un servicio para ver qué incluye. Reserva cuando estés lista.", en: "Tap a service to see what's included. Book when you're ready." },
   stepsTitle: { es: "Tu cita en tres pasos", en: "Your appointment in three steps" },
@@ -81,7 +84,7 @@ export const DEFAULT_HOME: HomeContent = {
   pillars: [
     { title: { es: "Higiene de clínica", en: "Clinic-level hygiene" }, text: { es: "Instrumental esterilizado y limas nuevas en cada cita.", en: "Sterilized tools and new files at every appointment." } },
     { title: { es: "Técnica rusa en seco", en: "Russian dry technique" }, text: { es: "Cutícula limpia con fresa de precisión y un esmaltado más fino que dura.", en: "A clean cuticle with a precision drill, and a thinner polish that lasts." } },
-    { title: { es: "Una clienta a la vez", en: "One client at a time" }, text: { es: "Pocas citas al día: tu servicio completo, sin prisas.", en: "Few appointments a day: your full service, never rushed." } },
+    { title: { es: "Sin prisas", en: "Never rushed" }, text: { es: "Pocas citas al día: tu especialista te dedica el servicio completo.", en: "Few appointments a day: your specialist is all yours for the whole service." } },
     { title: { es: "Puntual y a tu medida", en: "On time, made for you" }, text: { es: "Empezamos a tiempo y definimos contigo forma, largo y tono.", en: "We start on time and agree on shape, length and shade with you." } },
   ],
   groupsTitle: { es: "Eventos, empresas y regalos", en: "Events, companies and gifts" },
@@ -92,7 +95,7 @@ export const DEFAULT_HOME: HomeContent = {
   groupsCta: { es: "Pedir propuesta por WhatsApp", en: "Ask for a proposal on WhatsApp" },
   reviewsTitle: { es: "Lo que dicen nuestras clientas", en: "What our clients say" },
   reviewsInvite: { es: "¿Nos visitaste? Cuéntanos cómo te fue; tu opinión ayuda a otras clientas, también a quienes nos visitan de fuera.", en: "Visited us? Tell us how it went; your review helps other clients, including visitors from abroad." },
-  sections: { services: true, steps: true, why: true, work: true, reviews: true, groups: true, faq: true, visit: true },
+  sections: { promos: true, services: true, steps: true, why: true, work: true, reviews: true, groups: true, faq: true, visit: true },
 };
 
 /** Stored value (any shape, maybe from an older version) → a complete HomeContent. */

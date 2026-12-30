@@ -7,6 +7,7 @@ import { bestBundleOffer, extraMinutes } from "@/lib/booking/upsell";
 import { sameVisit, type VisitRef } from "@/lib/booking/visit-match";
 import { depositFor, visitMinutes, type DepositRule } from "@/lib/booking/pricing";
 import { formatMoney } from "@/lib/format-money";
+import { shortDescription, splitDescription } from "@/lib/description";
 import { cancellationWindow, changePolicy } from "@/lib/policy-copy";
 import { useI18n } from "@/components/LangProvider";
 import { categoryServices, type BookingExtra, type CatalogBundle, type CatalogCategory, type CatalogPhoto, type CatalogService, type CatalogTechnician } from "@/lib/catalog-shape";
@@ -81,6 +82,9 @@ export default function BookingForm({
   initialServiceIds = [],
   initialBundleIds = [],
   initialDate,
+  initialExtraIds = [],
+  initialStep = "service",
+  initialStartAt,
   popularIds = [],
 }: {
   categories: CatalogCategory[];
@@ -94,6 +98,10 @@ export default function BookingForm({
   initialServiceIds?: string[];
   initialBundleIds?: string[];
   initialDate?: string;
+  /** 1.22: from the details window: extras already ticked, the time step first, and the time she tapped. */
+  initialExtraIds?: string[];
+  initialStep?: "service" | "time";
+  initialStartAt?: string;
   /** The services booked most lately (real visits): marked "Lo más pedido". */
   popularIds?: string[];
 }) {
@@ -110,8 +118,8 @@ export default function BookingForm({
   const [serviceIds, setServiceIds] = useState<string[]>(preselected);
   const [bundleIds, setBundleIds] = useState<string[]>(preselectedBundles);
   // 1.15 extras: those ticked for each line (see lineKey), and those for the whole visit.
-  const [extraPicks, setExtraPicks] = useState<Record<string, string[]>>({});
-  const [visitExtraIds, setVisitExtraIds] = useState<string[]>([]);
+  const [extraPicks, setExtraPicks] = useState<Record<string, string[]>>(() => Object.fromEntries(preselected.map((serviceId) => [lineKey({ serviceId, bundleId: null }), extras.filter((extra) => !extra.wholeVisit && extra.serviceIds.includes(serviceId) && initialExtraIds.includes(extra.id)).map((extra) => extra.id)])));
+  const [visitExtraIds, setVisitExtraIds] = useState<string[]>(() => extras.filter((extra) => extra.wholeVisit && initialExtraIds.includes(extra.id)).map((extra) => extra.id));
   const [technicianId, setTechnicianId] = useState("");
   // 1.16: the salon assigns the specialist; a client who prefers someone opens the picker.
   const [pickWho, setPickWho] = useState(false);
@@ -268,7 +276,7 @@ export default function BookingForm({
   useEffect(() => {
     remember("service", "replace");
     const onPop = (event: PopStateEvent) => {
-      if (window.location.pathname !== "/booking") return; // leaving the page: the router handles it
+      if (!/^(\/en)?\/booking$/.test(window.location.pathname)) return; // leaving the page: the router handles it
       const wanted = (event.state?.bkStep as Step | undefined) || "service";
       // Forward to "Tus datos" after her time was let go (going back to services lets it go):
       // step back again so she stays where she can choose, without a duplicate history entry.
@@ -458,6 +466,24 @@ export default function BookingForm({
       return target;
     };
   }, [heldQuote, chosenCount]);
+
+  // 1.22: she already chose in the details window: open on the days and, if she tapped a time, take it.
+  const arrival = useRef(initialStep === "time" && (preselected.length > 0 || preselectedBundles.length > 0));
+  const wantedStart = useRef(arrival.current ? initialStartAt ?? "" : "");
+  useEffect(() => {
+    if (!arrival.current) return;
+    arrival.current = false;
+    queueMicrotask(() => { remember("time", "push"); setStep("time"); stepsRef.current?.scrollIntoView({ block: "start" }); });
+  }, []);
+  useEffect(() => {
+    if (availability !== "ready" || !wantedStart.current) return;
+    const startAt = wantedStart.current;
+    wantedStart.current = "";
+    const plan = shownPlans.find((item) => item.startAt === startAt);
+    queueMicrotask(() => { if (plan) void selectPlan(plan); else setNotice(t("Ese horario ya no está disponible. Elige otro.")); });
+    // Only once, when the times of that day arrive.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [availability]);
 
   function scrollToSteps() {
     // Bring the step list to the top (the welcome above it was already read), not the page top.
@@ -682,7 +708,8 @@ export default function BookingForm({
         <button type="button" className="bk-pick" aria-pressed={chosen || Boolean(bundled)} disabled={Boolean(bundled)} onClick={() => toggleService(service.id)} data-service={service.id}>
           <span className="bk-pick-text">
             <strong>{service.name}</strong>
-            {service.description ? <small>{service.description}</small> : null}
+            {shortDescription(service.description) ? <small>{shortDescription(service.description)}</small> : null}
+            {openInfo.includes(service.id) && splitDescription(service.description).includes.length ? <small className="bk-includes">{splitDescription(service.description).includes.join(" · ")}</small> : null}
             <span className="bk-facts"><span>{minutes(service.durationMinutes)}</span><b>{money(service.priceCents)}</b></span>
             {popular.has(service.id) || (!chosen && !bundled && fitsAlongside(service)) ? (
               <span className="bk-tags">
@@ -694,7 +721,7 @@ export default function BookingForm({
           </span>
           <span className="bk-check" aria-hidden="true">{chosen || bundled ? "✓" : "+"}</span>
         </button>
-        {service.description && service.description.length > 70 ? (
+        {service.description && ((shortDescription(service.description) ?? "").length > 70 || splitDescription(service.description).includes.length) ? (
           <button type="button" className="text-button bk-info" aria-expanded={openInfo.includes(service.id)} onClick={() => toggleInfo(service.id)}>
             {openInfo.includes(service.id) ? t("Ocultar detalles") : t("Ver detalles")}<span className="sr-only">: {service.name}</span>
           </button>
@@ -720,7 +747,7 @@ export default function BookingForm({
         <button type="button" className="bk-pick" aria-pressed={chosen} onClick={() => toggleBundle(bundle)} data-bundle={bundle.id}>
           <span className="bk-pick-text">
             <strong>{bundle.name}</strong>
-            <small>{bundle.description || names}</small>
+            <small>{shortDescription(bundle.description) || names}</small>
             {bundle.description ? <small className="bk-includes">{t("Incluye {names}", { names })}</small> : null}
             <span className="bk-facts"><span>{minutes(bundle.durationMinutes)}</span><b>{money(bundle.priceCents)}</b>{saving > 0 ? <s>{money(bundle.regularPriceCents)}</s> : null}</span>
           </span>

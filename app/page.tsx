@@ -3,7 +3,11 @@ import Link from "next/link";
 import StructuredData from "@/components/StructuredData";
 import ReviewForm from "@/components/ReviewForm";
 import ServiceMenu, { type MenuTab } from "@/components/ServiceMenu";
-import ServiceDialog, { type ServiceDetail } from "@/components/ServiceDialog";
+import ServiceDialog from "@/components/ServiceDialog";
+import { bookingExtras } from "@/lib/booking/extras";
+import { db } from "@/lib/db";
+import { shortDescription } from "@/lib/description";
+import { detailRules, serviceDetails } from "@/lib/service-details";
 import { HeroNailArt } from "@/components/NailArt";
 import { CornerFlourish } from "@/components/Ornament";
 import { formatMoney } from "@/lib/format-money";
@@ -13,13 +17,13 @@ import { bookingMessage, displayPhone, telHref, whatsappLink } from "@/lib/conta
 import { areaIcon, categoryServices, publicCatalog, publicGallery } from "@/lib/public-catalog";
 import { openings, popularServiceId, popularServiceIds, saturdayOpenings } from "@/lib/booking/availability-service";
 import { shortCount } from "@/lib/announcement";
-import { hoursSummary, mapsUrl, openingHours, realAddress, salonJsonLd, serviceSlugs, siteUrl } from "@/lib/seo";
+import { hoursSummary, mapEmbedUrl, mapsUrl, openingHours, realAddress, salonJsonLd, serviceSlugs, siteUrl } from "@/lib/seo";
 import { getSalonSettings } from "@/lib/settings";
 import { photoUrl } from "@/lib/photo-storage";
 import { publishedReviews } from "@/lib/reviews";
 import { guideText, guides } from "@/lib/guides";
 import { homeContent, say } from "@/lib/home-content";
-import { localizeCatalog, menuEnglish } from "@/lib/menu-english";
+import { localizeCatalog, localizeExtras, menuEnglish } from "@/lib/menu-english";
 import { intlLocale, localePath, pageAlternates, tr, type Lang } from "@/lib/i18n";
 import { currentLang } from "@/lib/i18n/server";
 import { Icon } from "@/components/Icons";
@@ -78,13 +82,14 @@ export default async function HomePage() {
   const t = (es: string, vars?: Record<string, string | number>) => tr(lang, es, vars);
   const lp = (path: string) => localePath(lang, path);
 
-  const [rawCatalog, settings, gallery, hours, reviews, english] = await Promise.all([
+  const [rawCatalog, settings, gallery, hours, reviews, english, rawExtras] = await Promise.all([
     safe(publicCatalog(), { categories: [], technicians: [], bundles: [] }),
     getSalonSettings().catch(() => null),
     safe(publicGallery(), []),
     safe(openingHours(), []),
     safe(publishedReviews(), { reviews: [], count: 0, average: null }),
     lang === "en" ? menuEnglish() : Promise.resolve(new Map()),
+    safe(bookingExtras(db), []),
   ]);
   const catalog = localizeCatalog(rawCatalog, lang, english);
   const content = homeContent(settings?.homeContent);
@@ -170,7 +175,7 @@ export default async function HomePage() {
       cards: categoryServices(category).map((service) => ({
         id: service.id,
         name: service.name,
-        description: service.description,
+        description: shortDescription(service.description),
         price: money(service.priceCents),
         duration: duration(service.durationMinutes),
         popular: popularSet.has(service.id),
@@ -180,16 +185,10 @@ export default async function HomePage() {
       })),
     }))
     .filter((tab) => tab.cards.length);
-  if (catalog.bundles.length) {
-    tabs.push({
-      id: "paquetes",
-      name: t("Paquetes"),
-      icon: "gift",
-      note: t("Manos y pies al mismo tiempo, con dos especialistas: tu visita dura lo que el servicio más largo."),
-      cards: catalog.bundles.map((bundle) => ({
+  const promos: MenuTab["cards"] = catalog.bundles.map((bundle) => ({
         id: bundle.id,
         name: bundle.name,
-        description: bundle.description,
+        description: shortDescription(bundle.description),
         price: money(bundle.priceCents),
         duration: duration(bundle.durationMinutes),
         popular: false,
@@ -198,16 +197,21 @@ export default async function HomePage() {
         bookHref: `${lp("/booking")}?paquete=${encodeURIComponent(bundle.id)}`,
         regularPrice: bundle.regularPriceCents > bundle.priceCents ? money(bundle.regularPriceCents) : null,
         saving: bundle.regularPriceCents > bundle.priceCents ? money(bundle.regularPriceCents - bundle.priceCents) : null,
-        includes: bundle.serviceIds.map((id) => bundleNames.get(id)).filter(Boolean).join(lang === "en" ? " + " : " + "),
-      })),
+        includes: bundle.serviceIds.map((id) => bundleNames.get(id)).filter(Boolean).join(" + "),
+      }));
+  // 1.22: packages have their own section near the top; without it they are a tab of the menu.
+  const showPromos = show.promos && promos.length > 0;
+  if (promos.length && !showPromos) {
+    tabs.push({
+      id: "paquetes",
+      name: t("Paquetes"),
+      icon: "gift",
+      note: t("Manos y pies al mismo tiempo, con dos especialistas: tu visita dura lo que el servicio más largo."),
+      cards: promos,
     });
   }
-  // The same information as the cards, for the details window.
-  const details: ServiceDetail[] = tabs.flatMap((tab, index) => tab.cards.flatMap((card, cardIndex) => (card.detailsHref ? [{
-    name: card.name, category: tab.name, description: card.description, price: card.price, duration: card.duration,
-    photo: card.photo, href: card.detailsHref, bookHref: card.bookHref, swatch: cardIndex + index * 2,
-  }] : [])));
-  const deposit = settings ? depositLine(settings, settings.locale, settings.currency, lang) : null;
+  // Everything the details window needs, from the same menu as the cards.
+  const details = serviceDetails(catalog, localizeExtras(rawExtras, lang, english), lang);
   const fromPrice = services.length ? Math.min(...services.map((service) => service.priceCents)) : null;
 
   const base = siteUrl() ?? "";
@@ -246,9 +250,10 @@ export default async function HomePage() {
               <a className="hm-link-light" href="#servicios">{fromPrice !== null ? t("Servicios desde {price}", { price: money(fromPrice) }) : t("Ver servicios")}</a>
             </div>
             {/* 1.21: the menu's categories on the first screen, one tap from their services. */}
-            {show.services && tabs.length > 1 ? (
+            {show.services && tabs.length + (showPromos ? 1 : 0) > 1 ? (
               <ul className="hm-cats" aria-label={t("Categorías de servicios")}>
                 {tabs.map((tab) => <li key={tab.id}><a href="#servicios" data-menu-tab={tab.id}><Icon name={tab.icon} />{tab.name}</a></li>)}
+                {showPromos ? <li><a href="#paquetes"><Icon name="gift" />{t("Paquetes")}</a></li> : null}
               </ul>
             ) : null}
             {highlights.length || googleRating ? (
@@ -281,7 +286,7 @@ export default async function HomePage() {
               <p className={`hm-live ${saturday?.free ? "few" : "full"}`}><i aria-hidden="true" />{saturday?.free ? <a href={`${lp("/booking")}?service=${encodeURIComponent(featured!.id)}&date=${saturday.date}`}>{saturdayNote}</a> : saturdayNote}</p>
             ) : null}
           </div>
-          <div className="hm20-arch">
+          <div className={`hm20-arch ${heroPhoto ? "" : "drawn"}`}>
             <span className="hm20-frame" aria-hidden="true">
               <CornerFlourish className="tl" /><CornerFlourish className="tr" /><CornerFlourish className="bl" /><CornerFlourish className="br" />
             </span>
@@ -298,6 +303,35 @@ export default async function HomePage() {
         </ul>
       ) : null}
 
+      {/* 1.22 (GS, 30 Dec): what the salon promotes comes first, right after the welcome. */}
+      {showPromos ? (
+        <section className="hm-section hm22-promos" id="paquetes" aria-labelledby="promos-title">
+          <div className="container">
+            <div className="hm-head">
+              <div>
+                <h2 id="promos-title">{say(content.promosTitle, lang)}</h2>
+                <p className="hm-note">{say(content.promosNote, lang)}</p>
+              </div>
+            </div>
+            <ul className="pr-grid">
+              {promos.map((card) => (
+                <li className="pr-card" key={card.id}>
+                  {card.photo ? <img src={card.photo.url} alt="" loading="lazy" width={card.photo.width} height={card.photo.height} /> : null}
+                  {card.saving ? <p className="pr-save">{t("Ahorras {amount}", { amount: card.saving })}</p> : null}
+                  <h3><button type="button" className="sm-open" data-service-details={card.id}>{card.name}</button></h3>
+                  <p className="pr-includes">{card.includes}</p>
+                  <p className="pr-price"><strong>{card.price}</strong>{card.regularPrice ? <s aria-label={t("Precio por separado {amount}", { amount: card.regularPrice })}>{card.regularPrice}</s> : null}<span><Icon name="clock" />{card.duration}</span></p>
+                  <div className="pr-actions">
+                    <button type="button" className="sm-details sm-open" data-service-details={card.id} aria-label={t("Ver detalles de {name}", { name: card.name })}>{t("Ver detalles")}</button>
+                    <a className="button small" href={card.bookHref} aria-label={t("Reservar {name}", { name: card.name })}>{t("Reservar")}</a>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      ) : null}
+
       {show.services ? (
         <section className="hm-section hm20-menu" id="servicios" aria-labelledby="carta-title">
           <div className="container">
@@ -309,25 +343,24 @@ export default async function HomePage() {
               <Link className="hm-link" href={lp("/servicios")}>{t("Ver todos los precios")}</Link>
             </div>
             <ServiceMenu tabs={tabs} />
-            <ServiceDialog services={details} note={deposit} />
           </div>
         </section>
       ) : null}
 
-      {show.steps && content.steps.length ? (
-        <section className="hm-section hm20-steps" aria-labelledby="steps-title">
+      {/* Real work only: shown once the studio uploads photos to Galería. */}
+      {show.work && work.length ? (
+        <section className="hm-section hm-work" aria-labelledby="work-title">
           <div className="container">
-            <h2 id="steps-title">{say(content.stepsTitle, lang)}</h2>
-            <ol className="hm20-step-list">
-              {content.steps.map((step, index) => (
-                <li key={step.title.es}>
-                  <span className="hm20-step-n" aria-hidden="true">{index + 1}</span>
-                  <h3>{say(step.title, lang)}</h3>
-                  <p>{say(step.text, lang)}</p>
-                </li>
+            <div className="hm-head">
+              <h2 id="work-title">{t("Nuestro trabajo")}</h2>
+              <Link className="hm-link" href={lp("/galeria")}>{t("Ver galería")}</Link>
+            </div>
+            <div className="hm-work-strip">
+              {work.map((photo, index) => (
+                <a key={photo.url} href={lp("/galeria")}><img src={photo.url} alt={t("Trabajo de {name} {n}", { name: salonName, n: index + 1 })} loading="lazy" width={photo.width} height={photo.height} /></a>
               ))}
-            </ol>
-            <a className="button" href={lp("/booking")}>{t("Ver horarios libres")}</a>
+            </div>
+            {instagram ? <p className="hm-note">{t("Más diseños en Instagram:")} <a href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">@{instagram}</a></p> : null}
           </div>
         </section>
       ) : null}
@@ -354,20 +387,16 @@ export default async function HomePage() {
         </section>
       ) : null}
 
-      {/* Real work only: shown once the studio uploads photos to Galería. */}
-      {show.work && work.length ? (
-        <section className="hm-section hm-work" aria-labelledby="work-title">
+      {show.groups && groupsLink ? (
+        <section className="hm-section hm20-groups" aria-labelledby="groups-title">
           <div className="container">
-            <div className="hm-head">
-              <h2 id="work-title">{t("Nuestro trabajo")}</h2>
-              <Link className="hm-link" href={lp("/galeria")}>{t("Ver galería")}</Link>
+            <div className="hm20-groups-card">
+              <div>
+                <h2 id="groups-title">{say(content.groupsTitle, lang)}</h2>
+                <p>{say(content.groupsText, lang)}</p>
+              </div>
+              <a className="button light" href={groupsLink} target="_blank" rel="noreferrer">{say(content.groupsCta, lang)}</a>
             </div>
-            <div className="hm-work-strip">
-              {work.map((photo, index) => (
-                <a key={photo.url} href={lp("/galeria")}><img src={photo.url} alt={t("Trabajo de {name} {n}", { name: salonName, n: index + 1 })} loading="lazy" width={photo.width} height={photo.height} /></a>
-              ))}
-            </div>
-            {instagram ? <p className="hm-note">{t("Más diseños en Instagram:")} <a href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">@{instagram}</a></p> : null}
           </div>
         </section>
       ) : null}
@@ -387,6 +416,7 @@ export default async function HomePage() {
                 {reviews.count && reviews.average ? <><strong>{ratingText(reviews.average)}</strong> {t("en este sitio")} ({reviews.count})</> : null}
               </p>
             ) : null}
+            <div className={`hm22-reviews ${reviews.reviews.length > 2 ? "many" : reviews.reviews.length ? "" : "none"}`}>
             {reviews.reviews.length ? (
               <ul className="hm-review-list">
                 {reviews.reviews.map((review) => (
@@ -404,25 +434,32 @@ export default async function HomePage() {
               </ul>
             ) : null}
             {reviewsOpen ? (
-              <>
+              <div className="hm22-invite">
                 <p className="hm-note hm20-invite">{say(content.reviewsInvite, lang)}</p>
                 <ReviewForm services={services.map((service) => service.name)} googleWriteUrl={googleUrl ? googleWriteReviewUrl(googleUrl) : null} />
-              </>
+              </div>
             ) : null}
+            </div>
           </div>
         </section>
       ) : null}
 
-      {show.groups && groupsLink ? (
-        <section className="hm-section hm20-groups" aria-labelledby="groups-title">
+      {show.steps && content.steps.length ? (
+        <section className="hm-section hm20-steps" aria-labelledby="steps-title">
           <div className="container">
-            <div className="hm20-groups-card">
-              <div>
-                <h2 id="groups-title">{say(content.groupsTitle, lang)}</h2>
-                <p>{say(content.groupsText, lang)}</p>
-              </div>
-              <a className="button light" href={groupsLink} target="_blank" rel="noreferrer">{say(content.groupsCta, lang)}</a>
+            <div className="hm-head">
+              <h2 id="steps-title">{say(content.stepsTitle, lang)}</h2>
+              <a className="button" href={lp("/booking")}>{t("Ver horarios libres")}</a>
             </div>
+            <ol className="hm20-step-list">
+              {content.steps.map((step, index) => (
+                <li key={step.title.es}>
+                  <span className="hm20-step-n" aria-hidden="true">{index + 1}</span>
+                  <h3>{say(step.title, lang)}</h3>
+                  <p>{say(step.text, lang)}</p>
+                </li>
+              ))}
+            </ol>
           </div>
         </section>
       ) : null}
@@ -474,14 +511,15 @@ export default async function HomePage() {
                   </div>
                 ) : null}
               </dl>
-            </div>
-            <div className="hm-visit-book">
-              <p>{t("Elige servicio, día y hora en línea. Ves el precio final antes de reservar.")}</p>
               <a className="button large" href={lp("/booking")}>{t("Reservar cita")}</a>
             </div>
+            {street ? (
+              <iframe className="hm22-map" title={t("Mapa de {name}", { name: salonName })} src={mapEmbedUrl(street, salonName, lang)} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
+            ) : null}
           </div>
         </section>
       ) : null}
+      {settings ? <ServiceDialog services={details} rules={detailRules(settings, lang, lp("/booking"))} /> : null}
     </main>
   );
 }

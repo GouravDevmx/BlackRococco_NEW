@@ -10,7 +10,7 @@ const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
   // 1.19: scripts, styles, fonts and requests only from this site (Next.js needs its inline
   // bootstrap scripts and inline styles); images also from https (Supabase photo storage);
-  // no framing, plugins, <base> hijacking or off-site form posts. Payments open the provider's
+  // only Google's map in a frame, no plugins, <base> hijacking or off-site form posts. Payments open the provider's
   // page in a new tab or a redirect, so they need nothing here.
   {
     key: "Content-Security-Policy",
@@ -24,7 +24,7 @@ const securityHeaders = [
       "media-src 'self' blob:",
       "worker-src 'self' blob:",
       "manifest-src 'self'",
-      "frame-src 'none'",
+      "frame-src https://www.google.com https://maps.google.com",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "object-src 'none'",

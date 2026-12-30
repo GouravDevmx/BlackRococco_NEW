@@ -349,7 +349,8 @@ export default function AdminCatalog({ locale, currency }: { locale: string; cur
                 </select>
               </label>
             </div>
-            <label>Descripción corta (opcional)<textarea value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} maxLength={500} rows={2} placeholder="Qué incluye, en una frase" /></label>
+            <label>Descripción (opcional)<textarea aria-describedby="service-description-help" value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} maxLength={1200} rows={7} placeholder={"Resumen en una frase\n\n- Una cosa que incluye\n- Otra cosa que incluye\n\nCuánto dura o para quién es"} /></label>
+            <small id="service-description-help">La primera línea sale en las tarjetas. Las líneas que empiezan con «-» salen como «Qué incluye» en la ventana de detalles.</small>
             <label className="checkbox-row"><input type="checkbox" checked={draft.active} onChange={(event) => setDraft({ ...draft, active: event.target.checked })} /><span>Visible para clientas</span></label>
             <details className="service-smart" open={draft.bufferMinutes > 0 || draft.stage !== 2 || !draft.parallelOk || Boolean(draft.rebookDays) || Object.values(draft.technicianDurations).some(Boolean)}>
               <summary>Cómo se agenda</summary>

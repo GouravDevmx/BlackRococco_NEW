@@ -1,14 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import StructuredData from "@/components/StructuredData";
-import ServiceDialog, { type ServiceDetail } from "@/components/ServiceDialog";
+import ServiceDialog from "@/components/ServiceDialog";
+import { bookingExtras } from "@/lib/booking/extras";
+import { db } from "@/lib/db";
+import { shortDescription } from "@/lib/description";
+import { detailRules, serviceDetails } from "@/lib/service-details";
 import { brand } from "@/lib/brand";
 import { depositLine } from "@/lib/deposit-copy";
 import { formatMoney } from "@/lib/format-money";
 import { categoryServices, publicCatalog, publicGallery } from "@/lib/public-catalog";
 import { breadcrumbJsonLd, menuHighlights, openingHours, salonJsonLd, serviceSlugs, siteUrl } from "@/lib/seo";
 import { getSalonSettings } from "@/lib/settings";
-import { localizeCatalog, menuEnglish } from "@/lib/menu-english";
+import { localizeCatalog, localizeExtras, menuEnglish } from "@/lib/menu-english";
 import { localePath, pageAlternates, tr } from "@/lib/i18n";
 import { currentLang } from "@/lib/i18n/server";
 
@@ -40,7 +44,7 @@ export default async function ServicesPage() {
   const lang = await currentLang();
   const t = (es: string, vars?: Record<string, string | number>) => tr(lang, es, vars);
   const lp = (path: string) => localePath(lang, path);
-  const [rawCatalog, settings, gallery, hours, english] = await Promise.all([publicCatalog(), getSalonSettings(), publicGallery().catch(() => []), openingHours().catch(() => []), lang === "en" ? menuEnglish() : Promise.resolve(new Map())]);
+  const [rawCatalog, settings, gallery, hours, english, rawExtras] = await Promise.all([publicCatalog(), getSalonSettings(), publicGallery().catch(() => []), openingHours().catch(() => []), lang === "en" ? menuEnglish() : Promise.resolve(new Map()), bookingExtras(db).catch(() => [])]);
   const catalog = localizeCatalog(rawCatalog, lang, english);
   const money = (cents: number) => formatMoney(cents, settings.locale, settings.currency);
   // Addresses come from the Spanish names, the same in both languages.
@@ -49,10 +53,7 @@ export default async function ServicesPage() {
   const byId = new Map(services.map((service) => [service.id, service]));
   const deposit = depositLine(settings, settings.locale, settings.currency, lang);
   const base = siteUrl() ?? "";
-  const details: ServiceDetail[] = catalog.categories.flatMap((category) => categoryServices(category).map((service, index) => ({
-    name: service.name, category: category.name, description: service.description, price: money(service.priceCents), duration: duration(service.durationMinutes),
-    photo: service.photos[0] ?? null, href: lp(`/servicios/${slugs.get(service.id)}`), bookHref: `${lp("/booking")}?service=${encodeURIComponent(service.id)}`, swatch: index,
-  })));
+  const details = serviceDetails(catalog, localizeExtras(rawExtras, lang, english), lang);
   return (
     <main>
       <StructuredData data={salonJsonLd({ settings, description: brand.hero.lede, services, bundles: catalog.bundles, photos: gallery, hours, serviceUrl: (service) => `${base}${lp(`/servicios/${slugs.get(service.id)}`)}` })} />
@@ -75,14 +76,14 @@ export default async function ServicesPage() {
                 <li key={service.id} className={service.photos[0] ? "has-photo" : ""}>
                   {service.photos[0] ? <img src={service.photos[0].url} alt="" loading="lazy" width={service.photos[0].width} height={service.photos[0].height} /> : null}
                   <div className="sv-line">
-                    <h3><Link href={lp(`/servicios/${slugs.get(service.id)}`)} data-service-details="">{service.name}</Link></h3>
+                    <h3><Link href={lp(`/servicios/${slugs.get(service.id)}`)} data-service-details={service.id}>{service.name}</Link></h3>
                     <span className="hm-menu-dots" aria-hidden="true" />
                     <strong>{money(service.priceCents)}</strong>
                   </div>
-                  {service.description ? <p>{service.description}</p> : null}
+                  {shortDescription(service.description) ? <p>{shortDescription(service.description)}</p> : null}
                   <div className="sv-meta">
                     <span>{duration(service.durationMinutes)}</span>
-                    <Link className="sv-more" href={lp(`/servicios/${slugs.get(service.id)}`)} data-service-details="" aria-label={t("Ver detalles de {name}", { name: service.name })}>{t("Ver detalles")}</Link>
+                    <Link className="sv-more" href={lp(`/servicios/${slugs.get(service.id)}`)} data-service-details={service.id} aria-label={t("Ver detalles de {name}", { name: service.name })}>{t("Ver detalles")}</Link>
                     <Link className="sv-book" href={`${lp("/booking")}?service=${encodeURIComponent(service.id)}`} aria-label={t("Reservar {name}", { name: service.name })}>{t("Reservar")}</Link>
                   </div>
                 </li>
@@ -99,13 +100,14 @@ export default async function ServicesPage() {
                 <li key={bundle.id} className={bundle.photos[0] ? "has-photo" : ""}>
                   {bundle.photos[0] ? <img src={bundle.photos[0].url} alt="" loading="lazy" width={bundle.photos[0].width} height={bundle.photos[0].height} /> : null}
                   <div className="sv-line">
-                    <h3>{bundle.name}</h3>
+                    <h3><button type="button" className="sm-open" data-service-details={bundle.id}>{bundle.name}</button></h3>
                     <span className="hm-menu-dots" aria-hidden="true" />
                     <strong>{money(bundle.priceCents)}</strong>
                   </div>
-                  <p>{bundle.description || bundle.serviceIds.map((id) => byId.get(id)?.name).filter(Boolean).join(" + ")}</p>
+                  <p>{shortDescription(bundle.description) || bundle.serviceIds.map((id) => byId.get(id)?.name).filter(Boolean).join(" + ")}</p>
                   <div className="sv-meta">
                     <span>{duration(bundle.durationMinutes)}{bundle.regularPriceCents > bundle.priceCents ? <> · {t("por separado")} <s>{money(bundle.regularPriceCents)}</s>, {t("ahorras {amount}", { amount: money(bundle.regularPriceCents - bundle.priceCents) })}</> : null}</span>
+                    <button type="button" className="sv-more sm-open" data-service-details={bundle.id} aria-label={t("Ver detalles de {name}", { name: bundle.name })}>{t("Ver detalles")}</button>
                     <Link className="sv-book" href={`${lp("/booking")}?paquete=${encodeURIComponent(bundle.id)}`} aria-label={t("Reservar {name}", { name: bundle.name })}>{t("Reservar")}</Link>
                   </div>
                 </li>
@@ -113,7 +115,7 @@ export default async function ServicesPage() {
             </ul>
           </section>
         ) : null}
-        <ServiceDialog services={details} note={deposit} />
+        <ServiceDialog services={details} rules={detailRules(settings, lang, lp("/booking"))} />
         <div className="hm-actions"><Link className="button large" href={lp("/booking")}>{t("Reservar cita")}</Link></div>
       </div>
     </main>

@@ -219,7 +219,7 @@ export default function SiteChrome({
           <div className="footer-grid">
             <div>
               <Wordmark name={salonName} light />
-              <p>{t("Manicura rusa y diseño de uñas en Guadalajara. Atención con cita, una clienta a la vez.")}</p>
+              <p>{t("Manicura rusa y diseño de uñas en Guadalajara. Atención con cita, sin prisas.")}</p>
               <Link className="button light small footer-cta" href={lp("/booking")}>{t("Reservar cita")}</Link>
             </div>
             <div>

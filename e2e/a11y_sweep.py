@@ -42,6 +42,13 @@ with sync_playwright() as p:
         page.goto(BASE + "/#resenas", wait_until="networkidle")
         page.get_by_role("button", name="Escribir una reseña").click()
         audit(page, f"{tag} home:review form")
+        # 1.22: the details window, for a service and for a package.
+        for kind in (".sm-card .sm-details", ".pr-card .sm-details"):
+            if not page.locator(kind).count(): continue
+            page.goto(BASE + "/", wait_until="networkidle")
+            page.locator(kind).first.click()
+            page.locator(".sd-times ul, .sd-times .hm-link").first.wait_for(timeout=15000)
+            audit(page, f"{tag} home:details {kind}")
         page.goto(BASE + "/servicios", wait_until="networkidle")
         first = page.locator("a[href^='/servicios/']").first
         href = first.get_attribute("href")
