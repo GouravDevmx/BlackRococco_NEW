@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isTestSite } from "@/lib/stage";
 
 /**
  * 1.20: English pages live under /en. /en/servicios is served by the same page as /servicios,
@@ -19,6 +20,7 @@ export function proxy(request: NextRequest) {
   } else {
     response = NextResponse.next({ request: { headers } });
   }
+  if (isTestSite()) response.headers.set("X-Robots-Tag", "noindex, nofollow");
   // The language of the last page seen, so the booking API can answer and write messages in it.
   // Admin pages do not change it.
   if (!pathname.startsWith("/admin") && request.cookies.get(LANG_COOKIE)?.value !== lang) {

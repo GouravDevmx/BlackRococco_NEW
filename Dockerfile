@@ -56,6 +56,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/prisma/migrations ./prisma/migrat
 COPY --from=migrator --chown=nextjs:nodejs /migrator/node_modules ./.migrator/node_modules
 COPY --chown=nextjs:nodejs scripts/start.sh ./start.sh
 COPY --chown=nextjs:nodejs scripts/scheduler.mjs ./scheduler.mjs
+COPY --chown=nextjs:nodejs scripts/test-data.sql ./test-data.sql
 
 USER nextjs
 EXPOSE 3000

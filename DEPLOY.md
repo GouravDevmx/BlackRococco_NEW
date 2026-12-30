@@ -148,6 +148,21 @@ Look at Railway › Deployments › **View logs**. The app explains most problem
 
 A free Supabase project is paused after a week without database activity. The app's background jobs query the database every few minutes, so this only happens if the Railway service is stopped.
 
+## Test site: try changes before they go live
+
+| | Live site | Test site |
+| --- | --- | --- |
+| Git branch | `main` | `testing` |
+| Railway service | BlackRococco_NEW | BlackRococco-TEST |
+| Database | Supabase | Railway Postgres (`Postgres`) |
+
+1. Every change goes to `testing` first. Railway publishes it on the test site by itself.
+2. Check it there. A red strip at the top says it is the test site, and its citas are not real.
+3. When it is right, merge `testing` into `main` (a pull request on GitHub). Railway then publishes the live site, and database changes run at start-up on each side.
+4. An urgent fix made on `main` is merged back into `testing` straight away, so the two never drift apart.
+
+The test site is marked by `APP_STAGE=test`; the live site must not have that variable. With it, Google is told not to list the site, an empty database starts with `scripts/test-data.sql` (menu, prices and hours, no clients), and the app refuses to start on a Supabase address. Test logins are separate: create yours at `/admin/setup` with the test service's own `ADMIN_BOOTSTRAP_TOKEN`.
+
 ## Variables
 
 The helper page builds these for you. By hand:

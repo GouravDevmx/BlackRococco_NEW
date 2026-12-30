@@ -2678,3 +2678,6 @@ body:has(> .site) { background: #f5efe0; }
 }
 .site .site-header { background: var(--noir); }
 .site #servicios { scroll-margin-top: 48px; }
+
+/* The test site only (APP_STAGE=test) */
+.test-strip { margin: 0; padding: 7px 14px; color: #fff; background: #8a1c2b; font-size: 0.85rem; font-weight: 600; text-align: center; }

@@ -48,6 +48,13 @@ else
   echo "start.sh: note - no public address yet. Generate a domain in Railway > Settings > Networking, or set APP_URL. Payment and waitlist links need it."
 fi
 
+# The test site must never touch the live database, so this comes before any change to it.
+if [ "$APP_STAGE" = "test" ]; then
+  case "$DATABASE_URL" in
+    *supabase*) fail "this is the test site, but DATABASE_URL points to Supabase, where the live data is." "Point DATABASE_URL to the test database." ;;
+  esac
+fi
+
 # 2. Database migrations ---------------------------------------------------------
 if [ "${MIGRATE_ON_START:-true}" = "true" ]; then
   attempt=1
@@ -59,6 +66,12 @@ if [ "${MIGRATE_ON_START:-true}" = "true" ]; then
     sleep $((attempt * 5))
     attempt=$((attempt + 1))
   done
+fi
+
+# 2b. Test site only: the menu, prices and hours, the first time its database is empty.
+if [ "$APP_STAGE" = "test" ]; then
+  node ./.migrator/node_modules/prisma/build/index.js db execute --file ./test-data.sql --schema ./prisma/schema.prisma \
+    && echo "start.sh: test site ready" || echo "start.sh: test data could not be loaded; the site starts without it"
 fi
 
 # 3. Background jobs, then the web server ------------------------------------------

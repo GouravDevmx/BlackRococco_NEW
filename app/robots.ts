@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { siteUrl } from "@/lib/seo";
+import { isTestSite } from "@/lib/stage";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,6 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ["/admin", "/api/", "/appointment/manage", "/customer"],
       },
     ],
-    ...(base ? { sitemap: `${base}/sitemap.xml` } : {}),
+    ...(base && !isTestSite() ? { sitemap: `${base}/sitemap.xml` } : {}),
   };
 }

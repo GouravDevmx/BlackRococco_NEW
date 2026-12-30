@@ -8,6 +8,7 @@ import { homeContent } from "@/lib/home-content";
 import { activeAnnouncement } from "@/lib/announcement";
 import { customerAccountsReady } from "@/lib/customer-auth";
 import { siteUrl } from "@/lib/seo";
+import { isTestSite } from "@/lib/stage";
 import { fallbackSettings, getSalonSettings } from "@/lib/settings";
 import localFont from "next/font/local";
 import "./globals.css";
@@ -62,7 +63,7 @@ export async function generateMetadata(): Promise<Metadata> {
     applicationName: settings.name,
     title: { default: `${settings.name} · ${tagline}`, template: `%s · ${settings.name}` },
     description,
-    robots: { index: true, follow: true },
+    robots: isTestSite() ? { index: false, follow: false } : { index: true, follow: true },
     openGraph: { title: `${settings.name} · ${tagline}`, description, siteName: settings.name, locale: lang === "en" ? "en_US" : settings.locale.replace("-", "_"), alternateLocale: lang === "en" ? settings.locale.replace("-", "_") : "en_US", type: "website" },
     twitter: { card: "summary_large_image", title: settings.name, description },
     formatDetection: { telephone: false },
@@ -90,6 +91,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   return (
     <html lang={lang === "en" ? "en" : settings.locale.split("-")[0] || "es"} className={`${displayFace.variable} ${displayItalicFace.variable} ${bodyFace.variable}`}>
       <body>
+        {isTestSite() ? <p className="test-strip">Sitio de prueba · las citas de aquí no son reales</p> : null}
         <LangProvider lang={lang}>
         <SiteChrome
           salonName={settings.name}
