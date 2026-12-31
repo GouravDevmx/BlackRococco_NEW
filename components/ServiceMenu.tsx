@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { ServiceSwatch } from "@/components/NailArt";
+import { ServiceArt } from "@/components/NailArt";
 import { Icon, type IconName } from "@/components/Icons";
 import { useI18n } from "@/components/LangProvider";
 
@@ -95,7 +95,7 @@ export default function ServiceMenu({ tabs }: { tabs: MenuTab[] }) {
               // the card); "Reservar" sits above it and books.
               <li className={`sm-card ${card.detailsHref ? "has-page" : ""}`} key={card.id}>
                 <div className={`sm-media ${card.photo ? "" : "drawn"}`}>
-                  {card.photo ? <img src={card.photo.url} alt="" loading="lazy" width={card.photo.width} height={card.photo.height} /> : <ServiceSwatch index={cardIndex + index * 2} label="" uid={`${index}-${cardIndex}`} />}
+                  {card.photo ? <img src={card.photo.url} alt="" loading="lazy" width={card.photo.width} height={card.photo.height} /> : <ServiceArt name={card.name} index={cardIndex} pack={Boolean(card.includes)} />}
                   {card.popular ? <span className="sm-flag">{t("Lo más pedido")}</span> : null}
                   {card.saving ? <span className="sm-flag sm-save">{t("Ahorras {amount}", { amount: card.saving })}</span> : null}
                 </div>

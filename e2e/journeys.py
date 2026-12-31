@@ -1609,6 +1609,69 @@ def main():
             ctx.close()
         _()
 
+        @step("1.25: the hero nail opens and closes by itself, with a pause button; an offer added in Página de inicio shows on the photo, travels with the booking as a note, and disappears when it is turned off")
+        def _():
+            sql('DELETE FROM "RateLimitBucket"')
+            ctx = browser.new_context(**phone)
+            page = ctx.new_page()
+            page.goto(f"{BASE}/")
+            # Nothing until the salon adds an offer.
+            expect(page.get_by_role("list", name="Ofertas")).to_have_count(0)
+            expect(page.locator("#capas")).to_have_count(0)
+            pause = page.get_by_role("button", name="Pausar la animación")
+            expect(pause).to_be_visible(timeout=15000)
+            lifted = "() => { const m = new DOMMatrix(getComputedStyle(document.querySelector('.hl-top')).transform); return m.a > 1.1 && Number(getComputedStyle(document.querySelector('.hl-top')).opacity) === 1; }"
+            closed = "() => Number(getComputedStyle(document.querySelector('.hl-top')).opacity) === 0"
+            page.wait_for_function(lifted, timeout=15000)
+            page.wait_for_function(closed, timeout=15000)
+            page.wait_for_function(lifted, timeout=15000)
+            pause.click()
+            expect(page.get_by_role("button", name="Reanudar la animación")).to_be_visible()
+
+            tab("Página de inicio")
+            open_group("Ofertas en la foto principal")
+            owner.locator(".hp-offer-add").get_by_role("button", name="Primera cita").click()
+            row = owner.locator("#ofertas .hp-item").last
+            row.get_by_label("En grande (opcional) (español)").fill("10 %")
+            row.get_by_label("Condición (opcional) (español)").fill("Para clientas nuevas")
+            row.get_by_label("Condición (opcional) (English)").fill("For new clients")
+            expect(row.locator(".hp-offer-state")).to_have_text("Visible ahora")
+            owner.get_by_role("button", name="Guardar página de inicio").click()
+            expect(owner.locator(".alert.success")).to_have_text("Página de inicio guardada.", timeout=15000)
+
+            page.goto(f"{BASE}/")
+            ticket = page.get_by_role("list", name="Ofertas").get_by_role("link")
+            expect(ticket).to_contain_text("10 % en tu primera cita")
+            expect(ticket).to_contain_text("Para clientas nuevas")
+            shot(page, "60-hero-offer")
+            ticket.click()
+            expect(page).to_have_url(re.compile(r"/booking\?oferta="))
+            expect(page.get_by_test_id("booking-offer")).to_contain_text("10 % en tu primera cita")
+            page.locator(".bk-pick").first.click()
+            page.get_by_role("button", name=re.compile(r"^Elegir horario")).click()
+            page.locator(".visit-plan-option").first.click()
+            expect(page.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)
+            page.get_by_label("Nombre completo").fill("Olga Oferta")
+            page.get_by_label("Teléfono").fill("33 5555 9911")
+            page.get_by_role("button", name="Reservar mi cita").click()
+            page.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
+            note = sql("select a.notes from \"Appointment\" a join \"Customer\" c on c.id = a.\"customerId\" where c.\"phoneE164\" = '+523355559911'")
+            assert note == "Oferta: 10 % en tu primera cita (Para clientas nuevas)", note
+
+            row.get_by_label("Mostrar").uncheck()
+            expect(row.locator(".hp-offer-state")).to_have_text("Oculta")
+            owner.get_by_role("button", name="Guardar página de inicio").click()
+            expect(owner.locator(".alert.success")).to_have_text("Página de inicio guardada.", timeout=15000)
+            page.goto(f"{BASE}/")
+            expect(page.get_by_role("heading", level=1)).to_be_visible()
+            expect(page.get_by_role("list", name="Ofertas")).to_have_count(0)
+            # She turns it back on, so the checks after the journeys see the page with an offer.
+            row.get_by_label("Mostrar").check()
+            owner.get_by_role("button", name="Guardar página de inicio").click()
+            expect(owner.locator(".alert.success")).to_have_text("Página de inicio guardada.", timeout=15000)
+            ctx.close()
+        _()
+
         slots_ctx.close()
         browser.close()
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { en } from "../lib/i18n/en";
 import { localePath, otherLangPath, pageAlternates, pick, stripLang, tr } from "../lib/i18n";
+import { requestLang } from "../lib/i18n/server";
 import { DEFAULT_HOME, homeContent, homeContentSchema, say } from "../lib/home-content";
 import { guideText, guides } from "../lib/guides";
 import { faqItems } from "../lib/brand";
@@ -106,5 +107,16 @@ describe("1.20 home page content", () => {
   it("starts with GS's highlights and the Google rating off", () => {
     expect(DEFAULT_HOME.highlights[0]).toEqual({ value: "4,000+", label: { es: "clientas satisfechas", en: "happy clients" } });
     expect(DEFAULT_HOME.showGoogleRating).toBe(true);
+  });
+});
+
+describe("the language of an API call", () => {
+  const call = (headers: Record<string, string>) => requestLang(new Request("https://salon.test/api/public/appointments", { headers: { host: "salon.test", ...headers } }));
+  it("is the page she is on, whatever the browser loaded in the background", () => {
+    expect(call({ referer: "https://salon.test/en/booking?service=a", cookie: "br_lang=es" })).toBe("en");
+    expect(call({ referer: "https://salon.test/booking", cookie: "br_lang=en" })).toBe("es");
+    expect(call({ referer: "https://elsewhere.test/en", cookie: "br_lang=es" })).toBe("es");
+    expect(call({ cookie: "br_lang=en" })).toBe("en");
+    expect(call({})).toBe("es");
   });
 });

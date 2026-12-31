@@ -4,7 +4,8 @@ import StructuredData from "@/components/StructuredData";
 import ReviewForm from "@/components/ReviewForm";
 import ServiceMenu, { type MenuTab } from "@/components/ServiceMenu";
 import FocusPhoto from "@/components/FocusPhoto";
-import NailLayers from "@/components/NailLayers";
+import { packageLook } from "@/components/NailArt";
+import HeroNail from "@/components/HeroNail";
 import ServiceDialog from "@/components/ServiceDialog";
 import { bookingExtras } from "@/lib/booking/extras";
 import { db } from "@/lib/db";
@@ -26,7 +27,8 @@ import { homeContent, say } from "@/lib/home-content";
 import { localizeCatalog, localizeExtras, menuEnglish } from "@/lib/menu-english";
 import { intlLocale, localePath, pageAlternates, tr, type Lang } from "@/lib/i18n";
 import { currentLang } from "@/lib/i18n/server";
-import { Icon } from "@/components/Icons";
+import { Icon, type IconName } from "@/components/Icons";
+import { liveOffers, offerHref, offerText, type OfferKind } from "@/lib/offers";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +53,8 @@ async function safe<T>(query: Promise<T>, fallback: T): Promise<T> {
     return fallback;
   }
 }
+
+const OFFER_ICONS: Record<OfferKind, IconName> = { first: "heart", christmas: "tree", newyear: "firework", valentine: "heart", mothers: "heart", birthday: "cake", other: "gift" };
 
 /** True when `date` (YYYY-MM-DD) is tomorrow in the salon's time zone. */
 function isTomorrow(date: string, timezone: string) {
@@ -161,6 +165,11 @@ export default async function HomePage() {
   const heroSubtitle = lang === "en" ? content.english.heroSubtitle || settings?.heroSubtitle || copy.heroSubtitle : settings?.heroSubtitle || copy.heroSubtitle;
   const aboutTitle = lang === "en" ? content.english.aboutTitle || settings?.aboutTitle || copy.aboutTitle : settings?.aboutTitle || copy.aboutTitle;
   const aboutText = lang === "en" ? content.english.aboutText || settings?.aboutText || copy.aboutText : settings?.aboutText || copy.aboutText;
+  // 1.25: only what the salon set up, and only on its dates. An offer for a hidden service is not shown.
+  const sold = new Set([...services.map((service) => `service:${service.id}`), ...catalog.bundles.map((bundle) => `bundle:${bundle.id}`), "booking"]);
+  const offers = liveOffers(content.offers.filter((offer) => sold.has(offer.target)), timezone);
+  const season = offers.some((offer) => offer.kind === "newyear") ? "sparks" : offers.some((offer) => offer.kind === "christmas") ? "snow" : null;
+  const untilText = (date: string) => t("Hasta el {date}", { date: new Intl.DateTimeFormat(locale, { timeZone: "UTC", day: "numeric", month: lang === "en" ? "short" : "long" }).format(new Date(`${date}T12:00:00Z`)) });
   const highlights = content.highlights.filter((item) => say(item.label, lang).trim());
 
   // The menu: one tab per category, then packages. Slugs come from the Spanish names, so the
@@ -205,7 +214,7 @@ export default async function HomePage() {
   const shares = catalog.bundles.map(savedShare);
   const promoExtras = new Map(catalog.bundles.map((bundle, index) => {
     const saved = bundle.serviceIds.reduce((sum, id) => sum + (minutesOf.get(id) ?? 0), 0) - bundle.durationMinutes;
-    const look = /novia|brid|boda|wedding/i.test(bundle.name) ? "bridal" : /spa|parafina|relax/i.test(bundle.name) ? "spa" : /gel/i.test(bundle.name) ? "gelish" : (["gelish", "spa", "bridal"] as const)[index % 3];
+    const look = packageLook(bundle.name, index);
     return [bundle.id, { time: saved >= 15 ? duration(saved) : null, look, best: shares.length > 1 && shares[index] > 0 && shares.every((share, other) => other === index || share < shares[index]) }];
   }));
   // 1.22: packages have their own section near the top; without it they are a tab of the menu.
@@ -251,19 +260,33 @@ export default async function HomePage() {
       {/* The first screen: what the studio is, the salon's own highlights and the booking button. */}
       <section className="hm-hero hm20-hero hm23-hero">
         {/* 1.23: the photo has no frame: its edges fall into the black of the page. */}
-        <div className="hm23-light">
-          {heroPhoto ? (
+        {heroPhoto ? (
+          <div className="hm23-light">
             <img className="own" src={heroPhoto.url} alt={t("{name}, estudio de uñas en Guadalajara", { name: salonName })} fetchPriority="high" width={heroPhoto.width ?? undefined} height={heroPhoto.height ?? undefined} />
-          ) : (
-            <div className="hm23-shot">
-              <img src="/scene/hero-1290.webp" srcSet="/scene/hero-860.webp 860w, /scene/hero-1290.webp 1290w" sizes="(min-width: 900px) 62vw, 116vw" alt={t("Manos con manicura en gelish rojo brillante")} fetchPriority="high" width={1290} height={1142} />
-              {/* 1.24 (GS, 30 Dec): her own nail opens into its layers when the page opens. Same outline as in the photo. */}
-              {(["nail", "base", "color", "top"] as const).map((layer) => <img key={layer} className={`hl hl-${layer}`} src={`/scene/lift-${layer}.webp`} width={790} height={630} alt="" decoding="async" />)}
-            </div>
-          )}
-        </div>
+          </div>
+        ) : <HeroNail alt={t("Manos con manicura en gelish rojo brillante")} season={season} />}
         <div className="container hm20-hero-grid">
           <div className="hm-hero-copy">
+            {/* 1.25 (GS, 31 Dec): the salon's offers, on the photo and before anything else she reads. */}
+            {offers.length ? (
+              <ul className="hero-offers" data-count={offers.length} aria-label={t("Ofertas")}>
+                {offers.map((offer) => {
+                  const text = offerText(offer, lang);
+                  return (
+                    <li key={offer.id}>
+                      <a href={offerHref(offer, lp("/booking"))}>
+                        <Icon name={OFFER_ICONS[offer.kind]} />
+                        <span className="ho-text">
+                          <strong>{text.value ? <b>{text.value} </b> : null}{text.title}</strong>
+                          {text.detail || text.until ? <small>{[text.detail, text.until ? untilText(text.until) : ""].filter(Boolean).join(" · ")}</small> : null}
+                        </span>
+                        <span className="ho-go" aria-hidden="true"><Icon name="arrow" /></span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
             <h1>{heroTitle}</h1>
             <p className="hm-hero-sub">{heroSubtitle}</p>
             <div className="hm-hero-actions">
@@ -364,9 +387,6 @@ export default async function HomePage() {
           </div>
         </section>
       ) : null}
-
-      {/* 1.23: what a gelish is made of, layer by layer, as she scrolls. */}
-      {show.craft ? <NailLayers title={say(content.craftTitle, lang)} note={say(content.craftNote, lang)} bookHref={lp("/booking")} /> : null}
 
       {/* Real work only: shown once the studio uploads photos to Galería. */}
       {show.work && work.length ? (

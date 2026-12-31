@@ -9,6 +9,8 @@ import { formatMoney } from "@/lib/format-money";
 import { publicCatalog } from "@/lib/public-catalog";
 import { getSalonSettings } from "@/lib/settings";
 import { addLocalDays, isValidLocalDate, localToday } from "@/lib/timezone";
+import { homeContent } from "@/lib/home-content";
+import { liveOffers, offerText } from "@/lib/offers";
 import { localizeCatalog, localizeExtras, menuEnglish } from "@/lib/menu-english";
 import { pageAlternates, tr } from "@/lib/i18n";
 import { currentLang } from "@/lib/i18n/server";
@@ -23,7 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default async function BookingPage({ searchParams }: { searchParams: Promise<{ service?: string; paquete?: string; date?: string; extras?: string; paso?: string; hora?: string }> }) {
+export default async function BookingPage({ searchParams }: { searchParams: Promise<{ service?: string; paquete?: string; date?: string; extras?: string; paso?: string; hora?: string; oferta?: string }> }) {
   const lang = await currentLang();
   const t = (es: string, vars?: Record<string, string | number>) => tr(lang, es, vars);
   const [rawCatalog, settings, query, popular, rawExtras, english] = await Promise.all([
@@ -37,6 +39,8 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
   ]);
   const { categories, technicians, bundles } = localizeCatalog(rawCatalog, lang, english);
   const extras = localizeExtras(rawExtras, lang, english);
+  // 1.25: the offer she tapped, while it is running. It travels with her booking as a note for the team.
+  const offer = query.oferta ? liveOffers(homeContent(settings.homeContent).offers, settings.timezone).find((item) => item.id === query.oferta) : undefined;
   const today = localToday(settings.timezone);
   const maxDate = addLocalDays(today, settings.bookingHorizonDays);
   const initialDate = query.date && isValidLocalDate(query.date) && query.date >= today && query.date <= maxDate ? query.date : undefined;
@@ -94,6 +98,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
           initialStep={query.paso === "horario" ? "time" : "service"}
           initialStartAt={initialDate && query.hora && !Number.isNaN(Date.parse(query.hora)) ? query.hora : undefined}
           popularIds={popular}
+          offer={offer ? offerText(offer, lang) : null}
         />
       </div>
     </main>

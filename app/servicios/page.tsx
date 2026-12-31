@@ -1,3 +1,4 @@
+import { ServiceArt } from "@/components/NailArt";
 import type { Metadata } from "next";
 import Link from "next/link";
 import StructuredData from "@/components/StructuredData";
@@ -73,8 +74,8 @@ export default async function ServicesPage() {
             <h2 id={`cat-${category.id}`}>{category.name}</h2>
             <ul>
               {categoryServices(category).map((service) => (
-                <li key={service.id} className={service.photos[0] ? "has-photo" : ""}>
-                  {service.photos[0] ? <img src={service.photos[0].url} alt="" loading="lazy" width={service.photos[0].width} height={service.photos[0].height} /> : null}
+                <li key={service.id} className="has-photo">
+                  {service.photos[0] ? <img src={service.photos[0].url} alt="" loading="lazy" width={service.photos[0].width} height={service.photos[0].height} /> : <ServiceArt name={service.name} />}
                   <div className="sv-line">
                     <h3><Link href={lp(`/servicios/${slugs.get(service.id)}`)} data-service-details={service.id}>{service.name}</Link></h3>
                     <span className="hm-menu-dots" aria-hidden="true" />
@@ -97,8 +98,8 @@ export default async function ServicesPage() {
             <p className="hm-note">{t("Manos y pies al mismo tiempo, con dos especialistas: tu visita dura lo que el servicio más largo.")}</p>
             <ul>
               {catalog.bundles.map((bundle) => (
-                <li key={bundle.id} className={bundle.photos[0] ? "has-photo" : ""}>
-                  {bundle.photos[0] ? <img src={bundle.photos[0].url} alt="" loading="lazy" width={bundle.photos[0].width} height={bundle.photos[0].height} /> : null}
+                <li key={bundle.id} className="has-photo">
+                  {bundle.photos[0] ? <img src={bundle.photos[0].url} alt="" loading="lazy" width={bundle.photos[0].width} height={bundle.photos[0].height} /> : <ServiceArt name={bundle.name} pack />}
                   <div className="sv-line">
                     <h3><button type="button" className="sm-open" data-service-details={bundle.id}>{bundle.name}</button></h3>
                     <span className="hm-menu-dots" aria-hidden="true" />

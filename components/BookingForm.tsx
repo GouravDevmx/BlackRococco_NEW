@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PhotoLightbox from "@/components/PhotoLightbox";
-import { ServiceSwatch } from "@/components/NailArt";
+import { ServiceArt } from "@/components/NailArt";
 import { bestBundleOffer, extraMinutes } from "@/lib/booking/upsell";
 import { sameVisit, type VisitRef } from "@/lib/booking/visit-match";
 import { depositFor, visitMinutes, type DepositRule } from "@/lib/booking/pricing";
@@ -11,6 +11,7 @@ import { shortDescription, splitDescription } from "@/lib/description";
 import { cancellationWindow, changePolicy } from "@/lib/policy-copy";
 import { useI18n } from "@/components/LangProvider";
 import { categoryServices, type BookingExtra, type CatalogBundle, type CatalogCategory, type CatalogPhoto, type CatalogService, type CatalogTechnician } from "@/lib/catalog-shape";
+import { Icon } from "@/components/Icons";
 import { userMessage } from "@/lib/user-message";
 import { BODY_AREA_LABELS } from "@/lib/catalog";
 
@@ -86,6 +87,7 @@ export default function BookingForm({
   initialStep = "service",
   initialStartAt,
   popularIds = [],
+  offer: gift = null,
 }: {
   categories: CatalogCategory[];
   bundles?: CatalogBundle[];
@@ -104,6 +106,8 @@ export default function BookingForm({
   initialStartAt?: string;
   /** The services booked most lately (real visits): marked "Lo más pedido". */
   popularIds?: string[];
+  /** 1.25: the salon's offer she came with. */
+  offer?: { id: string; value: string; title: string; detail: string } | null;
 }) {
   const services = useMemo(() => {
     const all = new Map<string, CatalogService & { categoryId: string; categoryOrder: number }>();
@@ -113,6 +117,7 @@ export default function BookingForm({
   const bundleById = useMemo(() => new Map(bundles.map((bundle) => [bundle.id, bundle])), [bundles]);
   const preselectedBundles = initialBundleIds.filter((id) => bundleById.has(id)).slice(0, 1);
   const preselected = initialServiceIds.filter((id) => services.has(id)).slice(0, MAX_SERVICES);
+  const [offerOn, setOfferOn] = useState(Boolean(gift));
   const [step, setStep] = useState<Step>("service");
   const [categoryId, setCategoryId] = useState(preselectedBundles.length ? BUNDLES_TAB : preselected[0] ? services.get(preselected[0])!.categoryId : categories[0]?.id ?? "");
   const [serviceIds, setServiceIds] = useState<string[]>(preselected);
@@ -606,6 +611,7 @@ export default function BookingForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name, phone, email, notes,
+          offerId: gift && offerOn ? gift.id : undefined,
           idempotencyKey: idempotencyKey.current,
           managementToken: managementToken.current,
           holdToken: heldToken,
@@ -704,7 +710,7 @@ export default function BookingForm({
             <img src={cover.url} alt="" width={cover.width} height={cover.height} loading="lazy" />
             {service.photos.length > 1 ? <span>{service.photos.length}</span> : null}
           </button>
-        ) : <span className="bk-thumb empty" aria-hidden="true"><ServiceSwatch index={menuIndex.get(service.id) ?? 0} label="" /></span>}
+        ) : <span className="bk-thumb empty" aria-hidden="true"><ServiceArt name={service.name} index={menuIndex.get(service.id) ?? 0} /></span>}
         <button type="button" className="bk-pick" aria-pressed={chosen || Boolean(bundled)} disabled={Boolean(bundled)} onClick={() => toggleService(service.id)} data-service={service.id}>
           <span className="bk-pick-text">
             <strong>{service.name}</strong>
@@ -743,7 +749,7 @@ export default function BookingForm({
             <img src={cover.url} alt="" width={cover.width} height={cover.height} loading="lazy" />
             {bundle.photos.length > 1 ? <span>{bundle.photos.length}</span> : null}
           </button>
-        ) : <span className="bk-thumb empty" aria-hidden="true"><ServiceSwatch index={services.size + bundles.indexOf(bundle)} label="" /></span>}
+        ) : <span className="bk-thumb empty" aria-hidden="true"><ServiceArt name={bundle.name} index={bundles.indexOf(bundle)} pack /></span>}
         <button type="button" className="bk-pick" aria-pressed={chosen} onClick={() => toggleBundle(bundle)} data-bundle={bundle.id}>
           <span className="bk-pick-text">
             <strong>{bundle.name}</strong>
@@ -778,6 +784,14 @@ export default function BookingForm({
           </li>
         ))}
       </ol>
+
+      {gift && offerOn ? (
+        <div className="bk-gift" data-testid="booking-offer">
+          <Icon name="gift" />
+          <p><strong>{gift.value ? `${gift.value} ` : ""}{gift.title}</strong><span>{gift.detail ? `${gift.detail}. ` : ""}{t("Se anota en tu cita y se aplica al pagar en el estudio. Estos precios aún no la incluyen.")}</span></p>
+          <button type="button" className="text-button" onClick={() => setOfferOn(false)}>{t("Quitar")}<span className="sr-only"> {t("la oferta")}</span></button>
+        </div>
+      ) : null}
 
       {error ? <p className="alert error" role="alert">{error}{availability === "error" ? <> <button type="button" className="text-button" onClick={() => setAvailabilityRetry((value) => value + 1)}>{t("Reintentar")}</button></> : null}</p> : null}
       {notice && step === "time" ? <p className="notice notice-warm" role="status">{notice}</p> : null}

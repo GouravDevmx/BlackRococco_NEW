@@ -15,7 +15,7 @@ export default async function AppointmentPage({ searchParams }: { searchParams: 
   return (
     <main>
       <section className="page-hero compact-hero">
-        <div className="container narrow">
+        <div className="container">
           <h1>{tr(lang, "Consulta tu cita")}</h1>
           <p>{tr(lang, "Con tu código de reserva y tu teléfono ves los detalles, el anticipo, tu calendario o la opción de cancelar.")}</p>
         </div>

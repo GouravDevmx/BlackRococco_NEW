@@ -22,8 +22,9 @@ export function proxy(request: NextRequest) {
   }
   if (isTestSite()) response.headers.set("X-Robots-Tag", "noindex, nofollow");
   // The language of the last page seen, so the booking API can answer and write messages in it.
-  // Admin pages do not change it.
-  if (!pathname.startsWith("/admin") && request.cookies.get(LANG_COOKIE)?.value !== lang) {
+  // Admin pages do not change it, nor pages the browser only loads ahead of a possible tap (1.25).
+  const ahead = request.headers.has("next-router-prefetch") || /prefetch/i.test(request.headers.get("sec-purpose") || request.headers.get("purpose") || "");
+  if (!ahead && !pathname.startsWith("/admin") && request.cookies.get(LANG_COOKIE)?.value !== lang) {
     response.cookies.set(LANG_COOKIE, lang, { path: "/", sameSite: "lax", httpOnly: true, secure: request.nextUrl.protocol === "https:", maxAge: 60 * 60 * 24 * 180 });
   }
   return response;
@@ -32,6 +33,6 @@ export function proxy(request: NextRequest) {
 const LANG_COOKIE = "br_lang";
 
 export const config = {
-  // Pages only: not the API, Next's own files, icons, share images, robots or the sitemap.
-  matcher: ["/((?!api/|_next/|favicon|icon|apple-icon|opengraph-image|robots.txt|sitemap.xml).*)"],
+  // Pages only: not the API, Next's own files, pictures (/scene), icons, share images, robots or the sitemap.
+  matcher: ["/((?!api/|_next/|scene/|favicon|icon|apple-icon|opengraph-image|robots.txt|sitemap.xml).*)"],
 };

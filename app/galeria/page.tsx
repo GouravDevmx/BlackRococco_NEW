@@ -1,3 +1,4 @@
+import { ServiceArt } from "@/components/NailArt";
 import type { Metadata } from "next";
 import GalleryGrid from "@/components/GalleryGrid";
 import { publicGallery } from "@/lib/public-catalog";
@@ -33,7 +34,7 @@ export default async function GalleryPage() {
       </section>
       <div className="container gallery-shell">
         {photos.length ? <GalleryGrid photos={photos} salonName={settings.name} /> : (
-          <div className="empty-state gallery-empty"><h2>{t("Muy pronto verás aquí nuestros trabajos")}</h2><p>{instagram ? <>{t("Mientras tanto, mira nuestros diseños en")} <a href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">Instagram</a>.</> : t("Mientras tanto, reserva tu cita o escríbenos.")}</p></div>
+          <div className="empty-state gallery-empty"><ServiceArt name="Gelish con diseño" eager /><h2>{t("Muy pronto verás aquí nuestros trabajos")}</h2><p>{instagram ? <>{t("Mientras tanto, mira nuestros diseños en")} <a href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">Instagram</a>.</> : t("Mientras tanto, reserva tu cita o escríbenos.")}</p></div>
         )}
         <div className="gallery-cta">
           <a className="button" href={localePath(lang, "/booking")}>{t("Reservar cita")}</a>

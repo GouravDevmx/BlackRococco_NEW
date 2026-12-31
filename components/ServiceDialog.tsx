@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ServiceSwatch } from "@/components/NailArt";
+import { ServiceArt } from "@/components/NailArt";
 import { Icon } from "@/components/Icons";
 import { useI18n } from "@/components/LangProvider";
 import { formatMoney } from "@/lib/format-money";
@@ -134,7 +134,7 @@ export default function ServiceDialog({ services, rules }: { services: ServiceDe
             <div className={`sd-media ${current.photos.length ? "" : "drawn"}`}>
               {current.photos.length
                 ? <img src={current.photos[Math.min(photo, current.photos.length - 1)].url} alt={current.name} />
-                : <ServiceSwatch index={current.swatch} label="" uid="dialog" />}
+                : <ServiceArt name={current.name} index={current.swatch} pack={current.booking.startsWith("paquete=")} eager />}
               {current.photos.length > 1 ? (
                 <div className="sd-thumbs">
                   {current.photos.map((item, index) => (

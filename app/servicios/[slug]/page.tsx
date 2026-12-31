@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import GalleryGrid from "@/components/GalleryGrid";
-import { ServiceSwatch } from "@/components/NailArt";
+import { ServiceArt } from "@/components/NailArt";
 import StructuredData from "@/components/StructuredData";
 import { guideText, guidesForService } from "@/lib/guides";
 import { brand } from "@/lib/brand";
@@ -135,11 +135,11 @@ export default async function ServicePage({ params }: Params) {
           {deposit ? <p className="menu-note">{deposit}</p> : null}
           </div>
           {/* Round 7: the service's first photo, or the same nail illustration as its menu card,
-              fills the right side of the hero on wide screens. */}
+              fills the right side of the hero on wide screens (a band under the text on phones, 1.25). */}
           <figure className="svc-hero-art" aria-hidden="true">
             {service.photos[0]
               ? <img src={service.photos[0].url} alt="" width={service.photos[0].width} height={service.photos[0].height} />
-              : <ServiceSwatch index={Math.max(0, categoryServices(category).findIndex((item) => item.id === service.id))} label="" />}
+              : <ServiceArt name={service.name} index={Math.max(0, categoryServices(category).findIndex((item) => item.id === service.id))} eager />}
           </figure>
         </div>
       </section>

@@ -898,3 +898,13 @@ Acrylic needs a fill as your nails grow; we tell you when to come back.' WHERE "
   UPDATE "SalonSettings" SET "name" = 'Black Rococó' WHERE "name" = 'Black Rococco';
 END
 $details$;
+
+-- 1.25: two sample offers so the first screen can be seen with them. Only while nobody has saved
+-- the offers from Admin › Página de inicio (after that the salon's own list stays, even if empty).
+UPDATE "SalonSettings"
+SET "homeContent" = COALESCE("homeContent", '{}'::jsonb) || '{"offers":[
+  {"id":"samplenewyear","kind":"newyear","active":true,"value":{"es":"15 %","en":"15% off"},"title":{"es":"Año Nuevo, uñas nuevas","en":"New year, new nails"},"detail":{"es":"En cualquier gelish","en":"On any gel manicure"},"from":"2026-12-26","until":"2027-01-15","target":"booking"},
+  {"id":"samplefirst","kind":"first","active":true,"value":{"es":"10 %","en":"10%"},"title":{"es":"en tu primera cita","en":"off your first visit"},"detail":{"es":"Para clientas nuevas","en":"For new clients"},"from":"","until":"","target":"booking"},
+  {"id":"samplexmas","kind":"christmas","active":true,"value":{"es":"Gratis","en":"Free"},"title":{"es":"diseño navideño","en":"Christmas nail art"},"detail":{"es":"Con tu manicura rusa","en":"With your Russian manicure"},"from":"2026-12-01","until":"2026-12-25","target":"booking"}
+]}'::jsonb
+WHERE "id" = 'primary' AND NOT (COALESCE("homeContent", '{}'::jsonb) ? 'offers');

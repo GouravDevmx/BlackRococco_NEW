@@ -3,11 +3,40 @@
 import { useCallback, useState } from "react";
 import { brand } from "@/lib/brand";
 import { DEFAULT_HOME, type HomeContent, type SectionKey, type TextPair } from "@/lib/home-content";
+import { MAX_OFFERS, OFFER_KINDS, SHOWN_OFFERS, offerState, type Offer, type OfferKind, type OfferState } from "@/lib/offers";
+import { localToday } from "@/lib/timezone";
 import { useLoad } from "@/lib/use-load";
 import { userMessage } from "@/lib/user-message";
 import { adminApi } from "./api";
 import { uploadPhotos } from "./photo-resize";
 import type { AdminSettings } from "./types";
+
+const OFFER_LABELS: Record<OfferKind, string> = { first: "Primera cita", christmas: "Navidad", newyear: "Año Nuevo", valentine: "San Valentín", mothers: "Día de las Madres", birthday: "Cumpleaños", other: "Otra" };
+const OFFER_STATES: Record<OfferState, string> = { live: "Visible ahora", waiting: "Programada", ended: "Terminó", off: "Oculta", incomplete: "Falta el título" };
+
+/** A new offer with its name and its usual dates filled in; the salon writes what she gives. */
+function newOffer(kind: OfferKind, today: string): Offer {
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(5, 7));
+  const dates: Partial<Record<OfferKind, [string, string]>> = {
+    christmas: [`${year}-12-01`, `${year}-12-25`],
+    newyear: month === 12 ? [`${year}-12-26`, `${year + 1}-01-15`] : month === 1 ? [`${year}-01-01`, `${year}-01-31`] : [`${year}-12-26`, `${year + 1}-01-15`],
+    valentine: today > `${year}-02-14` ? [`${year + 1}-02-01`, `${year + 1}-02-14`] : [`${year}-02-01`, `${year}-02-14`],
+    mothers: today > `${year}-05-10` ? [`${year + 1}-05-01`, `${year + 1}-05-10`] : [`${year}-05-01`, `${year}-05-10`],
+  };
+  const titles: Record<OfferKind, TextPair> = {
+    first: { es: "en tu primera cita", en: "off your first visit" },
+    christmas: { es: "Regalo de Navidad", en: "Christmas treat" },
+    newyear: { es: "Año Nuevo, uñas nuevas", en: "New year, new nails" },
+    valentine: { es: "San Valentín", en: "Valentine's Day" },
+    mothers: { es: "Para mamá", en: "For Mom" },
+    birthday: { es: "En tu mes de cumpleaños", en: "In your birthday month" },
+    other: { es: "", en: "" },
+  };
+  const [from, until] = dates[kind] ?? ["", ""];
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(5)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return { id, kind, active: true, value: { es: "", en: "" }, title: titles[kind], detail: { es: "", en: "" }, from, until, target: "booking" };
+}
 
 type Slot = "hero" | "about";
 const json = (method: string, body: unknown) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -15,7 +44,6 @@ const json = (method: string, body: unknown) => ({ method, headers: { "Content-T
 const SECTION_LABELS: Record<SectionKey, string> = {
   promos: "Paquetes y promociones",
   services: "Servicios y precios",
-  craft: "Las capas del gelish (animación)",
   steps: "Tu cita en tres pasos",
   why: "Sobre el estudio y por qué elegirnos",
   work: "Nuestro trabajo (fotos de la Galería)",
@@ -76,6 +104,8 @@ export default function AdminHomePage() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // What an offer can lead to: the menu as it is today.
+  const [targets, setTargets] = useState<{ value: string; label: string }[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -84,6 +114,14 @@ export default function AdminHomePage() {
         adminApi<{ photoStorageReady: boolean }>("/api/admin/gallery").catch(() => ({ photoStorageReady: true })),
       ]);
       setSettings(data.settings);
+      const [menu, packs] = await Promise.all([
+        adminApi<{ services: { id: string; name: string; active: boolean }[] }>("/api/admin/services").catch(() => ({ services: [] })),
+        adminApi<{ bundles: { id: string; name: string; active: boolean }[] }>("/api/admin/bundles").catch(() => ({ bundles: [] })),
+      ]);
+      setTargets([
+        ...packs.bundles.filter((item) => item.active).map((item) => ({ value: `bundle:${item.id}`, label: `Paquete: ${item.name}` })),
+        ...menu.services.filter((item) => item.active).map((item) => ({ value: `service:${item.id}`, label: item.name })),
+      ]);
       setReady(gallery.photoStorageReady);
     } catch (reason) {
       setError(userMessage(reason, "No se pudo cargar la página de inicio."));
@@ -121,6 +159,8 @@ export default function AdminHomePage() {
   const update = <K extends keyof AdminSettings>(key: K, value: AdminSettings[K]) => setSettings({ ...settings, [key]: value });
   const content: HomeContent = settings.homeContent ?? DEFAULT_HOME;
   const setContent = <K extends keyof HomeContent>(key: K, value: HomeContent[K]) => setSettings({ ...settings, homeContent: { ...content, [key]: value } });
+  const today = localToday(settings.timezone);
+  const live = content.offers.filter((offer) => offerState(offer, today) === "live");
   const spanishAndEnglish = (spanishKey: "heroTitle" | "heroSubtitle" | "aboutTitle" | "aboutText" | "announcementText", label: string, max: number, rows?: number, placeholder?: TextPair) => (
     <Pair
       label={label}
@@ -198,6 +238,51 @@ export default function AdminHomePage() {
           <ListEditor items={content.facts} max={4} addLabel="+ Agregar frase" blank={emptyPair} onChange={(items) => setContent("facts", items)} render={(item, set, index) => <Pair label={`Frase ${index + 1}`} max={70} value={item} onChange={set} />} />
         </details>
 
+        <details className="panel hp-group" id="ofertas" open={content.offers.length > 0 || undefined}>
+          <summary><h3>Ofertas en la foto principal</h3><span>{live.length ? `${Math.min(live.length, SHOWN_OFFERS)} ${live.length === 1 ? "visible" : "visibles"} ahora` : "Navidad, Año Nuevo, primera cita…"}</span></summary>
+          <p className="muted">Se ven sobre la foto principal, arriba del título, solo si las agregas aquí. Cada una empieza y termina sola en sus fechas. Caben {SHOWN_OFFERS} a la vez: las primeras de la lista. La clienta la toca, reserva, y la oferta queda anotada en su cita para que la apliques al cobrar.</p>
+          {content.offers.length ? (
+            <ListEditor
+              items={content.offers}
+              max={0}
+              addLabel=""
+              blank={() => newOffer("other", today)}
+              onChange={(items) => setContent("offers", items)}
+              render={(offer, set) => {
+                const state = offerState(offer, today);
+                const waitingTurn = state === "live" && live.indexOf(offer) >= SHOWN_OFFERS;
+                return (
+                  <>
+                    <div className="hp-offer-head">
+                      <strong>{OFFER_LABELS[offer.kind]}</strong>
+                      <span className={`hp-offer-state ${waitingTurn ? "waiting" : state}`}>{waitingTurn ? "No cabe: súbela en la lista" : OFFER_STATES[state]}</span>
+                      <label className="checkbox-row"><input type="checkbox" checked={offer.active} onChange={(event) => set({ ...offer, active: event.target.checked })} /><span>Mostrar</span></label>
+                    </div>
+                    <Pair label="En grande (opcional)" max={14} value={offer.value} placeholder={{ es: "15 %", en: "15%" }} onChange={(value) => set({ ...offer, value })} />
+                    <Pair label="Título" max={44} value={offer.title} placeholder={{ es: "en tu primera cita", en: "off your first visit" }} onChange={(title) => set({ ...offer, title })} />
+                    <Pair label="Condición (opcional)" max={90} value={offer.detail} placeholder={{ es: "En cualquier gelish, de lunes a miércoles", en: "On any gel manicure, Monday to Wednesday" }} onChange={(detail) => set({ ...offer, detail })} />
+                    <div className="field-grid three-columns">
+                      <label>Desde (opcional)<input type="date" value={offer.from} onChange={(event) => set({ ...offer, from: event.target.value })} /></label>
+                      <label>Hasta (incluido)<input type="date" value={offer.until} min={offer.from || undefined} onChange={(event) => set({ ...offer, until: event.target.value })} /></label>
+                      <label>Al tocarla abre<select value={offer.target} onChange={(event) => set({ ...offer, target: event.target.value })}>
+                        <option value="booking">La reserva, para elegir servicio</option>
+                        {targets.map((target) => <option key={target.value} value={target.value}>{target.label}</option>)}
+                        {offer.target !== "booking" && !targets.some((target) => target.value === offer.target) ? <option value={offer.target}>Ya no está en el menú: elige otro</option> : null}
+                      </select></label>
+                    </div>
+                  </>
+                );
+              }}
+            />
+          ) : null}
+          {content.offers.length < MAX_OFFERS ? (
+            <div className="hp-offer-add" role="group" aria-label="Agregar una oferta">
+              <span>Agregar:</span>
+              {OFFER_KINDS.map((kind) => <button key={kind} type="button" className="button secondary small" onClick={() => setContent("offers", [...content.offers, newOffer(kind, today)])}>{OFFER_LABELS[kind]}</button>)}
+            </div>
+          ) : <p className="muted">Llegaste a {MAX_OFFERS} ofertas. Quita una para agregar otra.</p>}
+        </details>
+
         <details className="panel hp-group">
           <summary><h3>Secciones visibles</h3><span>Muestra u oculta partes de la página</span></summary>
           <div className="hp-sections">
@@ -271,7 +356,7 @@ export default function AdminHomePage() {
 
         <div className="hp-save">
           <button className="button" disabled={Boolean(busy)}>Guardar página de inicio</button>
-          <button type="button" className="button ghost small" disabled={Boolean(busy)} onClick={() => { setSettings({ ...settings, homeContent: structuredClone(DEFAULT_HOME) }); setNotice("Se cargaron los textos originales. Guarda para usarlos."); }}>Volver a los textos originales</button>
+          <button type="button" className="button ghost small" disabled={Boolean(busy)} onClick={() => { setSettings({ ...settings, homeContent: { ...structuredClone(DEFAULT_HOME), offers: content.offers } }); setNotice("Se cargaron los textos originales. Guarda para usarlos."); }}>Volver a los textos originales</button>
         </div>
       </form>
     </div>

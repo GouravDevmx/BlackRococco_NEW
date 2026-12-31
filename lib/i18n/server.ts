@@ -11,8 +11,18 @@ export async function currentLang(): Promise<Lang> {
   }
 }
 
-/** The language of the visitor calling an API route: the last page she saw (cookie set by the proxy). */
+/**
+ * The language of the visitor calling an API route: the page she is on (1.25; the browser sends its
+ * address with every call to the same site) or, without it, the last page she saw (cookie set by the proxy).
+ */
 export function requestLang(request: Request): Lang {
+  try {
+    const from = new URL(request.headers.get("referer") || "");
+    const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || new URL(request.url).host;
+    if (from.host === host) return from.pathname === "/en" || from.pathname.startsWith("/en/") ? "en" : "es";
+  } catch {
+    // No page address: use the cookie.
+  }
   const match = /(?:^|;\s*)br_lang=(es|en)(?:;|$)/.exec(request.headers.get("cookie") || "");
   return match?.[1] === "en" ? "en" : "es";
 }

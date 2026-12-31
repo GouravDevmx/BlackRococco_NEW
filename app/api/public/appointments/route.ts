@@ -4,12 +4,17 @@ import { expectedVisitSchema } from "@/lib/booking/visit-schema";
 import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
 import { enforceRateLimit, enforceTargetRateLimit } from "@/lib/rate-limit";
+import { homeContent } from "@/lib/home-content";
+import { liveOffers, offerNote } from "@/lib/offers";
+import { getSalonSettings } from "@/lib/settings";
 import { requestLang } from "@/lib/i18n/server";
 
 const schema = z.object({
   name: z.string().trim().min(2).max(100),
   phone: z.string().trim().min(7).max(30),
   email: z.union([z.string().trim().email(), z.literal(""), z.null()]).optional(),
+  /** 1.25: the offer she came with; checked again here, and written for the team in the visit's note. */
+  offerId: z.string().max(40).optional(),
   notes: z.union([z.string().trim().max(500), z.literal(""), z.null()]).optional(),
   idempotencyKey: z.string().uuid(),
   managementToken: z.string().min(32).max(200),
@@ -34,7 +39,13 @@ export async function POST(request: Request) {
     // Per phone, regardless of IP or browser: stops one number being used to flood the agenda.
     await enforceTargetRateLimit("create-booking", parsed.data.phone.replace(/\D/g, "").slice(-10), 10, 60 * 60_000);
     const { name, phone, email, notes, idempotencyKey, managementToken, holdToken, acceptedQuoteVersion, expectedVisit } = parsed.data;
-    const result = await createBooking({ name, phone, email, notes, idempotencyKey, managementToken, holdToken, acceptedQuoteVersion, expectedVisit, language: requestLang(request) });
+    let offerLine = "";
+    if (parsed.data.offerId) {
+      const settings = await getSalonSettings();
+      const offer = liveOffers(homeContent(settings.homeContent).offers, settings.timezone).find((item) => item.id === parsed.data.offerId);
+      if (offer) offerLine = offerNote(offer);
+    }
+    const result = await createBooking({ name, phone, email, notes: [offerLine, notes].filter(Boolean).join("\n") || null, idempotencyKey, managementToken, holdToken, acceptedQuoteVersion, expectedVisit, language: requestLang(request) });
     return jsonResponse(
       { ...result, managePath: `/appointment/manage#${encodeURIComponent(`m:${result.managementToken}`)}` },
       { status: result.created ? 201 : 200 },
