@@ -10,7 +10,7 @@ const url = withConnectionLimit(process.env.DATABASE_URL);
 function connect(): PrismaClient {
   const client = new PrismaClient(url ? { datasources: { db: { url } } } : undefined);
   if (!isTestSite()) return client;
-  return client.$extends({ query: { $allOperations: ({ args, query }) => whenAwake(() => query(args)) } }) as unknown as PrismaClient;
+  return client.$extends({ query: { $allOperations: ({ args, query, operation }) => whenAwake(() => query(args), operation) } }) as unknown as PrismaClient;
 }
 export const db = globalForPrisma.prisma ?? connect();
 globalForPrisma.prisma = db;
