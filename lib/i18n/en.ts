@@ -20,6 +20,8 @@ export const en: Record<string, string> = {
   "Uña con gelish verde oscuro, vista de cerca": "Close-up of a nail with dark green gel polish",
   "Base": "Base",
   "Color": "Color",
+  "El que más ahorra": "Biggest saving",
+  "Ahorras {amount} y hasta {time}": "Save {amount} and up to {time}",
   "Extras": "Extras",
   "Próximos horarios": "Next open times",
   "Ver más días y horas": "See more days and times",

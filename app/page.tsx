@@ -199,6 +199,15 @@ export default async function HomePage() {
         saving: bundle.regularPriceCents > bundle.priceCents ? money(bundle.regularPriceCents - bundle.priceCents) : null,
         includes: bundle.serviceIds.map((id) => bundleNames.get(id)).filter(Boolean).join(" + "),
       }));
+  // 1.24: what makes each package worth it: the time two specialists save, and the biggest saving.
+  const minutesOf = new Map(services.map((service) => [service.id, service.durationMinutes]));
+  const savedShare = (bundle: (typeof catalog.bundles)[number]) => (bundle.regularPriceCents > bundle.priceCents ? 1 - bundle.priceCents / bundle.regularPriceCents : 0);
+  const shares = catalog.bundles.map(savedShare);
+  const promoExtras = new Map(catalog.bundles.map((bundle, index) => {
+    const saved = bundle.serviceIds.reduce((sum, id) => sum + (minutesOf.get(id) ?? 0), 0) - bundle.durationMinutes;
+    const look = /novia|brid|boda|wedding/i.test(bundle.name) ? "bridal" : /spa|parafina|relax/i.test(bundle.name) ? "spa" : /gel/i.test(bundle.name) ? "gelish" : (["gelish", "spa", "bridal"] as const)[index % 3];
+    return [bundle.id, { time: saved >= 15 ? duration(saved) : null, look, best: shares.length > 1 && shares[index] > 0 && shares.every((share, other) => other === index || share < shares[index]) }];
+  }));
   // 1.22: packages have their own section near the top; without it they are a tab of the menu.
   const showPromos = show.promos && promos.length > 0;
   if (promos.length && !showPromos) {
@@ -246,7 +255,11 @@ export default async function HomePage() {
           {heroPhoto ? (
             <img className="own" src={heroPhoto.url} alt={t("{name}, estudio de uñas en Guadalajara", { name: salonName })} fetchPriority="high" width={heroPhoto.width ?? undefined} height={heroPhoto.height ?? undefined} />
           ) : (
-            <img src="/scene/hero-1290.webp" srcSet="/scene/hero-860.webp 860w, /scene/hero-1290.webp 1290w" sizes="(min-width: 900px) 62vw, 116vw" alt={t("Manos con manicura en gelish rojo brillante")} fetchPriority="high" width={1290} height={1142} />
+            <div className="hm23-shot">
+              <img src="/scene/hero-1290.webp" srcSet="/scene/hero-860.webp 860w, /scene/hero-1290.webp 1290w" sizes="(min-width: 900px) 62vw, 116vw" alt={t("Manos con manicura en gelish rojo brillante")} fetchPriority="high" width={1290} height={1142} />
+              {/* 1.24 (GS, 30 Dec): her own nail opens into its layers when the page opens. Same outline as in the photo. */}
+              {(["nail", "base", "color", "top"] as const).map((layer) => <img key={layer} className={`hl hl-${layer}`} src={`/scene/lift-${layer}.webp`} width={790} height={630} alt="" decoding="async" />)}
+            </div>
           )}
         </div>
         <div className="container hm20-hero-grid">
@@ -315,15 +328,20 @@ export default async function HomePage() {
             </div>
             <ul className="pr-grid">
               {promos.map((card) => (
-                <li className="pr-card" key={card.id}>
-                  {card.photo ? <img src={card.photo.url} alt="" loading="lazy" width={card.photo.width} height={card.photo.height} /> : null}
-                  {card.saving ? <p className="pr-save">{t("Ahorras {amount}", { amount: card.saving })}</p> : null}
+                <li className={`pr-card ${promoExtras.get(card.id)?.best ? "best" : ""}`} key={card.id}>
+                  <div className="pr-photo">
+                    {card.photo
+                      ? <img src={card.photo.url} alt="" loading="lazy" width={card.photo.width} height={card.photo.height} />
+                      : <img src={`/scene/pk-${promoExtras.get(card.id)?.look ?? "gelish"}.webp`} alt="" loading="lazy" width={960} height={720} />}
+                    {promoExtras.get(card.id)?.best ? <p className="pr-best">{t("El que más ahorra")}</p> : null}
+                  </div>
                   <h3><button type="button" className="sm-open" data-service-details={card.id}>{card.name}</button></h3>
                   <p className="pr-includes">{card.includes}</p>
                   <p className="pr-price"><strong>{card.price}</strong>{card.regularPrice ? <s aria-label={t("Precio por separado {amount}", { amount: card.regularPrice })}>{card.regularPrice}</s> : null}<span><Icon name="clock" />{card.duration}</span></p>
+                  {card.saving ? <p className="pr-save"><Icon name="gift" />{promoExtras.get(card.id)?.time ? t("Ahorras {amount} y hasta {time}", { amount: card.saving, time: promoExtras.get(card.id)!.time! }) : t("Ahorras {amount}", { amount: card.saving })}</p> : null}
                   <div className="pr-actions">
                     <button type="button" className="sm-details sm-open" data-service-details={card.id} aria-label={t("Ver detalles de {name}", { name: card.name })}>{t("Ver detalles")}</button>
-                    <a className="button small" href={card.bookHref} aria-label={t("Reservar {name}", { name: card.name })}>{t("Reservar")}</a>
+                    <a className="button" href={card.bookHref} aria-label={t("Reservar {name}", { name: card.name })}>{t("Reservar")}</a>
                   </div>
                 </li>
               ))}
