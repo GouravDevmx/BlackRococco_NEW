@@ -300,43 +300,45 @@ export default async function HomePage() {
                 {showPromos ? <li><a href="#paquetes"><Icon name="gift" />{t("Paquetes")}</a></li> : null}
               </ul>
             ) : null}
-            {highlights.length || googleRating ? (
-              <ul className="hm20-highlights" aria-label={t("Lo que nos distingue")}>
-                {highlights.map((item) => (
-                  <li key={`${item.value}-${item.label.es}`} className={item.value ? "has-value" : ""}>
-                    {item.value ? <strong>{item.value}</strong> : null}
-                    <span>{say(item.label, lang)}</span>
-                  </li>
-                ))}
-                {googleRating && googleUrl ? (
-                  <li className="has-value">
-                    <a href={googleUrl} target="_blank" rel="noreferrer">
-                      <strong>{ratingText(googleRating)}</strong>
-                      <span><Stars value={googleRating} label={t("{n} de 5 estrellas en Google", { n: ratingText(googleRating) })} />{googleCount ? t("{n} reseñas en Google", { n: googleCount }) : t("en Google")}</span>
-                    </a>
-                  </li>
-                ) : null}
-              </ul>
-            ) : null}
-            {instagram && settings?.instagramFollowers ? (
-              <a className="hm-rating hm-ig" href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">
-                <span>{t("{n} seguidoras en Instagram", { n: lang === "en" ? settings.instagramFollowers.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 }) : shortCount(settings.instagramFollowers) })}</span>
-              </a>
-            ) : null}
-            {liveNote ? (
-              <p className="hm-live"><i aria-hidden="true" />{nextOpen ? <a href={`${lp("/booking")}?service=${encodeURIComponent(featured!.id)}&date=${nextDate}`}>{liveNote}</a> : liveNote}</p>
-            ) : null}
-            {saturdayNote ? (
-              <p className={`hm-live ${saturday?.free ? "few" : "full"}`}><i aria-hidden="true" />{saturday?.free ? <a href={`${lp("/booking")}?service=${encodeURIComponent(featured!.id)}&date=${saturday.date}`}>{saturdayNote}</a> : saturdayNote}</p>
-            ) : null}
           </div>
         </div>
       </section>
 
-      {content.facts.length ? (
-        <ul className="hm-facts container" aria-label={t("Lo que puedes esperar")}>
-          {content.facts.map((fact) => <li key={fact.es}><Icon name="check" />{say(fact, lang)}</li>)}
-        </ul>
+      {/* 1.27 (GS, 31 Dec): the salon's figures and today's free times in one slim line under the photo. */}
+      {highlights.length || googleRating || (instagram && settings?.instagramFollowers) || liveNote || saturdayNote ? (
+        <div className="hm-band">
+          <div className="container hm-band-row">
+        {highlights.length || googleRating ? (
+          <ul className="hm20-highlights" aria-label={t("Lo que nos distingue")}>
+            {highlights.map((item) => (
+              <li key={`${item.value}-${item.label.es}`} className={item.value ? "has-value" : ""}>
+                {item.value ? <strong>{item.value}</strong> : null}
+                <span>{say(item.label, lang)}</span>
+              </li>
+            ))}
+            {googleRating && googleUrl ? (
+              <li className="has-value">
+                <a href={googleUrl} target="_blank" rel="noreferrer">
+                  <strong>{ratingText(googleRating)}</strong>
+                  <span><Stars value={googleRating} label={t("{n} de 5 estrellas en Google", { n: ratingText(googleRating) })} />{googleCount ? t("{n} reseñas en Google", { n: googleCount }) : t("en Google")}</span>
+                </a>
+              </li>
+            ) : null}
+          </ul>
+        ) : null}
+        {instagram && settings?.instagramFollowers ? (
+          <a className="hm-ig" href={`https://instagram.com/${instagram}`} target="_blank" rel="noreferrer">
+            <span>{t("{n} seguidoras en Instagram", { n: lang === "en" ? settings.instagramFollowers.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 }) : shortCount(settings.instagramFollowers) })}</span>
+          </a>
+        ) : null}
+        {liveNote ? (
+          <p className="hm-live"><i aria-hidden="true" />{nextOpen ? <a href={`${lp("/booking")}?service=${encodeURIComponent(featured!.id)}&date=${nextDate}`}>{liveNote}</a> : liveNote}</p>
+        ) : null}
+        {saturdayNote ? (
+          <p className={`hm-live ${saturday?.free ? "few" : "full"}`}><i aria-hidden="true" />{saturday?.free ? <a href={`${lp("/booking")}?service=${encodeURIComponent(featured!.id)}&date=${saturday.date}`}>{saturdayNote}</a> : saturdayNote}</p>
+        ) : null}
+          </div>
+        </div>
       ) : null}
 
       {/* 1.22 (GS, 30 Dec): what the salon promotes comes first, right after the welcome. */}

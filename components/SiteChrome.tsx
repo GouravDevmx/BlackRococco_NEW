@@ -158,6 +158,17 @@ export default function SiteChrome({
     return () => observer.disconnect();
   }, [pathname, isAdmin]);
 
+  // 1.27: on phones the first screen already has "Reservar cita"; the bottom bar joins once that
+  // button scrolls away, so the same button never shows twice.
+  const [heroButton, setHeroButton] = useState(true);
+  useEffect(() => {
+    const button = pathname === "/" ? document.querySelector(".hm-hero-actions .button") : null;
+    if (!button || !("IntersectionObserver" in window)) return;
+    const observer = new IntersectionObserver(([entry]) => setHeroButton(entry.isIntersecting), { rootMargin: "-64px 0px 0px 0px" });
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [pathname]);
+
   if (isAdmin) return <>{children}</>;
 
   const waLink = whatsappLink(whatsapp, bookingMessage(lang));
@@ -253,7 +264,7 @@ export default function SiteChrome({
       </footer>
 
       {showBookBar ? (
-        <nav className="mobile-book-bar" aria-label={t("Reservar")} inert={menuOpen}>
+        <nav className={`mobile-book-bar ${pathname === "/" && heroButton ? "away" : ""}`} aria-label={t("Reservar")} inert={menuOpen}>
           <Link className="button" href={lp("/booking")}>{t("Reservar cita")}</Link>
           <WhatsAppButton whatsapp={whatsapp} salonName={salonName} className="in-bar" />
         </nav>

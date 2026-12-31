@@ -93,9 +93,9 @@ describe("1.20 home page content", () => {
   });
 
   it("drops a part that is not valid instead of breaking the page", () => {
-    const saved = homeContent({ highlights: "not a list", facts: [{ es: "x".repeat(500), en: "" }] });
+    const saved = homeContent({ highlights: "not a list", steps: [{ title: { es: "x".repeat(500), en: "" }, text: { es: "", en: "" } }] });
     expect(saved.highlights).toEqual(DEFAULT_HOME.highlights);
-    expect(saved.facts).toEqual(DEFAULT_HOME.facts);
+    expect(saved.steps).toEqual(DEFAULT_HOME.steps);
   });
 
   it("shows the English text, or the Spanish when the English is empty", () => {

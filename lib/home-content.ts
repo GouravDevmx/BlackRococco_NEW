@@ -33,7 +33,6 @@ export const homeContentSchema = z.object({
   }),
   highlights: z.array(highlight).max(4),
   showGoogleRating: z.boolean(),
-  facts: z.array(textPair(70)).max(4),
   offers: z.array(offerSchema).max(MAX_OFFERS),
   promosTitle: textPair(60),
   promosNote: textPair(160),
@@ -68,11 +67,6 @@ export const DEFAULT_HOME: HomeContent = {
     { value: "", label: { es: "El estudio favorito de turistas y profesionales", en: "A favorite of travelers and professionals" } },
   ],
   showGoogleRating: true,
-  facts: [
-    { es: "Instrumental esterilizado en cada cita", en: "Sterilized tools at every appointment" },
-    { es: "Ves el precio final antes de reservar", en: "You see the final price before you book" },
-    { es: "Cancelas en línea", en: "Cancel online" },
-  ],
   // 1.25: none until the salon adds one, so the first screen stays clean.
   offers: [],
   promosTitle: { es: "Paquetes y promociones", en: "Packages and offers" },

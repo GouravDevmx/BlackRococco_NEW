@@ -1561,14 +1561,14 @@ def main():
             page.get_by_role("tab", name=re.compile(r"^Feet")).click()
             card = page.locator(".sm-card", has=page.locator(".sm-name", has_text=re.compile(r"^Spa pedicure$")))
             expect(card).to_contain_text("Exfoliation, massage and polish.")
-            card.get_by_role("link", name="See details of Spa pedicure").click()
+            card.get_by_role("link", name="Spa pedicure", exact=True).click()
             window = page.get_by_role("dialog", name="Spa pedicure")
             expect(window).to_contain_text("Exfoliation, massage and polish.")
             expect(page).to_have_url(re.compile(r"/en$"))
             page.keyboard.press("Escape")
             expect(window).to_have_count(0)
             # Closing returns to the same card; the full page is one tap further.
-            card.get_by_role("link", name="See details of Spa pedicure").click()
+            card.get_by_role("link", name="Spa pedicure", exact=True).click()
             expect(window).to_contain_text("Next open times")
             expect(window.locator(".sd-times li a").first).to_be_visible(timeout=15000)
             # On phones the window fills the screen: Back closes it and stays on the page.
@@ -1576,7 +1576,7 @@ def main():
             expect(window).to_have_count(0)
             expect(page).to_have_url(re.compile(r"/en$"))
             # One tap on a time goes to "Your details" with the service and time taken.
-            card.get_by_role("link", name="See details of Spa pedicure").click()
+            card.get_by_role("link", name="Spa pedicure", exact=True).click()
             window.locator(".sd-times li a").first.click()
             expect(page).to_have_url(re.compile(r"/en/booking\?service=.*hora="))
             expect(page.get_by_role("heading", name="Your details")).to_be_visible(timeout=20000)

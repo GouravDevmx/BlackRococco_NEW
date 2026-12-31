@@ -270,9 +270,6 @@ export default function AdminHomePage() {
             )}
           />
           <label className="checkbox-row"><input type="checkbox" checked={content.showGoogleRating} onChange={(event) => setContent("showGoogleRating", event.target.checked)} /><span>Mostrar también la calificación de Google (la que pones abajo en «Reseñas»)</span></label>
-          <h4>Lo que puedes esperar</h4>
-          <p className="muted">Hasta 4 frases cortas en la franja debajo de la primera pantalla.</p>
-          <ListEditor items={content.facts} max={4} addLabel="+ Agregar frase" blank={emptyPair} onChange={(items) => setContent("facts", items)} render={(item, set, index) => <Pair label={`Frase ${index + 1}`} max={70} value={item} onChange={set} />} />
         </details>
 
         <details className="panel hp-group" id="ofertas" open={content.offers.length > 0 || undefined}>

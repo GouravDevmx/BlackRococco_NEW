@@ -46,7 +46,8 @@ with sync_playwright() as p:
         for kind in (".sm-card .sm-details", ".pr-card .sm-details"):
             if not page.locator(kind).count(): continue
             page.goto(BASE + "/", wait_until="networkidle")
-            page.locator(kind).first.click()
+            # 1.27: on phones the card itself (its name) opens the details.
+            page.locator(kind if page.locator(kind).first.is_visible() else ".sm-card .sm-name > *").first.click()
             page.locator(".sd-times ul, .sd-times .hm-link").first.wait_for(timeout=15000)
             audit(page, f"{tag} home:details {kind}")
         page.goto(BASE + "/servicios", wait_until="networkidle")

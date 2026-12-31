@@ -36,7 +36,7 @@ def audit(page, where: str):
     if page.evaluate("document.documentElement.scrollWidth > innerWidth + 1"):
         problems.append(f"{where}: horizontal scrolling ({page.evaluate('document.documentElement.scrollWidth')}px)")
     unnamed = page.evaluate("""() => [...document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea')]
-        .filter((el) => el.offsetParent !== null)
+        .filter((el) => el.offsetParent !== null && el.checkVisibility({ visibilityProperty: true }))
         // Controls inside a closed <details> still have a box in Chrome, but nobody can see or reach them.
         .filter((el) => !el.closest('details:not([open]) > :not(summary)'))
         .filter((el) => {

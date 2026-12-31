@@ -115,7 +115,6 @@ export const brand = {
   home: {
     heroTitle: "Uñas impecables que duran semanas",
     heroSubtitle: "Manicura rusa en seco, gelish y pedicura spa en Guadalajara. Sin prisas, solo con cita.",
-    facts: ["Instrumental esterilizado en cada cita", "Ves el precio final antes de reservar", "Cancelas en línea"],
     menuTitle: "Servicios y precios",
     menuNote: "Toca un servicio para ver los horarios libres.",
     workTitle: "Nuestro trabajo",
