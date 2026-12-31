@@ -3,13 +3,13 @@ import Link from "next/link";
 import StructuredData from "@/components/StructuredData";
 import ReviewForm from "@/components/ReviewForm";
 import ServiceMenu, { type MenuTab } from "@/components/ServiceMenu";
+import FocusPhoto from "@/components/FocusPhoto";
+import NailLayers from "@/components/NailLayers";
 import ServiceDialog from "@/components/ServiceDialog";
 import { bookingExtras } from "@/lib/booking/extras";
 import { db } from "@/lib/db";
 import { shortDescription } from "@/lib/description";
 import { detailRules, serviceDetails } from "@/lib/service-details";
-import { HeroNailArt } from "@/components/NailArt";
-import { CornerFlourish } from "@/components/Ornament";
 import { formatMoney } from "@/lib/format-money";
 import { brand, faqItems, googlePlaceId, googleReviewsUrl, googleWriteReviewUrl } from "@/lib/brand";
 import { depositLine } from "@/lib/deposit-copy";
@@ -240,7 +240,15 @@ export default async function HomePage() {
       {show.faq ? <StructuredData data={faqSchema} /> : null}
 
       {/* The first screen: what the studio is, the salon's own highlights and the booking button. */}
-      <section className={`hm-hero hm20-hero ${heroPhoto ? "has-photo" : "no-photo"}`}>
+      <section className="hm-hero hm20-hero hm23-hero">
+        {/* 1.23: the photo has no frame: its edges fall into the black of the page. */}
+        <div className="hm23-light">
+          {heroPhoto ? (
+            <img className="own" src={heroPhoto.url} alt={t("{name}, estudio de uñas en Guadalajara", { name: salonName })} fetchPriority="high" width={heroPhoto.width ?? undefined} height={heroPhoto.height ?? undefined} />
+          ) : (
+            <img src="/scene/hero-1290.webp" srcSet="/scene/hero-860.webp 860w, /scene/hero-1290.webp 1290w" sizes="(min-width: 900px) 62vw, 116vw" alt={t("Manos con manicura en gelish rojo brillante")} fetchPriority="high" width={1290} height={1142} />
+          )}
+        </div>
         <div className="container hm20-hero-grid">
           <div className="hm-hero-copy">
             <h1>{heroTitle}</h1>
@@ -285,14 +293,6 @@ export default async function HomePage() {
             {saturdayNote ? (
               <p className={`hm-live ${saturday?.free ? "few" : "full"}`}><i aria-hidden="true" />{saturday?.free ? <a href={`${lp("/booking")}?service=${encodeURIComponent(featured!.id)}&date=${saturday.date}`}>{saturdayNote}</a> : saturdayNote}</p>
             ) : null}
-          </div>
-          <div className={`hm20-arch ${heroPhoto ? "" : "drawn"}`}>
-            <span className="hm20-frame" aria-hidden="true">
-              <CornerFlourish className="tl" /><CornerFlourish className="tr" /><CornerFlourish className="bl" /><CornerFlourish className="br" />
-            </span>
-            {heroPhoto ? (
-              <img src={heroPhoto.url} alt={t("{name}, estudio de uñas en Guadalajara", { name: salonName })} fetchPriority="high" width={heroPhoto.width ?? undefined} height={heroPhoto.height ?? undefined} />
-            ) : <HeroNailArt label={t("Uñas con acabado de manicura rusa en cinco tonos")} />}
           </div>
         </div>
       </section>
@@ -347,6 +347,9 @@ export default async function HomePage() {
         </section>
       ) : null}
 
+      {/* 1.23: what a gelish is made of, layer by layer, as she scrolls. */}
+      {show.craft ? <NailLayers title={say(content.craftTitle, lang)} note={say(content.craftNote, lang)} bookHref={lp("/booking")} /> : null}
+
       {/* Real work only: shown once the studio uploads photos to Galería. */}
       {show.work && work.length ? (
         <section className="hm-section hm-work" aria-labelledby="work-title">
@@ -366,7 +369,7 @@ export default async function HomePage() {
       ) : null}
 
       {show.why ? (
-        <section className={`hm-section hm20-why ${aboutPhoto ? "has-photo" : ""}`} aria-labelledby="about-title">
+        <section className={`hm-section hm20-why has-photo`} aria-labelledby="about-title">
           <div className="container hm20-why-grid">
             <div className="hm20-why-copy">
               <h2 id="about-title">{aboutTitle}</h2>
@@ -382,7 +385,11 @@ export default async function HomePage() {
                 ))}
               </ul>
             ) : null}
-            {aboutPhoto ? <div className="hm20-why-media"><img src={aboutPhoto.url} alt={t("El estudio {name}", { name: salonName })} loading="lazy" /></div> : null}
+            <div className="hm20-why-media">
+              {aboutPhoto
+                ? <FocusPhoto src={aboutPhoto.url} alt={t("El estudio {name}", { name: salonName })} loading="lazy" />
+                : <FocusPhoto src="/scene/macro-720.webp" srcSet="/scene/macro-720.webp 720w, /scene/macro-1100.webp 1100w" sizes="(min-width: 900px) 420px, 92vw" width={1100} height={1313} alt={t("Uña con gelish verde oscuro, vista de cerca")} loading="lazy" />}
+            </div>
           </div>
         </section>
       ) : null}

@@ -19,7 +19,7 @@ export type TextPair = { es: string; en: string };
 const highlight = z.object({ value: short(16), label: textPair(70) });
 const titled = (titleMax: number, textMax: number) => z.object({ title: textPair(titleMax), text: textPair(textMax) });
 
-export const SECTION_KEYS = ["promos", "services", "steps", "why", "work", "reviews", "groups", "faq", "visit"] as const;
+export const SECTION_KEYS = ["promos", "services", "craft", "steps", "why", "work", "reviews", "groups", "faq", "visit"] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
 
 export const homeContentSchema = z.object({
@@ -33,6 +33,8 @@ export const homeContentSchema = z.object({
   highlights: z.array(highlight).max(4),
   showGoogleRating: z.boolean(),
   facts: z.array(textPair(70)).max(4),
+  craftTitle: textPair(60),
+  craftNote: textPair(160),
   promosTitle: textPair(60),
   promosNote: textPair(160),
   servicesTitle: textPair(60),
@@ -71,6 +73,8 @@ export const DEFAULT_HOME: HomeContent = {
     { es: "Ves el precio final antes de reservar", en: "You see the final price before you book" },
     { es: "Cancelas en línea", en: "Cancel online" },
   ],
+  craftTitle: { es: "Así se construye tu gelish", en: "How your gel manicure is built" },
+  craftNote: { es: "Tres capas finas sobre tu uña, una por una. Por eso se ve natural.", en: "Three thin layers over your own nail, one at a time. That is why it looks natural." },
   promosTitle: { es: "Paquetes y promociones", en: "Packages and offers" },
   promosNote: { es: "Manos y pies al mismo tiempo, con dos especialistas: pagas menos y terminas antes.", en: "Hands and feet at the same time, with two specialists: pay less and finish sooner." },
   servicesTitle: { es: "Servicios y precios", en: "Services and prices" },
@@ -95,7 +99,7 @@ export const DEFAULT_HOME: HomeContent = {
   groupsCta: { es: "Pedir propuesta por WhatsApp", en: "Ask for a proposal on WhatsApp" },
   reviewsTitle: { es: "Lo que dicen nuestras clientas", en: "What our clients say" },
   reviewsInvite: { es: "¿Nos visitaste? Cuéntanos cómo te fue; tu opinión ayuda a otras clientas, también a quienes nos visitan de fuera.", en: "Visited us? Tell us how it went; your review helps other clients, including visitors from abroad." },
-  sections: { promos: true, services: true, steps: true, why: true, work: true, reviews: true, groups: true, faq: true, visit: true },
+  sections: { promos: true, services: true, craft: true, steps: true, why: true, work: true, reviews: true, groups: true, faq: true, visit: true },
 };
 
 /** Stored value (any shape, maybe from an older version) → a complete HomeContent. */

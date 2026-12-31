@@ -15,6 +15,7 @@ const json = (method: string, body: unknown) => ({ method, headers: { "Content-T
 const SECTION_LABELS: Record<SectionKey, string> = {
   promos: "Paquetes y promociones",
   services: "Servicios y precios",
+  craft: "Las capas del gelish (animación)",
   steps: "Tu cita en tres pasos",
   why: "Sobre el estudio y por qué elegirnos",
   work: "Nuestro trabajo (fotos de la Galería)",
