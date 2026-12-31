@@ -819,7 +819,7 @@ export default function BookingForm({
 
   return (
     <form className="bk" onSubmit={submit}>
-      <ol className="bk-steps" aria-label={t("Pasos de tu reserva")} ref={stepsRef}>
+      <ol className="bk-steps numbered" aria-label={t("Pasos de tu reserva")} ref={stepsRef}>
         {[t("Servicio"), lang === "en" ? "Time" : "Horario", t("Tus datos")].map((label, index) => (
           <li key={label} aria-current={index === stepIndex ? "step" : undefined} className={index < stepIndex ? "done" : ""}>
             {index < stepIndex ? <button type="button" onClick={() => goTo((["service", "time", "details"] as const)[index])}>{label}</button> : <span>{label}</span>}

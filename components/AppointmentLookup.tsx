@@ -81,8 +81,8 @@ export default function AppointmentLookup({ initialReference = "" }: { initialRe
           <h2>{t("Busca tu reserva")}</h2>
           <p className="muted">{t("El código está en tu confirmación (empieza con BR-). Usa el mismo teléfono con el que reservaste.")}</p>
         </div>
-        <label>{t("Referencia de cita")}
-          <input name="reference" required autoCapitalize="characters" placeholder="BR-…" maxLength={40} defaultValue={initialReference} />
+        <label>{t("Código de cita")}
+          <input name="reference" required autoCapitalize="characters" placeholder="BR-7K4M2" maxLength={40} defaultValue={initialReference} />
         </label>
         <label>{t("WhatsApp o teléfono")}
           <input name="phone" required inputMode="tel" autoComplete="tel" placeholder="33 1234 5678" maxLength={30} />
@@ -102,7 +102,7 @@ export default function AppointmentLookup({ initialReference = "" }: { initialRe
           <div className="empty-state tall lookup-placeholder">
             <span className="empty-icon">✓</span>
             <h2>{t("Aquí verás todos los detalles")}</h2>
-            <p>{t("Consulta el estado, depósito, dirección, calendario y opciones de cancelación.")}</p>
+            <p>{t("Consulta el estado, anticipo, dirección, calendario y opciones de cancelación.")}</p>
           </div>
         )}
       </div>

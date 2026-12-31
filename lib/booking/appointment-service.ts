@@ -1,3 +1,4 @@
+import { normalizeReference } from "../utils";
 import { afterResponse } from "../after-response";
 import type { AppointmentStatus, Prisma, Role } from "@prisma/client";
 import { createAppointmentAccessToken, verifyAppointmentAccessToken } from "../auth";
@@ -60,7 +61,7 @@ export async function getAppointmentForCustomer(input: {
 }
 
 export async function lookupAppointment(referenceInput: string, phoneInput: string) {
-  const reference = referenceInput.trim().toUpperCase();
+  const reference = normalizeReference(referenceInput);
   const phone = normalizePhone(phoneInput);
   const appointment = await db.appointment.findFirst({
     where: { reference, customer: { phoneE164: phone.e164 } },

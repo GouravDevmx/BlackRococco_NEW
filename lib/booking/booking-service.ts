@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { db } from "../db";
 import { appointmentInclude, publicAppointmentDto } from "../dto";
 import { AppError, isAppointmentOverlapError } from "../errors";
@@ -15,6 +16,14 @@ import { discountColumns, discountedPlan, discountTaken, findDiscount, isDiscoun
 import { assertHeldVisit, assertQuoteVersion, heldVisit } from "./quote";
 import { assertBookableVisitPlan, cleanupExpiredReservations, type VisitPlanRequestItem } from "./slot-policy";
 import type { VisitRef } from "./visit-match";
+
+/** Codes are short, so one in use is skipped (the database also refuses repeats). */
+async function freeReference(tx: Prisma.TransactionClient) {
+  for (;;) {
+    const reference = bookingReference();
+    if (!(await tx.appointment.findUnique({ where: { reference }, select: { id: true } }))) return reference;
+  }
+}
 
 /** "Paquete Manos y pies + Retiro de gel": a bundle is named once, other services by name. */
 function visitName(items: { service: { name: string }; bundleId: string | null; bundleName: string | null; extras?: { name: string }[] }[]) {
@@ -131,7 +140,7 @@ export async function createBooking(input: CreateBookingInput) {
       const primary = plan.items[0];
       const appointment = await tx.appointment.create({
         data: {
-          reference: bookingReference(),
+          reference: await freeReference(tx),
           idempotencyKey: input.idempotencyKey,
           language: input.language === "en" ? "en" : "es",
           managementTokenHash,

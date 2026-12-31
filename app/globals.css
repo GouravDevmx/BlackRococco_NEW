@@ -3180,3 +3180,88 @@ body:has(> .site) { background: #f5efe0; }
   .hm-cats { gap: 7px; margin-top: 16px; }
   .hm-cats a { gap: 5px; padding: 0 11px 0 8px; font-size: 0.86rem; }
 }
+
+/* ==========================================================================
+   1.28 (GS, 31 Dec): easier to read, easier to book.
+   Prices, times and dates use the plain typeface (in the display one a 5 looked like a 3);
+   headings keep the display typeface with thicker strokes; nothing a client reads is under 14 px.
+   ========================================================================== */
+.site :is(h1, h2) { font-variation-settings: "opsz" 24; }
+.site h3 { font-variation-settings: "opsz" 11; }
+.site :is(.hm20-pillars h3, .hm20-step-list h3) { font-weight: 600; }
+.site :is(
+  .sm-price strong, .sv-line strong, .pr-price strong, .hm-menu-price, .gd-related strong, .sd-facts strong, .sd-bar strong,
+  .time-grid .visit-plan-option strong, .bk-days button strong, .bk-review .total dd, .bk-bar-text .bk-bar-total,
+  .vs-total .appointment-price, .account-gifts strong
+) { font-family: var(--font-body); font-weight: 650; letter-spacing: -0.015em; font-variant-numeric: lining-nums tabular-nums; }
+.site .pr-price strong { font-size: 2.1rem; }
+.site :is(.sm-price strong, .sv-line strong) { font-size: 1.08rem; }
+.site .sm-name { font-family: var(--font-body); font-size: 1.04rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
+.site .time-grid .visit-plan-option strong { font-size: 1.05rem; }
+.site .bk-days button strong { font-size: 1.25rem; }
+.site .bk-review .total dd, .site .vs-total .appointment-price { font-size: 1.4rem; }
+.ho-text b, .hm20-highlights strong { font-weight: 700; font-variation-settings: "opsz" 11; }
+
+/* Sizes */
+.site :is(.sm-desc, .bk-pick-text > small, .vs-how, .hm20-pillars p) { font-size: 0.94rem; }
+.site :is(
+  .ho-text small, .sm-meta, .sm-book, .sv-more, .sv-book, .bk-info, .pr-best, .hm-visit-list dt, .footer-heading, .hm20-highlights li,
+  .hm20-highlights a > span, .hm20-highlights li.has-value > span, .hm-live, .bk-extra-text small, .bk-extra-cost, .bk-extras legend, .bk-nudge, .bk-bar-note, .booking-promises,
+  .field-hint, .bk-policy-line, .hold-banner, .bk-review dt small, .fine-print, .bk-period h3, .button.small, .button.small.footer-cta, .sv-meta
+) { font-size: 0.9rem; line-height: 1.45; }
+.site .bk-extra-text { font-size: 0.98rem; }
+.site .footer-bottom, .site .footer-bottom span { color: #bdb6ad; font-size: 0.875rem; }
+.site :is(.bk-days button small, .bk-day-more small, .time-grid .visit-plan-option small, .bk-day-full) { font-size: 0.82rem; }
+.site .bk-day-full { font-size: 0.78rem; line-height: 10px; }
+.site .bk-day-more strong { font-size: 0.9rem; }
+.site .time-grid .visit-plan-option small { color: #4d463b; }
+.site .bk-days button.day-full:not([aria-pressed="true"]), .site .bk-days button.day-closed:not([aria-pressed="true"]) { color: #5d564f; }
+.site .wordmark small { font-size: 0.64rem; }
+.site .field-grid > label, .site .form-stack > label { font-size: 0.98rem; font-weight: 600; }
+.site .status { font-size: 0.82rem; letter-spacing: 0; text-transform: none; }
+
+/* Booking: numbered steps */
+.bk-steps.numbered { counter-reset: step; }
+.bk-steps.numbered li { counter-increment: step; padding-bottom: 10px; font-size: 0.95rem; }
+.bk-steps.numbered li > * { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; }
+.bk-steps.numbered li > *::before { content: counter(step); display: grid; flex: none; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line-strong); border-radius: 50%; font-size: 0.85rem; font-weight: 600; text-decoration: none; }
+.bk-steps.numbered li[aria-current="step"] { box-shadow: inset 0 -3px 0 var(--gold); }
+.bk-steps.numbered li[aria-current="step"] > *::before { border-color: var(--ink); background: var(--ink); color: #fff; }
+.bk-steps.numbered li.done > *::before { content: "✓"; border-color: var(--gold); background: var(--gold); color: #000; }
+
+/* Extras: a plain white card under the service */
+.site .bk-item .bk-extras { padding: 12px 14px 6px; border: 1px solid var(--line); border-radius: 14px; background: #fffefa; }
+.site .bk-item .bk-extras legend { color: var(--ink); font-size: 0.95rem; }
+.bk-extra-cost { color: var(--ink); }
+.bk-nudge { border-radius: 12px; }
+@media (max-width: 899px) {
+  .bk-bar:not(.on-time) .bk-bar-text { width: 100%; }
+  .bk-bar:not(.on-time) .bk-bar-text .bk-bar-total { margin-left: auto; font-size: 1.15rem; }
+  .bk-bar:not(.on-time) .bk-bar-actions { width: 100%; margin: 0; }
+  .bk-bar:not(.on-time) .bk-bar-actions .button { flex: 1; }
+  .bk-day-more { box-shadow: -14px 0 14px var(--paper); }
+}
+
+/* Confirmation: the code, what is left to do, then the visit */
+.vs-code { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 14px; padding: 14px 16px; border: 1px solid var(--gold); border-radius: 14px; background: #fbf5e4; }
+.vs-code p { display: grid; gap: 2px; margin: 0; }
+.vs-code span { color: var(--charcoal); font-size: 0.92rem; }
+.vs-code strong { color: var(--ink); font-size: clamp(1.05rem, 5vw, 1.6rem); font-weight: 700; letter-spacing: 0.04em; line-height: 1.2; overflow-wrap: anywhere; }
+.vs-code small { grid-column: 1 / -1; color: var(--charcoal); font-size: 0.9rem; }
+.success-banner + .visit-summary .vs-when .status { display: none; }
+.site .visit-summary .payment-due { padding: 16px; border: 1px solid var(--line-strong); border-radius: 14px; background: #fffefa; color: var(--ink); }
+.site .visit-summary .payment-due > strong { font-size: 1.08rem; line-height: 1.35; }
+.site .visit-summary .payment-due .button { justify-self: stretch; margin-top: 8px; font-size: 1rem; }
+.site .success-banner.pending p { color: var(--charcoal); }
+.site .success-banner strong { font-size: 1.08rem; }
+.site .vs-time { color: var(--ink); font-size: 1.1rem; font-weight: 600; }
+.vs-total small { display: block; color: var(--muted); font-size: 0.9rem; font-weight: 400; }
+@media (min-width: 640px) { .site .visit-summary .payment-due .button { justify-self: start; } }
+.site .vs-day, .site .bk-review .summary-when { font-family: var(--font-body); font-size: 1.3rem; font-weight: 650; letter-spacing: -0.015em; line-height: 1.25; }
+.site .vs-when { margin-top: 6px; }
+.site .bk-pick-text > small { -webkit-line-clamp: 3; }
+.site .time-grid .visit-plan-option { padding-inline: 2px; }
+.site .time-grid .visit-plan-option small { font-size: 0.8rem; letter-spacing: -0.01em; white-space: normal; overflow: visible; }
+.site .bk-steps li.done button { text-decoration: none; }
+.site :is(.sm-flag, .bk-tag) { font-size: 0.8rem; }
+@media (max-width: 639px) { .site .hm20-highlights li.has-value > span, .site .hm20-highlights a > span { max-width: 11ch; font-size: 0.875rem; line-height: 1.25; } }

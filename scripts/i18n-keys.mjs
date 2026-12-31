@@ -18,7 +18,7 @@ function files(dir) {
 /** Texts shown through t() from a variable (labels in lists): listed here so they are checked too. */
 export const DYNAMIC_KEYS = [
   "Inicio", "Servicios", "Galería", "Mi cita", "Mi cuenta", "Lleno", "Cerrado", "Manos", "Pies", "Otra zona",
-  "Pendiente de depósito", "Confirmada", "Llegó al salón", "Servicio en curso", "Completada", "Cancelada", "No asistió",
+  "Falta el anticipo", "Confirmada", "Llegó al salón", "Servicio en curso", "Completada", "Cancelada", "No asistió",
   "Preparación meticulosa y un acabado pensado para durar.",
   "Cancelada por la clienta en línea",
 ];

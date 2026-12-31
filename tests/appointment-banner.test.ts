@@ -7,7 +7,7 @@ describe("appointment page headline for each state", () => {
   const title = (status: string, totalDepositCents = 0) => bannerFor({ status, totalDepositCents, salon }).title;
 
   it("only a pending booking is called not yet confirmed", () => {
-    expect(title("PENDING", 15000)).toBe("Reserva recibida · aún no confirmada");
+    expect(title("PENDING", 15000)).toBe("Falta tu anticipo para confirmar");
     for (const status of ["CONFIRMED", "CHECKED_IN", "IN_SERVICE", "COMPLETED", "CANCELLED", "NO_SHOW", "SOMETHING_NEW"]) {
       expect(title(status)).not.toMatch(/no confirmada|recibida/i);
     }

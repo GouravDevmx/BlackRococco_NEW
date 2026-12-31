@@ -57,6 +57,28 @@ function icsHref(appointment: PublicAppointment, lang: Lang) {
   return `data:text/calendar;charset=utf-8,${encodeURIComponent(lines.join("\r\n"))}`;
 }
 
+/** 1.28 (GS, 31 Dec): her code comes first, short and easy to copy, not in the last line. */
+function VisitCode({ reference, upcoming }: { reference: string; upcoming: boolean }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(reference);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2500);
+    } catch {
+      // Without clipboard access the code can still be read and selected.
+    }
+  }
+  return (
+    <div className="vs-code" data-testid="visit-code">
+      <p><span>{t("Tu código de cita")}</span><strong>{reference}</strong></p>
+      <button className="button secondary small" type="button" onClick={copy} aria-live="polite">{copied ? t("Copiado") : t("Copiar")}</button>
+      {upcoming ? <small>{t("Guárdalo: con él y tu teléfono puedes ver o cancelar tu cita.")}</small> : null}
+    </div>
+  );
+}
+
 export default function AppointmentDetails({
   appointment,
   cancelling,
@@ -135,6 +157,24 @@ export default function AppointmentDetails({
 
   return (
     <article className="appointment-card visit-summary" aria-live="polite">
+      <VisitCode reference={appointment.reference} upcoming={upcoming} />
+      {appointment.depositDue && !deadlinePassed ? (
+        <div className="notice notice-warm payment-due">
+          <strong>{t("Paga el anticipo de {amount} para confirmar tu cita", { amount: salonMoney(appointment.totalDepositCents) })}</strong>
+          <p>{appointment.paymentDueAt ? <>{t("Antes del")} <b>{shortFormatter.format(new Date(appointment.paymentDueAt))}</b>{t("; si no llega, el horario se libera.")}</> : t("Pregúntanos hasta cuándo puedes pagarlo.")}</p>
+          <p className="vs-how">{appointment.manualPaymentInstructions || t("El estudio te enviará los datos para pagarlo.")}</p>
+          {paymentContact.kind !== "none"
+            ? <a className="button full" href={paymentContact.href} target="_blank" rel="noreferrer">{paymentContact.kind === "whatsapp" ? t("Pedir los datos por WhatsApp") : t("Llamar al estudio")}</a>
+            : null}
+        </div>
+      ) : null}
+      {deadlinePassed ? (
+        <div className="notice payment-expired">
+          <strong>{t("El plazo para pagar el anticipo terminó.")}</strong>
+          <p>{t("Si ya pagaste, comunícate con el estudio con tu código. Si no, el horario se libera y puedes reservar otro.")}</p>
+          <p><a className="text-link" href={lp("/booking")}>{t("Reservar otro horario")}</a></p>
+        </div>
+      ) : null}
       <header className="vs-when">
         <span className={`status status-${appointment.status.toLowerCase()}`}>
           {appointmentStatusLabels[appointment.status] ? t(appointmentStatusLabels[appointment.status]) : appointment.status}
@@ -152,25 +192,8 @@ export default function AppointmentDetails({
         ))}
       </ul>
       {appointment.discount ? <p className="vs-discount" data-testid="visit-discount"><span>{lang === "en" ? appointment.discount.labelEn : appointment.discount.label}</span><span>−{salonMoney(appointment.discount.cents)}</span></p> : null}
-      <p className="vs-total"><span>{t("Total")}</span><strong className="appointment-price">{salonMoney(netPrice)}</strong></p>
+      <p className="vs-total"><span>{t("Total")}{upcoming ? <small>{t("lo pagas en el salón")}</small> : null}</span><strong className="appointment-price">{salonMoney(netPrice)}</strong></p>
 
-      {appointment.depositDue && !deadlinePassed ? (
-        <div className="notice notice-warm payment-due">
-          <strong>{t("Paga el anticipo de {amount} para confirmar tu cita", { amount: salonMoney(appointment.totalDepositCents) })}</strong>
-          <p>{appointment.paymentDueAt ? <>{t("Antes del")} <b>{shortFormatter.format(new Date(appointment.paymentDueAt))}</b>{t("; si no llega, el horario se libera.")}</> : t("Pregúntanos hasta cuándo puedes pagarlo.")}{netPrice > 0 ? ` ${t("En el salón pagas el total, {amount}.", { amount: salonMoney(netPrice) })}` : ""}</p>
-          <p className="vs-how">{appointment.manualPaymentInstructions || t("El estudio te enviará los datos para pagarlo.")}</p>
-          {paymentContact.kind !== "none"
-            ? <a className="button small" href={paymentContact.href} target="_blank" rel="noreferrer">{paymentContact.kind === "whatsapp" ? t("Pedir los datos por WhatsApp") : t("Llamar al estudio")}</a>
-            : null}
-        </div>
-      ) : null}
-      {deadlinePassed ? (
-        <div className="notice payment-expired">
-          <strong>{t("El plazo para pagar el anticipo terminó.")}</strong>
-          <p>{t("Si ya pagaste, comunícate con el estudio con tu referencia. Si no, el horario se libera y puedes reservar otro.")}</p>
-          <p><a className="text-link" href={lp("/booking")}>{t("Reservar otro horario")}</a></p>
-        </div>
-      ) : null}
       {atOrBeforeVisit && appointment.paymentStatus === "PAID" ? (
         <p className="vs-paid">{t("Anticipo recibido: {amount}", { amount: salonMoney(appointment.totalDepositCents) })}{netPrice > 0 ? ` · ${t("en el salón pagas {amount}", { amount: salonMoney(netPrice) })}` : ""}</p>
       ) : null}
@@ -227,7 +250,6 @@ export default function AppointmentDetails({
           <ReviewForm googleWriteUrl={appointment.googleReviewsUrl ? googleWriteFor(appointment.googleReviewsUrl) : null} access={reviewAccess} defaultName={appointment.customer.name.split(/\s+/)[0] ?? ""} startOpen />
         </section>
       ) : null}
-      <p className="fine-print reference">{t("Referencia:")} <strong>{appointment.reference}</strong></p>
     </article>
   );
 }

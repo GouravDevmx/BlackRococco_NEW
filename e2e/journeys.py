@@ -578,7 +578,7 @@ def main():
             button.click()
             guest.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
             state["manage_url"] = guest.url
-            expect(guest.locator('[data-testid="status-banner"]')).to_contain_text("Reserva recibida · aún no confirmada", timeout=15000)
+            expect(guest.locator('[data-testid="status-banner"]')).to_contain_text("Falta tu anticipo para confirmar", timeout=15000)
             expect(guest.locator(".payment-due")).to_contain_text("anticipo de $300")
             expect(guest.locator(".appointment-price")).to_contain_text("$1,000.50")
             expect(guest.locator(".vs-time")).to_contain_text(state["guest_clock"])
@@ -1596,7 +1596,7 @@ def main():
             page.get_by_label("Phone").fill("33 5555 7788")
             page.get_by_role("button", name="Book my appointment").click()
             page.wait_for_url(re.compile(r"/en/appointment/manage"), timeout=20000)
-            expect(page.get_by_test_id("status-banner")).to_contain_text(re.compile(r"Appointment confirmed|Booking received"), timeout=15000)
+            expect(page.get_by_test_id("status-banner")).to_contain_text(re.compile(r"Appointment confirmed|Pay your deposit to confirm"), timeout=15000)
             expect(page.get_by_test_id("visit-lines")).to_contain_text("Spa pedicure")
             assert sql("select a.language from \"Appointment\" a join \"Customer\" c on c.id = a.\"customerId\" where c.\"phoneE164\" = '+523355557788'") == "en"
             message = sql("select n.message from \"NotificationOutbox\" n join \"Appointment\" a on a.id = n.\"appointmentId\" join \"Customer\" c on c.id = a.\"customerId\" where c.\"phoneE164\" = '+523355557788' order by n.\"createdAt\" limit 1")

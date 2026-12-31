@@ -68,7 +68,7 @@ export type PublicAppointment = {
 };
 
 export const appointmentStatusLabels: Record<string, string> = {
-  PENDING: "Pendiente de depósito",
+  PENDING: "Falta el anticipo",
   CONFIRMED: "Confirmada",
   CHECKED_IN: "Llegó al salón",
   IN_SERVICE: "Servicio en curso",
@@ -78,7 +78,7 @@ export const appointmentStatusLabels: Record<string, string> = {
 };
 
 export const paymentStatusLabels: Record<string, string> = {
-  NOT_REQUIRED: "No requiere depósito",
+  NOT_REQUIRED: "No requiere anticipo",
   PENDING: "Depósito pendiente",
   PAID: "Depósito pagado",
   FAILED: "Pago no completado",

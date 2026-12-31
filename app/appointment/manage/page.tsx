@@ -15,7 +15,7 @@ export default async function ManageAppointmentPage() {
       {/* 1.16: a slim heading, so the visit summary starts on the first screen. */}
       <section className="page-hero compact-hero slim-hero">
         <div className="container narrow">
-          <h1>{tr(lang, "Te esperamos")}</h1>
+          <h1>{tr(lang, "Tu cita")}</h1>
         </div>
       </section>
       <div className="container section manage-section"><AppointmentManager /></div>

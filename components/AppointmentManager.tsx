@@ -32,13 +32,13 @@ export function bannerFor(appointment: Pick<PublicAppointment, "status" | "total
   const t = (es: string, vars?: Record<string, string | number>) => tr(lang, es, vars);
   switch (appointment.status) {
     case "CONFIRMED":
-      return { title: t("Cita confirmada"), message: t("Guarda esta página o tu referencia para consultar cambios.") };
+      return { title: t("Cita confirmada"), message: t("Guarda esta página o tu código para consultar cambios.") };
     case "CHECKED_IN":
       return { title: t("Ya estás en el salón"), message: t("Registramos tu llegada. Tu especialista te atenderá en unos momentos.") };
     case "IN_SERVICE":
       return { title: t("Tu servicio está en curso"), message: t("Disfruta tu visita. Al terminar verás aquí el resumen.") };
     case "COMPLETED":
-      return { title: t("Servicio completado"), message: t("Gracias por visitarnos. Tu referencia permanece disponible aquí.") };
+      return { title: t("Servicio completado"), message: t("Gracias por visitarnos. Tu código sigue disponible aquí.") };
     case "CANCELLED":
       return { title: t("Cita cancelada"), message: t("Cuando quieras, reserva otra fecha.") };
     case "NO_SHOW":
@@ -47,9 +47,9 @@ export function bannerFor(appointment: Pick<PublicAppointment, "status" | "total
       // The slot is held, but the visit is not confirmed until the deposit arrives.
       const deposit = formatMoney(appointment.totalDepositCents, appointment.salon.locale, appointment.salon.currency);
       return {
-        title: t("Reserva recibida · aún no confirmada"),
+        title: appointment.totalDepositCents > 0 ? t("Falta tu anticipo para confirmar") : t("Reserva recibida · aún no confirmada"),
         message: appointment.totalDepositCents > 0
-          ? t("Apartamos tu horario. Se confirma al recibir el anticipo de {amount}.", { amount: deposit })
+          ? t("Apartamos tu horario. Tu cita queda confirmada al recibir {amount}.", { amount: deposit })
           : t("Apartamos tu horario. Te avisaremos en cuanto el estudio la confirme."),
       };
     }
@@ -95,7 +95,7 @@ export default function AppointmentManager() {
     const credential = credentialFromFragment(storedCredential);
     if (!credential) {
       setLoading(false);
-      setError(tr(lang, "Este enlace no contiene una clave de acceso. Busca la cita con tu referencia y teléfono."));
+      setError(tr(lang, "Este enlace no contiene una clave de acceso. Busca la cita con tu código y teléfono."));
       return;
     }
 
@@ -193,7 +193,7 @@ export default function AppointmentManager() {
       ) : (
         <div className="empty-state tall">
           <h2>{t("No pudimos abrir la cita")}</h2>
-          <p>{t("Usa la referencia y el teléfono de la reserva para recuperar el acceso.")}</p>
+          <p>{t("Usa el código y el teléfono de la reserva para recuperar el acceso.")}</p>
           <a className="button" href={lp("/appointment")}>{t("Buscar mi cita")}</a>
         </div>
       )}
