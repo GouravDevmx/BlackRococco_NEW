@@ -2805,7 +2805,7 @@ body:has(> .site) { background: #f5efe0; }
 .hm23-light img.own { -webkit-mask: radial-gradient(62% 62% at 50% 45%, #000 45%, transparent 100%); mask: radial-gradient(62% 62% at 50% 45%, #000 45%, transparent 100%); }
 .hm23-hero .hm-hero-copy::before { content: ""; position: absolute; z-index: -1; inset: -90px -20px auto; height: 330px; background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.72) 34%, #000 78%); }
 .hm23-hero .hm20-hero-grid { z-index: 1; }
-@media (max-width: 899px) { .site .hm23-hero .hm20-hero-grid { padding-top: 0; } }
+@media (max-width: 899px) { .site .hm23-hero { background: #000; } .site .hm23-hero .hm20-hero-grid { padding-top: 0; } }
 @media (min-width: 900px) {
   .hm23-hero .hm20-hero-grid { display: grid; grid-template-columns: minmax(0, 640px); align-items: center; min-height: min(76vh, 700px); }
   .hm23-light { position: absolute; inset: 0 0 0 auto; width: min(64%, 1000px); margin: 0; }
