@@ -20,6 +20,7 @@ import { assertBookableVisitPlan, type VisitPlanRequestItem } from "./slot-polic
 import { partsAreContinuous } from "./visit-plan";
 import { fillWaitlistGaps } from "./waitlist";
 import { extrasChange, mergeExtras, storedExtras, withExtras, type ExtraSnapshot } from "./extras";
+import { repriced } from "./discounts";
 import { localToday } from "../timezone";
 import { paymentNote, setAnticipo, type AnticipoActor } from "./anticipo";
 
@@ -510,7 +511,7 @@ export async function rescheduleAppointment(input: {
         const changes = existingItems
           .map((before) => extrasChange(storedExtras(before.extras), plan.items.find((item) => item.service.id === before.serviceId)?.extras ?? []))
           .filter(Boolean);
-        const total = rows.reduce((sum, row) => sum + row.bookedPriceCents + row.extrasPriceCents, 0);
+        const { total, columns: discount, note: discountNote } = repriced(current, rows);
         if (changes.length) {
           await tx.payment.updateMany({ where: { appointmentId: current.id, status: "PENDING", amountCents: { gt: total } }, data: { amountCents: total } });
         }
@@ -524,9 +525,10 @@ export async function rescheduleAppointment(input: {
             bookedDurationMinutes: plan.visitDurationMinutes,
             ...(changes.length ? {
               bookedPriceCents: total,
+              ...discount,
               bookedDepositCents: Math.min(current.bookedDepositCents, total),
               bookedServiceName: bookedVisitName(rows),
-              statusHistory: { create: { fromStatus: current.status, toStatus: current.status, actorStaffId: input.actor.id, reason: `Extras: ${changes.join("; ")}.` } },
+              statusHistory: { create: { fromStatus: current.status, toStatus: current.status, actorStaffId: input.actor.id, reason: `Extras: ${changes.join("; ")}.${discountNote}` } },
             } : {}),
             items: {
               deleteMany: {},
@@ -609,7 +611,7 @@ export async function removeAppointmentItem(input: { appointmentId: string; item
     await tx.appointmentItem.delete({ where: { id: target.id } });
     const startAt = new Date(Math.min(...rest.map((item) => item.startAt.getTime())));
     const endAt = new Date(Math.max(...rest.map((item) => item.endAt.getTime())));
-    const total = rest.reduce((sum, item) => sum + item.bookedPriceCents + item.extrasPriceCents, 0);
+    const { total, columns: discount, note: discountNote } = repriced(current, rest);
     // A deposit not yet paid never asks for more than the visit now costs.
     await tx.payment.updateMany({ where: { appointmentId: current.id, status: "PENDING", amountCents: { gt: total } }, data: { amountCents: total } });
     const primary = rest[0];
@@ -621,6 +623,7 @@ export async function removeAppointmentItem(input: { appointmentId: string; item
         bookedServiceName: bookedVisitName(rest),
         bookedServiceCategory: primary.bookedServiceCategory,
         bookedPriceCents: total,
+        ...discount,
         bookedDepositCents: Math.min(current.bookedDepositCents, total),
         bookedDurationMinutes: Math.round((endAt.getTime() - startAt.getTime()) / 60_000),
         startAt,
@@ -630,7 +633,7 @@ export async function removeAppointmentItem(input: { appointmentId: string; item
             fromStatus: current.status,
             toStatus: current.status,
             actorStaffId: input.actor.id,
-            reason: `Se quitó ${withExtras(target.bookedServiceName, storedExtras(target.extras))} de la visita.`,
+            reason: `Se quitó ${withExtras(target.bookedServiceName, storedExtras(target.extras))} de la visita.${discountNote}`,
           },
         },
       },
@@ -839,7 +842,7 @@ export async function swapServiceAndMove(input: { appointmentId: string; itemId:
             extrasMinutes: item.extrasMinutes,
           };
         });
-        const total = rows.reduce((sum, row) => sum + row.bookedPriceCents + row.extrasPriceCents, 0);
+        const { total, columns: discount, note: discountNote } = repriced(current, rows);
         await tx.payment.updateMany({ where: { appointmentId: current.id, status: "PENDING", amountCents: { gt: total } }, data: { amountCents: total } });
         const primary = plan.items[0];
         return tx.appointment.update({
@@ -852,6 +855,7 @@ export async function swapServiceAndMove(input: { appointmentId: string; itemId:
             bookedDurationMinutes: plan.visitDurationMinutes,
             bookedServiceName: bookedVisitName(rows),
             bookedPriceCents: total,
+            ...discount,
             bookedDepositCents: Math.min(current.bookedDepositCents, total),
             items: { deleteMany: {}, create: rows },
             statusHistory: {
@@ -859,7 +863,7 @@ export async function swapServiceAndMove(input: { appointmentId: string; itemId:
                 fromStatus: current.status,
                 toStatus: current.status,
                 actorStaffId: input.actor.id,
-                reason: `Llegó tarde: ${target.bookedServiceName} cambió a ${to.name}.`,
+                reason: `Llegó tarde: ${target.bookedServiceName} cambió a ${to.name}.${discountNote}`,
               },
             },
           },

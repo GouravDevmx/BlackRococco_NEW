@@ -3,7 +3,7 @@
 import { useCallback, useState } from "react";
 import { brand } from "@/lib/brand";
 import { DEFAULT_HOME, type HomeContent, type SectionKey, type TextPair } from "@/lib/home-content";
-import { MAX_OFFERS, OFFER_KINDS, SHOWN_OFFERS, offerState, type Offer, type OfferKind, type OfferState } from "@/lib/offers";
+import { MAX_OFFERS, OFFER_KINDS, NO_OFFER_DISCOUNT, SHOWN_OFFERS, offerState, type Offer, type OfferKind, type OfferState } from "@/lib/offers";
 import { localToday } from "@/lib/timezone";
 import { useLoad } from "@/lib/use-load";
 import { userMessage } from "@/lib/user-message";
@@ -35,7 +35,7 @@ function newOffer(kind: OfferKind, today: string): Offer {
   };
   const [from, until] = dates[kind] ?? ["", ""];
   const id = Array.from(crypto.getRandomValues(new Uint8Array(5)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return { id, kind, active: true, value: { es: "", en: "" }, title: titles[kind], detail: { es: "", en: "" }, from, until, target: "booking" };
+  return { id, kind, active: true, value: { es: "", en: "" }, title: titles[kind], detail: { es: "", en: "" }, from, until, target: "booking", discount: { ...NO_OFFER_DISCOUNT, mode: "PERCENT", percent: 10, newClients: kind === "first" } };
 }
 
 type Slot = "hero" | "about";
@@ -52,6 +52,41 @@ const SECTION_LABELS: Record<SectionKey, string> = {
   faq: "Preguntas frecuentes",
   visit: "Visítanos (dirección y horario)",
 };
+
+/** 1.26: what an offer takes off, and for whom. "Solo aviso": nothing; it goes as a note on the visit. */
+function OfferRule({ offer, services, set }: { offer: Offer; services: { id: string; name: string }[]; set: (offer: Offer) => void }) {
+  const { discount } = offer;
+  const change = (part: Partial<Offer["discount"]>) => set({ ...offer, discount: { ...discount, ...part } });
+  const some = discount.serviceIds.length > 0;
+  const [picking, setPicking] = useState(some);
+  return (
+    <fieldset className="hp-pair hp-rule">
+      <legend>Descuento</legend>
+      <div className="cd-row">
+        <div className="segmented small" role="group" aria-label="Tipo de descuento">
+          <button type="button" aria-pressed={discount.mode === "PERCENT"} onClick={() => change({ mode: "PERCENT", percent: discount.percent || 10 })}>%</button>
+          <button type="button" aria-pressed={discount.mode === "FIXED"} onClick={() => change({ mode: "FIXED", amountCents: discount.amountCents || 10000 })}>Pesos</button>
+          <button type="button" aria-pressed={discount.mode === "NONE"} onClick={() => change({ mode: "NONE" })}>Solo aviso</button>
+        </div>
+        {discount.mode === "PERCENT" ? <label>Porcentaje<input type="number" min={1} max={100} step={1} value={discount.percent || ""} onChange={(event) => change({ percent: Math.min(100, Math.max(0, Math.round(Number(event.target.value)))) })} /></label> : null}
+        {discount.mode === "FIXED" ? <label>Pesos<input type="number" min={1} max={10000} step={1} value={discount.amountCents ? discount.amountCents / 100 : ""} onChange={(event) => change({ amountCents: Math.min(1_000_000, Math.max(0, Math.round(Number(event.target.value) * 100))) })} /></label> : null}
+      </div>
+      {discount.mode === "NONE" ? <p className="muted">No cambia el precio: queda como nota en la cita para que el equipo dé el regalo.</p> : (
+        <>
+          <label className="checkbox-row"><input type="checkbox" checked={discount.newClients} onChange={(event) => change({ newClients: event.target.checked })} /><span>Solo clientas nuevas (su número no tiene citas anteriores)</span></label>
+          <label className="checkbox-row"><input type="checkbox" checked={discount.bundles} onChange={(event) => change({ bundles: event.target.checked })} /><span>También en paquetes (ya tienen su propio ahorro)</span></label>
+          <label className="checkbox-row"><input type="checkbox" checked={picking} onChange={(event) => { setPicking(event.target.checked); if (!event.target.checked) change({ serviceIds: [] }); }} /><span>Solo en algunos servicios</span></label>
+          {picking ? (
+            <div className="cp-chips" role="group" aria-label="Servicios con descuento">
+              {services.map((service) => { const on = discount.serviceIds.includes(service.id); return <button type="button" key={service.id} aria-pressed={on} onClick={() => change({ serviceIds: on ? discount.serviceIds.filter((id) => id !== service.id) : [...discount.serviceIds, service.id] })}>{service.name}</button>; })}
+            </div>
+          ) : null}
+          {picking && !some ? <p className="muted">Elige al menos uno; si no, vale para todos.</p> : null}
+        </>
+      )}
+    </fieldset>
+  );
+}
 
 /** Spanish and English side by side; the English can stay empty (the Spanish shows instead). */
 function Pair({ label, value, max, rows, onChange, placeholder }: { label: string; value: TextPair; max: number; rows?: number; placeholder?: TextPair; onChange: (value: TextPair) => void }) {
@@ -105,6 +140,7 @@ export default function AdminHomePage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   // What an offer can lead to: the menu as it is today.
+  const [services, setServices] = useState<{ id: string; name: string }[]>([]);
   const [targets, setTargets] = useState<{ value: string; label: string }[]>([]);
 
   const load = useCallback(async () => {
@@ -118,6 +154,7 @@ export default function AdminHomePage() {
         adminApi<{ services: { id: string; name: string; active: boolean }[] }>("/api/admin/services").catch(() => ({ services: [] })),
         adminApi<{ bundles: { id: string; name: string; active: boolean }[] }>("/api/admin/bundles").catch(() => ({ bundles: [] })),
       ]);
+      setServices(menu.services.filter((item) => item.active));
       setTargets([
         ...packs.bundles.filter((item) => item.active).map((item) => ({ value: `bundle:${item.id}`, label: `Paquete: ${item.name}` })),
         ...menu.services.filter((item) => item.active).map((item) => ({ value: `service:${item.id}`, label: item.name })),
@@ -240,7 +277,7 @@ export default function AdminHomePage() {
 
         <details className="panel hp-group" id="ofertas" open={content.offers.length > 0 || undefined}>
           <summary><h3>Ofertas en la foto principal</h3><span>{live.length ? `${Math.min(live.length, SHOWN_OFFERS)} ${live.length === 1 ? "visible" : "visibles"} ahora` : "Navidad, Año Nuevo, primera cita…"}</span></summary>
-          <p className="muted">Se ven sobre la foto principal, arriba del título, solo si las agregas aquí. Cada una empieza y termina sola en sus fechas. Caben {SHOWN_OFFERS} a la vez: las primeras de la lista. La clienta la toca, reserva, y la oferta queda anotada en su cita para que la apliques al cobrar.</p>
+          <p className="muted">Se ven sobre la foto principal, arriba del título, solo si las agregas aquí. Cada una empieza y termina sola en sus fechas. Caben {SHOWN_OFFERS} a la vez: las primeras de la lista. El descuento se resta solo al reservar, una vez por clienta y solo si su cita cae en las fechas. No se suman: cada cita lleva el descuento que más le ahorra.</p>
           {content.offers.length ? (
             <ListEditor
               items={content.offers}
@@ -258,7 +295,8 @@ export default function AdminHomePage() {
                       <span className={`hp-offer-state ${waitingTurn ? "waiting" : state}`}>{waitingTurn ? "No cabe: súbela en la lista" : OFFER_STATES[state]}</span>
                       <label className="checkbox-row"><input type="checkbox" checked={offer.active} onChange={(event) => set({ ...offer, active: event.target.checked })} /><span>Mostrar</span></label>
                     </div>
-                    <Pair label="En grande (opcional)" max={14} value={offer.value} placeholder={{ es: "15 %", en: "15%" }} onChange={(value) => set({ ...offer, value })} />
+                    <OfferRule offer={offer} services={services} set={set} />
+                    {offer.discount.mode === "NONE" ? <Pair label="En grande (opcional)" max={14} value={offer.value} placeholder={{ es: "Gratis", en: "Free" }} onChange={(value) => set({ ...offer, value })} /> : null}
                     <Pair label="Título" max={44} value={offer.title} placeholder={{ es: "en tu primera cita", en: "off your first visit" }} onChange={(title) => set({ ...offer, title })} />
                     <Pair label="Condición (opcional)" max={90} value={offer.detail} placeholder={{ es: "En cualquier gelish, de lunes a miércoles", en: "On any gel manicure, Monday to Wednesday" }} onChange={(detail) => set({ ...offer, detail })} />
                     <div className="field-grid three-columns">

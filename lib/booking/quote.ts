@@ -2,11 +2,12 @@ import { createHmac } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { AppError } from "../errors";
 import { safeEqualText } from "../security";
+import type { AppliedDiscount } from "./discounts";
 import { assertBookableVisitPlan, type ValidatedVisitPlan } from "./slot-policy";
 import { sameVisit, type VisitRef } from "./visit-match";
 
 /** Bump when the pricing rules change, so totals shown under old rules cannot be booked. */
-const PRICING_RULES_VERSION = "2027-01-03";
+const PRICING_RULES_VERSION = "2027-01-08";
 
 /** What a client reviews before booking. Money in minor units (centavos). */
 export type BookingQuote = {
@@ -14,6 +15,8 @@ export type BookingQuote = {
   currency: string;
   totalCents: number;
   depositCents: number;
+  /** 1.26: the discount already taken off totalCents, as she reads it (null = none). */
+  discount: { cents: number; label: string; labelEn: string } | null;
   /** 1.17: what she pays at the salon: the whole total (the anticipo is not taken off). */
   balanceCents: number;
   /** Minutes the client will have, after booking, to pay the deposit. */
@@ -44,7 +47,7 @@ function signingKey() {
  * Opaque, verifiable reference for one total. It binds the held visit and the
  * amounts shown; if a price or deposit changes before booking, the booking is refused.
  */
-function quoteVersion(holdTokenHash: string, plan: ValidatedVisitPlan) {
+function quoteVersion(holdTokenHash: string, plan: ValidatedVisitPlan, applied: AppliedDiscount | null = null) {
   const canonical = JSON.stringify([
     PRICING_RULES_VERSION,
     holdTokenHash,
@@ -52,16 +55,19 @@ function quoteVersion(holdTokenHash: string, plan: ValidatedVisitPlan) {
     plan.settings.currency,
     plan.totalPriceCents,
     plan.totalDepositCents,
+    applied ? [applied.source, applied.customerDiscountId, applied.offerId, applied.period, applied.cents] : null,
   ]);
   return createHmac("sha256", signingKey()).update(`booking-quote:${canonical}`).digest("base64url");
 }
 
-export function quoteFor(holdTokenHash: string, plan: ValidatedVisitPlan, holdExpiresAt: Date): BookingQuote {
+/** `plan` already has the discount in its totals (discountedPlan). */
+export function quoteFor(holdTokenHash: string, plan: ValidatedVisitPlan, holdExpiresAt: Date, applied: AppliedDiscount | null = null): BookingQuote {
   return {
-    version: quoteVersion(holdTokenHash, plan),
+    version: quoteVersion(holdTokenHash, plan, applied),
     currency: plan.settings.currency,
     totalCents: plan.totalPriceCents,
     depositCents: plan.totalDepositCents,
+    discount: applied ? { cents: applied.cents, label: applied.rule.publicLabel.es, labelEn: applied.rule.publicLabel.en } : null,
     balanceCents: plan.totalPriceCents,
     paymentHoldMinutes: plan.settings.paymentHoldMinutes,
     holdExpiresAt: holdExpiresAt.toISOString(),
@@ -76,8 +82,8 @@ export function quoteFor(holdTokenHash: string, plan: ValidatedVisitPlan, holdEx
   };
 }
 
-export function assertQuoteVersion(accepted: string, holdTokenHash: string, plan: ValidatedVisitPlan) {
-  if (!safeEqualText(accepted, quoteVersion(holdTokenHash, plan))) {
+export function assertQuoteVersion(accepted: string, holdTokenHash: string, plan: ValidatedVisitPlan, applied: AppliedDiscount | null = null) {
+  if (!safeEqualText(accepted, quoteVersion(holdTokenHash, plan, applied))) {
     throw new AppError(
       "El total de tu visita cambió. Revisa el nuevo total antes de confirmar.",
       409,

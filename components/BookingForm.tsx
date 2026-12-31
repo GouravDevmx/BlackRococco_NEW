@@ -24,7 +24,7 @@ type Plan = {
   /** 1.12: how the parts fit, the time saved against one after the other, and whether it leaves a useless gap. */
   mode?: "together" | "staggered" | "sequential"; savedMinutes?: number; leavesGap?: boolean;
 };
-type Quote = { version: string; totalCents: number; depositCents: number; balanceCents: number; holdExpiresAt: string; items: VisitRef["items"] };
+type Quote = { discount?: { cents: number; label: string; labelEn: string } | null; version: string; totalCents: number; depositCents: number; balanceCents: number; holdExpiresAt: string; items: VisitRef["items"] };
 type ApiError = { error?: string; code?: string };
 type DayKind = "duo" | "sequential" | "open" | "full" | "closed";
 // 1.17.1 (GS, 28 Dec: booking on phones is confusing): a day either has times or it doesn't.
@@ -44,6 +44,16 @@ function remember(step: Step, how: "push" | "replace") {
 class ServerMessage extends Error {}
 // Answers that mean the held time is gone: send the client back to choose another.
 const SLOT_GONE_CODES = new Set(["HOLD_EXPIRED", "HOLD_MISMATCH", "SLOT_TAKEN", "SLOT_HELD", "PAST_SLOT"]);
+/** Why the offer she tapped is not in her total, in her words. */
+const REFUSALS: Record<string, string> = {
+  ENDED: "La oferta «{offer}» ya terminó.",
+  VISIT_DATE: "«{offer}» vale para citas dentro de sus fechas. Con otro día se aplica.",
+  SERVICES: "«{offer}» no aplica a los servicios que elegiste.",
+  NEW_CLIENTS: "«{offer}» es para la primera cita, y este número ya tiene citas con nosotros.",
+  USED: "Ya usaste «{offer}» en otra cita.",
+  NEEDS_PHONE: "Escribe tu teléfono para aplicar «{offer}».",
+  BETTER: "Aplicamos otro descuento que te ahorra más que «{offer}».",
+};
 const MAX_SERVICES = 6;
 const BUNDLES_TAB = "paquetes";
 /** The key of a visit line for its extras: the same service inside a bundle or alone are different lines. */
@@ -107,7 +117,7 @@ export default function BookingForm({
   /** The services booked most lately (real visits): marked "Lo más pedido". */
   popularIds?: string[];
   /** 1.25: the salon's offer she came with. */
-  offer?: { id: string; value: string; title: string; detail: string } | null;
+  offer?: { id: string; value: string; title: string; detail: string; priced: boolean } | null;
 }) {
   const services = useMemo(() => {
     const all = new Map<string, CatalogService & { categoryId: string; categoryOrder: number }>();
@@ -117,7 +127,9 @@ export default function BookingForm({
   const bundleById = useMemo(() => new Map(bundles.map((bundle) => [bundle.id, bundle])), [bundles]);
   const preselectedBundles = initialBundleIds.filter((id) => bundleById.has(id)).slice(0, 1);
   const preselected = initialServiceIds.filter((id) => services.has(id)).slice(0, MAX_SERVICES);
-  const [offerOn, setOfferOn] = useState(Boolean(gift));
+  // On by default: discounts apply by themselves. Off: she keeps hers for another visit.
+  const [offerOn, setOfferOn] = useState(true);
+  const [discounted, setDiscounted] = useState<{ key: string; quote: Quote; refusal: string | null } | null>(null);
   const [step, setStep] = useState<Step>("service");
   const [categoryId, setCategoryId] = useState(preselectedBundles.length ? BUNDLES_TAB : preselected[0] ? services.get(preselected[0])!.categoryId : categories[0]?.id ?? "");
   const [serviceIds, setServiceIds] = useState<string[]>(preselected);
@@ -230,6 +242,10 @@ export default function BookingForm({
   const together = parts.length > 1;
   const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) || null;
   const heldQuote = quote && selectedPlan && sameVisit(quote, visitOf(selectedPlan)) ? quote : null;
+  // 1.26: the same visit with her best discount taken off. `key` says which number, time and choice it is for.
+  const discountKey = heldQuote && offerOn ? `${heldToken}|${phone.replace(/\D/g, "").length >= 10 ? phone.replace(/\D/g, "").slice(-10) : ""}` : "";
+  const deal = discountKey && discounted?.key === discountKey ? discounted : null;
+  const shownQuote = deal?.quote ?? heldQuote;
   const holdSeconds = heldQuote ? Math.max(0, Math.ceil((new Date(heldQuote.holdExpiresAt).getTime() - clock) / 1000)) : 0;
   // Booking needs the full number (10 digits in Mexico): say so instead of a silent disabled button.
   const phoneDigits = phone.replace(/\D/g, "");
@@ -594,6 +610,27 @@ export default function BookingForm({
     }
   }
 
+  /** Asks the server for the total with her discount. null: nothing to ask, or superseded. */
+  const askDiscount = useCallback(async (key: string, signal?: AbortSignal) => {
+    const [holdToken, digits] = key.split("|");
+    const response = await fetch("/api/public/discounts", {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal, cache: "no-store",
+      body: JSON.stringify({ holdToken, phone: digits, offerId: gift?.id }),
+    });
+    const data = await responseJson<{ quote?: Quote; refusal?: string | null } & ApiError>(response);
+    if (!response.ok || !data.quote) throw Object.assign(new ServerMessage(data.error || t("No pudimos revisar tus descuentos.")), { code: data.code });
+    const answer = { key, quote: data.quote, refusal: data.refusal ?? null };
+    setDiscounted(answer);
+    return answer;
+  }, [gift?.id, t]);
+  useEffect(() => {
+    if (!discountKey) return;
+    const controller = new AbortController();
+    // The booking itself checks again, so a failed look-up here only means it is not shown yet.
+    const timer = window.setTimeout(() => { askDiscount(discountKey, controller.signal).catch(() => undefined); }, discountKey.endsWith("|") ? 0 : 350);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [discountKey, askDiscount]);
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!selectedPlan || !heldQuote || !heldToken) { showStep("time"); setError(t("Elige un horario antes de continuar.")); return; }
@@ -606,18 +643,21 @@ export default function BookingForm({
     }
     setSubmitting(true); setError(""); setNotice("");
     try {
+      // The total she accepts is the one with her discount: look it up now if it isn't here yet.
+      const accepted = discountKey ? (deal ?? (await askDiscount(discountKey))).quote : heldQuote;
       const response = await fetch("/api/public/appointments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name, phone, email, notes,
           offerId: gift && offerOn ? gift.id : undefined,
+          discount: offerOn ? "auto" : "none",
           idempotencyKey: idempotencyKey.current,
           managementToken: managementToken.current,
           holdToken: heldToken,
           expectedVisit: visitOf(selectedPlan),
           policyAccepted: true,
-          acceptedQuoteVersion: heldQuote.version,
+          acceptedQuoteVersion: accepted.version,
         }),
       });
       const data = await responseJson<{ managePath?: string } & ApiError>(response);
@@ -625,6 +665,7 @@ export default function BookingForm({
         // Nothing was booked: hold the same time again to show the new total.
         setNotice(t("El precio de tu visita cambió. Revisa el nuevo total y confirma de nuevo."));
         setSubmitting(false);
+        setDiscounted(null);
         await selectPlan(selectedPlan);
         return;
       }
@@ -638,6 +679,7 @@ export default function BookingForm({
       // Replace, so Back from the confirmation never returns to this filled-in form.
       window.location.replace(lp(data.managePath));
     } catch (reason) {
+      if (reason instanceof ServerMessage && SLOT_GONE_CODES.has((reason as { code?: string }).code ?? "")) { releaseHold(); clearSelection(); showStep("time"); }
       setError(userMessage(reason, t("No fue posible crear la cita."))); setSubmitting(false);
     }
   }
@@ -785,11 +827,10 @@ export default function BookingForm({
         ))}
       </ol>
 
-      {gift && offerOn ? (
+      {gift && step !== "details" ? (
         <div className="bk-gift" data-testid="booking-offer">
           <Icon name="gift" />
-          <p><strong>{gift.value ? `${gift.value} ` : ""}{gift.title}</strong><span>{gift.detail ? `${gift.detail}. ` : ""}{t("Se anota en tu cita y se aplica al pagar en el estudio. Estos precios aún no la incluyen.")}</span></p>
-          <button type="button" className="text-button" onClick={() => setOfferOn(false)}>{t("Quitar")}<span className="sr-only"> {t("la oferta")}</span></button>
+          <p><strong>{gift.value ? `${gift.value} ` : ""}{gift.title}</strong><span>{gift.detail ? `${gift.detail}. ` : ""}{gift.priced ? t("Se resta solo en tu total, antes de confirmar.") : t("Se anota en tu cita y te lo damos en el estudio.")}</span></p>
         </div>
       ) : null}
 
@@ -994,12 +1035,20 @@ export default function BookingForm({
                   {selectedPlan.items.flatMap((item) => extrasOf(item).map((extra) => (
                     <div key={`${item.position}-${extra.id}`} className="bk-review-extra" data-testid="summary-extra"><dt>+ {extra.name}<small>{extra.wholeVisit ? t("para tu visita") : t("con {name}", { name: item.serviceName })}{extra.durationMinutes ? `, ${minutes(extra.durationMinutes)}` : ""}</small></dt><dd>{extra.priceCents ? money(extra.priceCents) : t("Sin costo")}</dd></div>
                   )))}
-                  <div className="total"><dt>{t("Total")}<small>{t("lo pagas en el salón")}</small></dt><dd data-testid="final-total">{money(heldQuote.totalCents)}</dd></div>
-                  {heldQuote.depositCents > 0 ? (
-                    <div className="due-now"><dt>{t("Anticipo para confirmar")}</dt><dd data-testid="deposit-due">{money(heldQuote.depositCents)}</dd></div>
+                  {shownQuote!.discount ? (
+                    <div className="bk-discount" data-testid="summary-discount">
+                      <dt>{lang === "en" ? shownQuote!.discount.labelEn : shownQuote!.discount.label}<small><button type="button" className="text-button" onClick={() => setOfferOn(false)}>{t("Guardarlo para otra cita")}</button></small></dt>
+                      <dd>−{money(shownQuote!.discount.cents)}</dd>
+                    </div>
+                  ) : null}
+                  <div className="total"><dt>{t("Total")}<small>{t("lo pagas en el salón")}</small></dt><dd data-testid="final-total">{shownQuote!.discount ? <s>{money(heldQuote.totalCents)}</s> : null}{money(shownQuote!.totalCents)}</dd></div>
+                  {shownQuote!.depositCents > 0 ? (
+                    <div className="due-now"><dt>{t("Anticipo para confirmar")}</dt><dd data-testid="deposit-due">{money(shownQuote!.depositCents)}</dd></div>
                   ) : null}
                 </dl>
-                <p className="bk-quiet">{heldQuote.depositCents > 0
+                {!offerOn ? <p className="bk-quiet bk-deal-note">{t("Reservas sin descuento.")} <button type="button" className="text-button" onClick={() => setOfferOn(true)}>{t("Usar mi descuento")}</button></p> : null}
+                {offerOn && gift?.priced && deal?.refusal && REFUSALS[deal.refusal] ? <p className="bk-quiet bk-deal-note" role="status" data-testid="offer-refusal">{t(REFUSALS[deal.refusal], { offer: `${gift.value} ${gift.title}` })}</p> : null}
+                <p className="bk-quiet">{shownQuote!.depositCents > 0
                   ? t("Se confirma al recibir el anticipo; tienes {n} min para enviarlo.", { n: settings.paymentHoldMinutes })
                   : t("Se confirma al reservar.")}</p>
               </section>

@@ -58,8 +58,8 @@ def step(name: str):
                 results.append((name, True, ""))
                 print(f"  PASS  {name}")
             except Exception as error:  # noqa: BLE001 - report every failure and keep going
-                results.append((name, False, str(error).splitlines()[0][:220]))
-                print(f"  FAIL  {name}\n        {str(error).splitlines()[0][:220]}")
+                results.append((name, False, (str(error).splitlines() or [repr(error)])[0][:220]))
+                print(f"  FAIL  {name}\n        {(str(error).splitlines() or [repr(error)])[0][:220]}")
                 if os.environ.get("E2E_VERBOSE"): print("\n".join(str(error).splitlines()[1:14]))
         return run
     return wrap
@@ -1609,7 +1609,7 @@ def main():
             ctx.close()
         _()
 
-        @step("1.25: the hero nail opens and closes by itself, with a pause button; an offer added in Página de inicio shows on the photo, travels with the booking as a note, and disappears when it is turned off")
+        @step("1.25: the hero nail opens and closes by itself, with a pause button; an offer added in Página de inicio shows on the photo, takes 10 % off a new client's total by itself, and disappears when it is turned off")
         def _():
             sql('DELETE FROM "RateLimitBucket"')
             ctx = browser.new_context(**phone)
@@ -1632,7 +1632,9 @@ def main():
             open_group("Ofertas en la foto principal")
             owner.locator(".hp-offer-add").get_by_role("button", name="Primera cita").click()
             row = owner.locator("#ofertas .hp-item").last
-            row.get_by_label("En grande (opcional) (español)").fill("10 %")
+            # 1.26: it starts as 10 % off for new clients only; the ticket says the real discount.
+            expect(row.get_by_label("Porcentaje")).to_have_value("10")
+            expect(row.get_by_label(re.compile("Solo clientas nuevas"))).to_be_checked()
             row.get_by_label("Condición (opcional) (español)").fill("Para clientas nuevas")
             row.get_by_label("Condición (opcional) (English)").fill("For new clients")
             expect(row.locator(".hp-offer-state")).to_have_text("Visible ahora")
@@ -1651,12 +1653,17 @@ def main():
             page.get_by_role("button", name=re.compile(r"^Elegir horario")).click()
             page.locator(".visit-plan-option").first.click()
             expect(page.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)
+            expect(page.get_by_test_id("offer-refusal")).to_contain_text("Escribe tu teléfono")
+            full = page.get_by_test_id("final-total").inner_text()
             page.get_by_label("Nombre completo").fill("Olga Oferta")
             page.get_by_label("Teléfono").fill("33 5555 9911")
+            expect(page.get_by_test_id("summary-discount")).to_contain_text("10 % en tu primera cita", timeout=15000)
+            expect(page.get_by_test_id("final-total")).not_to_have_text(full)
             page.get_by_role("button", name="Reservar mi cita").click()
             page.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
-            note = sql("select a.notes from \"Appointment\" a join \"Customer\" c on c.id = a.\"customerId\" where c.\"phoneE164\" = '+523355559911'")
-            assert note == "Oferta: 10 % en tu primera cita (Para clientas nuevas)", note
+            expect(page.get_by_test_id("visit-discount")).to_contain_text("10 % en tu primera cita", timeout=15000)
+            saved = sql("select a.\"discountLabel\" || '|' || (a.\"discountCents\" * 10 = a.\"bookedPriceCents\" + a.\"discountCents\") || '|' || coalesce(a.notes, '') from \"Appointment\" a join \"Customer\" c on c.id = a.\"customerId\" where c.\"phoneE164\" = '+523355559911'")
+            assert saved == "Oferta: 10 % en tu primera cita|true|", saved
 
             row.get_by_label("Mostrar").uncheck()
             expect(row.locator(".hp-offer-state")).to_have_text("Oculta")
@@ -1670,6 +1677,62 @@ def main():
             owner.get_by_role("button", name="Guardar página de inicio").click()
             expect(owner.locator(".alert.success")).to_have_text("Página de inicio guardada.", timeout=15000)
             ctx.close()
+        _()
+
+        @step("1.26: the owner gives a client 20 % for her next visit; it comes off by itself when she books, she can keep it for later, it shows as used, and taking it off the visit gives it back")
+        def _():
+            sql('DELETE FROM "RateLimitBucket"')
+            tab("Clientes")
+            owner.get_by_label("Buscar").fill("Olga Oferta")
+            owner.get_by_role("button", name="Buscar", exact=True).click()
+            owner.locator(".list-row", has_text="Olga Oferta").click()
+            gifts = owner.locator(".client-discounts")
+            gifts.get_by_role("button", name="+ Dar un descuento").click()
+            save = gifts.get_by_role("button", name="Dar descuento", exact=True)
+            expect(save).to_be_disabled()
+            gifts.get_by_label("Descuento", exact=True).fill("150")
+            expect(save).to_be_disabled()
+            gifts.get_by_label("Descuento", exact=True).fill("20")
+            gifts.get_by_role("button", name="Cumpleaños").click()
+            expect(save).to_be_disabled()  # a birthday needs its date
+            gifts.get_by_role("button", name="Próxima cita").click()
+            save.click()
+            expect(gifts.locator(".cd-list li").first).to_contain_text("20 % en su próxima cita", timeout=15000)
+            expect(gifts.locator(".cd-state").first).to_have_text("Disponible")
+            assert "wa.me/523355559911" in gifts.get_by_role("link", name="Avisarle por WhatsApp").get_attribute("href")
+            shot(owner, "61-client-discount")
+
+            ctx = browser.new_context(**phone)
+            page = ctx.new_page()
+            page.goto(f"{BASE}/booking")
+            page.locator(".bk-pick").first.click()
+            page.get_by_role("button", name=re.compile(r"^Elegir horario")).click()
+            page.locator(".visit-plan-option").first.click()
+            expect(page.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)
+            page.get_by_label("Nombre completo").fill("Olga Oferta")
+            page.get_by_label("Teléfono").fill("33 5555 9911")
+            deal = page.get_by_test_id("summary-discount")
+            expect(deal).to_contain_text("Tu descuento (20 %)", timeout=15000)
+            deal.get_by_role("button", name="Guardarlo para otra cita").click()
+            expect(deal).to_have_count(0)
+            page.get_by_role("button", name="Usar mi descuento").click()
+            expect(deal).to_be_visible(timeout=15000)
+            shot(page, "62-booking-discount")
+            page.get_by_role("button", name="Reservar mi cita").click()
+            page.wait_for_url(re.compile(r"/appointment/manage"), timeout=20000)
+            expect(page.get_by_test_id("visit-discount")).to_contain_text("Tu descuento (20 %)", timeout=15000)
+            ctx.close()
+
+            owner.locator(".list-row", has_text="Olga Oferta").click()
+            expect(owner.locator(".client-discounts .cd-state").first).to_have_text("En una cita", timeout=15000)
+            visit = "from \"Appointment\" a join \"Customer\" c on c.id = a.\"customerId\" where c.\"phoneE164\" = '+523355559911' and a.\"discountLabel\" like 'Descuento de regalo%'"
+            assert sql(f"select a.\"discountCents\" * 5 = a.\"bookedPriceCents\" + a.\"discountCents\" {visit}") == "t"
+            # Taking it off from the salon's side charges the full price and gives her discount back.
+            visit_id = sql(f"select a.id {visit}")
+            done = owner.evaluate("""async (id) => (await fetch('/api/admin/appointments/discount', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appointmentId: id, action: 'remove' }) })).status""", visit_id)
+            assert done == 200, done
+            owner.locator(".list-row", has_text="Olga Oferta").click()
+            expect(owner.locator(".client-discounts .cd-state").first).to_have_text("Disponible", timeout=15000)
         _()
 
         slots_ctx.close()

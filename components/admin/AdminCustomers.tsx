@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { useLoad } from "@/lib/use-load";
+import ClientDiscounts from "./ClientDiscounts";
 import { adminApi, money, statusLabels } from "./api";
 import { userMessage } from "@/lib/user-message";
 
@@ -64,6 +65,8 @@ const json = (method: string, body: unknown) => ({ method, headers: { "Content-T
 export default function AdminCustomers({ locale, timezone, currency = "MXN", canPay = true }: { locale: string; timezone: string; currency?: string; canPay?: boolean }) {
   const [customers, setCustomers] = useState<CustomerListItem[]>([]);
   const [selected, setSelected] = useState<CustomerDetail | null>(null);
+  // Opening her again reads her discounts again: she may have booked meanwhile.
+  const [opened, setOpened] = useState(0);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
@@ -96,6 +99,7 @@ export default function AdminCustomers({ locale, timezone, currency = "MXN", can
     try {
       const data = await adminApi<{ customer: CustomerDetail }>(`/api/admin/customers?id=${encodeURIComponent(id)}`);
       setSelected(data.customer);
+      setOpened((count) => count + 1);
     } catch (reason) {
       setError(userMessage(reason, "No se pudo cargar el historial."));
     }
@@ -189,6 +193,8 @@ export default function AdminCustomers({ locale, timezone, currency = "MXN", can
                   </details>
                 ) : null}
               </section>
+
+              <ClientDiscounts key={`${selected.id}-${opened}`} customerId={selected.id} clientName={selected.name} phone={selected.phoneE164} locale={locale} currency={currency} timezone={timezone} canEdit={canPay} />
 
               <section className="customer-profile" aria-label="Perfil y estilo">
                 <div className="cp-head"><h4>Perfil y estilo</h4>{editing ? null : <button type="button" className="text-button" onClick={() => setEditing({ favoriteDrink: selected.favoriteDrink, nailShape: selected.nailShape, nailLength: selected.nailLength, favoriteColors: selected.favoriteColors, styleNotes: selected.styleNotes, allergies: selected.allergies, photoConsent: selected.photoConsent })}>Editar</button>}</div>

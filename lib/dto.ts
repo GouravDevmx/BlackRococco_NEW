@@ -1,4 +1,6 @@
 import { storedExtras } from "./booking/extras";
+import { storedRule } from "./booking/discounts";
+import { localToday } from "./timezone";
 import type { Prisma, Role, SalonSettings } from "@prisma/client";
 import { maskedPhone } from "./phone";
 import { allowedNextStatuses, canCustomerCancel } from "./status-policy";
@@ -11,6 +13,8 @@ export const appointmentInclude = {
   statusHistory: { orderBy: { createdAt: "desc" as const }, take: 20 },
   review: { select: { id: true } },
 } satisfies Prisma.AppointmentInclude;
+
+const DEFAULT_TIMEZONE = "America/Mexico_City";
 
 export type AppointmentRecord = Prisma.AppointmentGetPayload<{ include: typeof appointmentInclude }>;
 
@@ -66,6 +70,10 @@ export function publicAppointmentDto(appointment: AppointmentRecord, settings: S
     endAt: appointment.endAt.toISOString(),
     totalPriceCents: appointment.bookedPriceCents,
     totalDepositCents: appointment.bookedDepositCents,
+    /** 1.26: already taken off totalPriceCents. */
+    discount: appointment.discountCents > 0
+      ? { cents: appointment.discountCents, label: storedRule(appointment.discountRule)?.publicLabel.es ?? "Descuento", labelEn: storedRule(appointment.discountRule)?.publicLabel.en ?? "Discount" }
+      : null,
     /** 1.17: confirmed with the anticipo she already left (nothing to pay now). */
     coveredByAnticipo: appointment.coveredByAnticipo,
     /** The client still has to transfer the deposit, before paymentDueAt. */
@@ -100,7 +108,20 @@ export function publicAppointmentDto(appointment: AppointmentRecord, settings: S
   };
 }
 
-export function adminAppointmentDto(appointment: AppointmentRecord, viewer: { role: Role; technicianId?: string | null }) {
+/** The visit's discount for the team, with a flag when the visit was moved off the discount's days. */
+function staffDiscount(appointment: AppointmentRecord, timezone: string) {
+  if (appointment.discountCents <= 0) return null;
+  const rule = storedRule(appointment.discountRule);
+  const day = localToday(timezone, appointment.startAt);
+  return {
+    cents: appointment.discountCents,
+    source: appointment.discountSource,
+    label: appointment.discountLabel ?? "Descuento",
+    outOfDates: Boolean((rule?.from && day < rule.from) || (rule?.until && day > rule.until)),
+  };
+}
+
+export function adminAppointmentDto(appointment: AppointmentRecord, viewer: { role: Role; technicianId?: string | null }, timezone = DEFAULT_TIMEZONE) {
   const payment = appointment.payments[0] ?? null;
   const items = itemDtos(appointment, true);
   const nextStatuses = allowedNextStatuses(appointment.status, viewer.role).filter((status) =>
@@ -138,6 +159,7 @@ export function adminAppointmentDto(appointment: AppointmentRecord, viewer: { ro
       styleNotes: appointment.customer.styleNotes,
     },
     coveredByAnticipo: appointment.coveredByAnticipo,
+    discount: staffDiscount(appointment, timezone),
     service: { id: appointment.serviceId, ...serviceSummary(appointment) },
     technician: {
       id: appointment.technician.id,

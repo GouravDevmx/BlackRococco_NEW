@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { serviceLook, packageLook } from "../components/NailArt";
 import { homeContent } from "../lib/home-content";
-import { liveOffers, offerHref, offerNote, offerSchema, offerState, offerText, type Offer } from "../lib/offers";
+import { NO_OFFER_DISCOUNT, liveOffers, offerHref, offerNote, offerSchema, offerState, offerText, type Offer } from "../lib/offers";
 
-const offer = (change: Partial<Offer> = {}): Offer => ({ id: "abc123def", kind: "christmas", active: true, value: { es: "15 %", en: "" }, title: { es: "Navidad", en: "Christmas" }, detail: { es: "En gelish", en: "" }, from: "2026-12-01", until: "2026-12-25", target: "booking", ...change });
+const offer = (change: Partial<Offer> = {}): Offer => ({ id: "abc123def", kind: "christmas", active: true, value: { es: "15 %", en: "" }, title: { es: "Navidad", en: "Christmas" }, detail: { es: "En gelish", en: "" }, from: "2026-12-01", until: "2026-12-25", target: "booking", discount: NO_OFFER_DISCOUNT, ...change });
 const at = (iso: string) => new Date(iso);
 const ZONE = "America/Mexico_City";
 
@@ -31,6 +31,13 @@ describe("offers on the first screen", () => {
     expect(offerHref(offer(), "/booking")).toBe("/booking?oferta=abc123def");
     expect(offerHref(offer({ target: "bundle:xyz" }), "/en/booking")).toBe("/en/booking?paquete=xyz&oferta=abc123def");
     expect(offerNote(offer())).toBe("Oferta: 15 % Navidad (En gelish)");
+  });
+  it("writes the big words from the real discount, so the ticket can't promise something else", () => {
+    const priced = offer({ value: { es: "50 %", en: "50%" }, discount: { ...NO_OFFER_DISCOUNT, mode: "PERCENT", percent: 15 } });
+    expect(offerText(priced, "es").value).toBe("15 %");
+    expect(offerText(offer({ discount: { ...NO_OFFER_DISCOUNT, mode: "FIXED", amountCents: 10000 } }), "en").value).toBe("$100");
+    expect(offerSchema.safeParse(offer({ discount: { ...NO_OFFER_DISCOUNT, mode: "PERCENT", percent: 0 } })).success).toBe(false);
+    expect(offerSchema.safeParse({ ...offer(), discount: undefined }).data?.discount.mode).toBe("NONE");
   });
   it("refuses links to anywhere else", () => {
     expect(offerSchema.safeParse(offer({ target: "https://example.com" })).success).toBe(false);

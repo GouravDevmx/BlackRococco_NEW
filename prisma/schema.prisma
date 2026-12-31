@@ -387,6 +387,10 @@ model Customer {
   styleNotes        String?
   /// She agreed that her before/after photos may be used to improve the service.
   photoConsent      Boolean                 @default(false)
+  /// 1.26: a special date of hers (wedding, or whatever she celebrates), for an anniversary discount.
+  anniversaryMonth  Int?
+  anniversaryDay    Int?
+  discounts         CustomerDiscount[]
   appointments      Appointment[]
   anticipoEvents    CustomerAnticipoEvent[]
   visitPhotos       VisitPhoto[]
@@ -438,6 +442,18 @@ model Appointment {
   calendarSyncError     String?
   /// 1.20: the language she booked in (es or en); her messages use it.
   language              String                     @default("es")
+  /// 1.26: the one discount of this visit. bookedPriceCents is what she pays, already with it.
+  discountCents         Int                        @default(0)
+  /// CUSTOMER (attached to her profile), OFFER (Página de inicio) or MANUAL (typed on the visit).
+  discountSource        String?
+  discountLabel         String?
+  /// The rule as it was when applied, so a service taken out recalculates it (see lib/discount-rules.ts).
+  discountRule          Json?
+  customerDiscountId    String?
+  offerId               String?
+  /// The year of the birthday or anniversary it was used for; empty for a one-time discount.
+  discountPeriod        String                     @default("")
+  customerDiscount      CustomerDiscount?          @relation(fields: [customerDiscountId], references: [id], onDelete: SetNull)
   review                Review?
   customer              Customer                   @relation(fields: [customerId], references: [id])
   service               Service                    @relation(fields: [serviceId], references: [id])
@@ -456,6 +472,41 @@ model Appointment {
   @@index([startAt])
   @@index([customerId, startAt])
   @@index([status, paymentExpiresAt])
+  @@index([customerDiscountId])
+}
+
+/// 1.26 (GS, 31 Dec): a discount the salon attaches to one client: for her next visit, her
+/// birthday or her anniversary. Whether it was used comes from the visits that carry it: the
+/// database allows one visit per discount (and per year, for the yearly ones), cancelled ones aside.
+model CustomerDiscount {
+  id            String        @id @default(cuid())
+  customerId    String
+  /// NEXT_VISIT, BIRTHDAY or ANNIVERSARY
+  kind          String
+  /// PERCENT or FIXED
+  mode          String
+  percent       Int           @default(0)
+  amountCents   Int           @default(0)
+  /// BIRTHDAY / ANNIVERSARY: DAY (that day), WEEK (3 days before and after) or MONTH.
+  dateWindow    String        @default("DAY")
+  /// Only these services (empty = the whole visit), and whether it also applies to packages.
+  serviceIds    String[]      @default([])
+  bundles       Boolean       @default(true)
+  /// Visit dates it is good for (YYYY-MM-DD, salon time, both included); null = no limit.
+  validFrom     String?
+  validUntil    String?
+  note          String?
+  active        Boolean       @default(true)
+  createdById   String?
+  createdByName String
+  removedAt     DateTime?
+  removedByName String?
+  customer      Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  appointments  Appointment[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @default(now()) @updatedAt
+
+  @@index([customerId, active])
 }
 
 model AppointmentItem {

@@ -908,3 +908,13 @@ SET "homeContent" = COALESCE("homeContent", '{}'::jsonb) || '{"offers":[
   {"id":"samplexmas","kind":"christmas","active":true,"value":{"es":"Gratis","en":"Free"},"title":{"es":"diseño navideño","en":"Christmas nail art"},"detail":{"es":"Con tu manicura rusa","en":"With your Russian manicure"},"from":"2026-12-01","until":"2026-12-25","target":"booking"}
 ]}'::jsonb
 WHERE "id" = 'primary' AND NOT (COALESCE("homeContent", '{}'::jsonb) ? 'offers');
+
+-- 1.26: the sample offers now take off a real amount (only the untouched samples of 1.25).
+UPDATE "SalonSettings"
+SET "homeContent" = jsonb_set(jsonb_set("homeContent", '{offers,0,discount}', jsonb_build_object(
+      'mode', 'PERCENT', 'percent', 15, 'amountCents', 0, 'bundles', false, 'newClients', false,
+      'serviceIds', COALESCE((SELECT jsonb_agg("id") FROM "Service" WHERE "name" ILIKE '%gelish%' AND "active" AND "archivedAt" IS NULL), '[]'::jsonb))),
+    '{offers,1,discount}', '{"mode":"PERCENT","percent":10,"amountCents":0,"bundles":false,"newClients":true,"serviceIds":[]}'::jsonb)
+WHERE "id" = 'primary'
+  AND "homeContent"#>>'{offers,0,id}' = 'samplenewyear' AND NOT ("homeContent"#>'{offers,0}' ? 'discount')
+  AND "homeContent"#>>'{offers,1,id}' = 'samplefirst' AND NOT ("homeContent"#>'{offers,1}' ? 'discount');

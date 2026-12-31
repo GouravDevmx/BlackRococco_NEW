@@ -8,11 +8,15 @@ import { appointmentStatusLabels, type PublicAppointment } from "../appointment-
 
 export type PortalData = {
   customer: { name: string; phone: string; birthMonth: number | null; birthDay: number | null; allergies: string | null };
+  /** 1.26: hers to use; from/until: the visit days each one is good for. */
+  discounts?: { id: string; label: string; value: string; from: string | null; until: string | null }[];
   appointments: (PublicAppointment & { id: string })[];
 };
 
 const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+const giftDay = (value: string) => new Intl.DateTimeFormat("es-MX", { timeZone: "UTC", day: "numeric", month: "long" }).format(new Date(`${value}T12:00:00Z`));
 
 export default function CustomerProfile({
   data,
@@ -76,6 +80,17 @@ export default function CustomerProfile({
         <a className="button" href="/booking">Reservar una cita</a>
       </header>
       {error ? <p className="alert error" role="alert">{error}</p> : null}
+
+      {data.discounts?.length ? (
+        <section className="account-section" aria-label="Tus descuentos">
+          <h2>Tus descuentos</h2>
+          <ul className="account-gifts">
+            {data.discounts.map((item) => (
+              <li key={item.id}><strong>{item.value}</strong><div><b>{item.label}</b><span>{item.from && item.from === item.until ? `Para una cita el ${giftDay(item.from)}` : item.from && item.until ? `Para citas del ${giftDay(item.from)} al ${giftDay(item.until)}` : item.until ? `Para citas hasta el ${giftDay(item.until)}` : "En tu próxima cita"}. Se aplica solo al reservar.</span></div></li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="account-section">
         <h2>Próximas citas</h2>

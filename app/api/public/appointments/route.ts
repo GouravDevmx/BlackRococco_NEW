@@ -5,7 +5,7 @@ import { AppError } from "@/lib/errors";
 import { apiHandler, assertSameOrigin, jsonResponse, readJson } from "@/lib/http";
 import { enforceRateLimit, enforceTargetRateLimit } from "@/lib/rate-limit";
 import { homeContent } from "@/lib/home-content";
-import { liveOffers, offerNote } from "@/lib/offers";
+import { liveOffers, offerNote, offerRule } from "@/lib/offers";
 import { getSalonSettings } from "@/lib/settings";
 import { requestLang } from "@/lib/i18n/server";
 
@@ -15,6 +15,8 @@ const schema = z.object({
   email: z.union([z.string().trim().email(), z.literal(""), z.null()]).optional(),
   /** 1.25: the offer she came with; checked again here, and written for the team in the visit's note. */
   offerId: z.string().max(40).optional(),
+  /** 1.26: "auto" takes off her best discount; "none" (she keeps it for later) charges the full price. */
+  discount: z.enum(["auto", "none"]).default("none"),
   notes: z.union([z.string().trim().max(500), z.literal(""), z.null()]).optional(),
   idempotencyKey: z.string().uuid(),
   managementToken: z.string().min(32).max(200),
@@ -43,9 +45,10 @@ export async function POST(request: Request) {
     if (parsed.data.offerId) {
       const settings = await getSalonSettings();
       const offer = liveOffers(homeContent(settings.homeContent).offers, settings.timezone).find((item) => item.id === parsed.data.offerId);
-      if (offer) offerLine = offerNote(offer);
+      // An offer with a price rule is on the visit as its discount; only an announcement needs a note.
+      if (offer && !offerRule(offer)) offerLine = offerNote(offer);
     }
-    const result = await createBooking({ name, phone, email, notes: [offerLine, notes].filter(Boolean).join("\n") || null, idempotencyKey, managementToken, holdToken, acceptedQuoteVersion, expectedVisit, language: requestLang(request) });
+    const result = await createBooking({ name, phone, email, notes: [offerLine, notes].filter(Boolean).join("\n") || null, idempotencyKey, managementToken, holdToken, acceptedQuoteVersion, expectedVisit, language: requestLang(request), useDiscount: parsed.data.discount === "auto" });
     return jsonResponse(
       { ...result, managePath: `/appointment/manage#${encodeURIComponent(`m:${result.managementToken}`)}` },
       { status: result.created ? 201 : 200 },

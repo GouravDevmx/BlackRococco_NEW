@@ -2968,6 +2968,45 @@ body:has(> .site) { background: #f5efe0; }
   .svc-page > :is(.svc-faq, .gd-more, .hm-actions, [aria-labelledby="fotos"]) { grid-column: 1 / -1; }
 }
 
+/* 1.26: discounts. */
+.price-summary .bk-discount dt, .price-summary .bk-discount dd, .vs-discount { color: #1c5a34; font-weight: 600; }
+.bk-discount .text-button { min-height: 24px; padding: 0; font-size: 0.86rem; font-weight: 500; }
+.price-summary .total dd s, .nv-discount s { margin-right: 8px; margin-left: 8px; color: var(--muted); font-size: 0.8em; font-weight: 400; }
+.bk-deal-note .text-button { min-height: 24px; padding: 0; }
+.vs-discount { display: flex; justify-content: space-between; gap: 16px; margin: 0; padding: 4px 0; }
+.client-discounts { display: grid; gap: 10px; padding: 14px 0; border-top: 1px solid var(--line); }
+.client-discounts h4, .client-discounts p { margin: 0; }
+.cd-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.cd-row label { flex: 1 1 96px; }
+.cd-form select, .cd-form input:not([type="checkbox"]), .visit-discount input, .hp-rule .cd-row input { width: 100%; min-height: 42px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; font: inherit; font-weight: 400; }
+.cd-form label.checkbox-line { display: flex; flex-direction: row; align-items: center; gap: 9px; font-weight: 400; }
+.cd-form input[type="checkbox"] { width: 18px; height: 18px; min-height: 18px; margin: 0; padding: 0; }
+.cd-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.cd-list li { display: grid; gap: 3px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.cd-list li.cd-available, .cd-list li.cd-scheduled { border-color: var(--gold); }
+.cd-list li p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.cd-list small { color: var(--muted); font-size: 0.84rem; }
+.cd-state { margin-left: auto; padding: 2px 10px; border-radius: 999px; color: #57534e; background: #ece8e1; font-size: 0.78rem; font-weight: 600; }
+.cd-available .cd-state { color: #14532d; background: #dcf2e1; }
+.cd-scheduled .cd-state, .cd-booked .cd-state { color: #6b4a12; background: #fbf0d5; }
+.cd-list .cd-done { color: #14532d; font-size: 0.86rem; }
+.cd-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.cd-actions .text-button { padding-inline: 0; }
+.visit-discount { display: grid; gap: 6px; padding: 10px 0 0; }
+.visit-discount > p:first-child { display: flex; justify-content: space-between; gap: 12px; margin: 0; color: #1c5a34; font-weight: 600; }
+.nv-discount { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--gold); border-radius: 10px; background: #fff; }
+.nv-discount p { margin: 0; }
+.hp-rule .cd-row { grid-column: 1 / -1; }
+.hp-pair.hp-rule > label.checkbox-row { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; min-height: 32px; }
+.hp-pair.hp-rule > label.checkbox-row input { flex: none; width: 18px; height: 18px; min-height: 18px; margin: 0; }
+.hp-pair.hp-rule > label.checkbox-row span { font-size: 0.92rem; font-weight: 400; }
+.hp-rule .cd-row label { flex: 0 1 140px; }
+.hp-rule > .checkbox-row, .hp-rule > .cp-chips, .hp-rule > .muted { grid-column: 1 / -1; margin: 0; }
+.account-gifts { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.account-gifts li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 16px; padding: 14px 18px; border: 1px solid var(--gold); border-radius: 14px; background: #fbf3e3; }
+.account-gifts strong { color: var(--gold-text); font-family: var(--font-display); font-size: 1.7rem; font-weight: 500; white-space: nowrap; }
+.account-gifts div { display: grid; gap: 2px; }
+
 @supports not (container-type: size) { .hm23-shot { position: relative; top: 0; left: 0; width: 100%; } }
 
 /* 1.24: packages as dark, lit cards that stand out on the beige. */

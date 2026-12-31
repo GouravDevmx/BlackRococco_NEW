@@ -151,6 +151,7 @@ export default function AppointmentDetails({
           </li>
         ))}
       </ul>
+      {appointment.discount ? <p className="vs-discount" data-testid="visit-discount"><span>{lang === "en" ? appointment.discount.labelEn : appointment.discount.label}</span><span>−{salonMoney(appointment.discount.cents)}</span></p> : null}
       <p className="vs-total"><span>{t("Total")}</span><strong className="appointment-price">{salonMoney(netPrice)}</strong></p>
 
       {appointment.depositDue && !deadlinePassed ? (

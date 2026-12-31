@@ -179,6 +179,8 @@ export type AdminAppointment = {
   };
   /** 1.17: confirmed with the anticipo she already had. */
   coveredByAnticipo?: boolean;
+  /** 1.26: the one discount of the visit, already taken off the total. outOfDates: moved to a day it isn't good for. */
+  discount?: { cents: number; source: string | null; label: string; outOfDates: boolean } | null;
   service: AppointmentServiceSnapshot;
   technician: { id: string; name: string };
   items: AppointmentItem[];

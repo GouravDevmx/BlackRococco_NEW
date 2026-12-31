@@ -11,6 +11,7 @@ import { hashToken } from "../security";
 import { getSalonSettings } from "../settings";
 import { lockIdempotencyKey, withSerializableRetry } from "../transaction";
 import { bookingReference } from "../utils";
+import { discountColumns, discountedPlan, discountTaken, findDiscount, isDiscountTakenError, planLines } from "./discounts";
 import { assertHeldVisit, assertQuoteVersion, heldVisit } from "./quote";
 import { assertBookableVisitPlan, cleanupExpiredReservations, type VisitPlanRequestItem } from "./slot-policy";
 import type { VisitRef } from "./visit-match";
@@ -46,6 +47,8 @@ export type CreateBookingInput = {
   managementToken: string;
   /** 1.20: the language she booked in; her messages are written in it. */
   language?: "es" | "en";
+  /** 1.26: take off the best discount she has (her own or an offer). Without it, the full price. */
+  useDiscount?: boolean;
 } & (PublicVisit | StaffVisit);
 
 /**
@@ -97,7 +100,7 @@ export async function createBooking(input: CreateBookingInput) {
         requestedItems = input.items;
       }
 
-      const plan = await assertBookableVisitPlan(tx, {
+      const fullPlan = await assertBookableVisitPlan(tx, {
         items: requestedItems,
         ownHoldTokenHash: holdTokenHash,
         lock: true,
@@ -105,8 +108,13 @@ export async function createBooking(input: CreateBookingInput) {
         // A visit booked by staff (WhatsApp, walk-in) needs no minimum notice.
         staff: "createdByStaffId" in input,
       });
+      // 1.26: decided again here, inside the same transaction that books: what her page said may have changed.
+      const { applied } = input.useDiscount
+        ? await findDiscount(tx, { phoneE164: phone.e164, visitDate: fullPlan.localDate, lines: planLines(fullPlan), settings: fullPlan.settings, now })
+        : { applied: null };
+      const plan = discountedPlan(fullPlan, applied);
       // The total the client accepted must still be the total.
-      if ("holdToken" in input) assertQuoteVersion(input.acceptedQuoteVersion, holdTokenHash!, plan);
+      if ("holdToken" in input) assertQuoteVersion(input.acceptedQuoteVersion, holdTokenHash!, plan, applied);
 
       const customer = await tx.customer.upsert({
         where: { phoneE164: phone.e164 },
@@ -132,6 +140,7 @@ export async function createBooking(input: CreateBookingInput) {
           bookedServiceName: visitName(plan.items),
           bookedServiceCategory: [...new Set(plan.items.map((item) => item.categoryName))].join(" + "),
           bookedPriceCents: plan.totalPriceCents,
+          ...discountColumns(applied),
           bookedDurationMinutes: plan.visitDurationMinutes,
           bookedDepositCents: depositCents,
           technicianId: primary.technician.id,
@@ -184,6 +193,7 @@ export async function createBooking(input: CreateBookingInput) {
       return { appointmentId: appointment.id, created: true };
     });
   } catch (error) {
+    if (isDiscountTakenError(error)) throw discountTaken();
     if (isAppointmentOverlapError(error)) {
       throw new AppError("Ese horario acaba de ocuparse. Selecciona otro.", 409, "SLOT_TAKEN");
     }

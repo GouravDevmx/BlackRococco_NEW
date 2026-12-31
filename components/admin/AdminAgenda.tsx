@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLoad } from "@/lib/use-load";
 import { adminApi, money, paymentLabels, statusLabels } from "./api";
+import ClientDiscounts from "./ClientDiscounts";
+import VisitDiscount from "./VisitDiscount";
 import AdminClientCare from "./AdminClientCare";
 import VisitPhotos from "./VisitPhotos";
 import { AppointmentMessages } from "./AdminMessages";
@@ -715,7 +717,10 @@ export default function AdminAgenda({
               {bundleTotals(selected.items).map((bundle) => (
                 <p className="visit-bundle" key={bundle.name}><span>Paquete {bundle.name}</span><strong>{money(bundle.priceCents, locale, currency)}</strong></p>
               ))}
+              <VisitDiscount key={`discount-${selected.id}`} appointment={selected} locale={locale} currency={currency} canEdit={role !== "TECHNICIAN"}
+                onChanged={(appointment, notice) => { replace(appointment); showNotice(notice); }} />
             </section>
+            {role !== "TECHNICIAN" ? <ClientDiscounts key={`gift-${selected.customer.id}-${selected.updatedAt}`} customerId={selected.customer.id} clientName={selected.customer.name} phone={selected.customer.phoneE164} locale={locale} currency={currency} timezone={timezone} canEdit /> : null}
             {["PENDING", "CONFIRMED", "CHECKED_IN"].includes(selected.status) ? (
               <LateArrival key={`late-${selected.id}`} appointment={selected} locale={locale} timezone={timezone} currency={currency} known={[...calendarItems, ...appointments]}
                 onMoved={(appointment) => { replace(appointment); showNotice("Cita movida."); onMessagesChanged?.(); }}

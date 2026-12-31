@@ -145,7 +145,27 @@ export default function NewVisit({ services, technicians, today, timezone, local
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestKey]);
 
+  // 1.26: her best discount for this time, looked up once the number and the time are there.
+  const [useDiscount, setUseDiscount] = useState(true);
+  const [preview, setPreview] = useState<{ key: string; discount: { cents: number; label: string } | null; totalCents: number; depositCents: number } | null>(null);
   const plan = plans.find((item) => item.id === planId) ?? null;
+  const previewKey = canPay && plan && phone.replace(/\D/g, "").length >= 10 ? `${phone.replace(/\D/g, "")}|${plan.id}|${requestKey}` : "";
+  useEffect(() => {
+    if (!previewKey || !plan) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      adminApi<{ discount: { cents: number; label: string } | null; totalCents: number; depositCents: number }>("/api/admin/discounts", {
+        method: "PUT", signal: controller.signal, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, items: plan.items.map((item) => ({ position: item.position, serviceId: item.serviceId, technicianId: item.technicianId, startAt: item.startAt, extraIds: item.extraIds ?? [] })) }),
+      }).then((data) => setPreview({ key: previewKey, ...data })).catch(() => undefined); // the server applies it anyway when the visit is saved
+    }, 250);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+    // previewKey stands for the number, the time and the services.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewKey]);
+  const looked = preview?.key === previewKey && previewKey ? preview : null;
+  const discount = looked?.discount ?? null;
+  const depositAsked = plan ? (discount && useDiscount ? looked!.depositCents : plan.totalDepositCents) : 0;
   const depositRule = settings && settings.depositMode !== "NONE";
   const timeOf = (value: string) => new Intl.DateTimeFormat(locale, { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(new Date(value));
   const eligibleTechnicians = technicians.filter((technician) => technician.active && (!chosen.length || chosen.filter((service) => service.categoryId === firstCategory).every((service) => technician.services.some((item) => item.serviceId === service.id))));
@@ -168,6 +188,7 @@ export default function NewVisit({ services, technicians, today, timezone, local
           name, phone, notes,
           deposit: canPay && depositRule && !hasAnticipo ? deposit : "REQUEST",
           ...(deposit === "PAID" && !hasAnticipo ? { paymentMethod: method } : {}),
+          discount: useDiscount ? "auto" : "none",
         }),
       });
       let message: MessageItem | null = null;
@@ -316,15 +337,21 @@ export default function NewVisit({ services, technicians, today, timezone, local
           ) : null}
         </fieldset>
 
+        {plan && discount ? (
+          <div className="nv-discount" data-testid="nv-discount">
+            <label className="checkbox-line"><input type="checkbox" checked={useDiscount} onChange={(event) => setUseDiscount(event.target.checked)} /><span>{discount.label}: −{money(discount.cents, locale, currency)}</span></label>
+            <p>Total: <strong>{money(useDiscount ? looked!.totalCents : plan.totalPriceCents, locale, currency)}</strong>{useDiscount ? <s>{money(plan.totalPriceCents, locale, currency)}</s> : null}</p>
+          </div>
+        ) : null}
         {/* With the smart deposit a short visit with one specialist asks for nothing (NAIL-501). */}
-        {canPay && depositRule && hasAnticipo && (!plan || plan.totalDepositCents > 0) ? (
+        {canPay && depositRule && hasAnticipo && (!plan || depositAsked > 0) ? (
           <p className="notice anticipo-note" data-testid="nv-anticipo">Tiene su anticipo pagado: la cita queda confirmada al agendarla.</p>
         ) : null}
-        {canPay && depositRule && !hasAnticipo && (!plan || plan.totalDepositCents > 0) ? (
+        {canPay && depositRule && !hasAnticipo && (!plan || depositAsked > 0) ? (
           <fieldset className="nv-step">
             <legend>Anticipo</legend>
             <div className="nv-deposit">
-              <label className="checkbox-line"><input type="radio" name="deposit" checked={deposit === "REQUEST"} onChange={() => setDeposit("REQUEST")} /><span>Pedir anticipo{plan ? ` de ${money(plan.totalDepositCents, locale, currency)}` : ""} <small>(la cita espera el pago {settings?.paymentHoldMinutes} min)</small></span></label>
+              <label className="checkbox-line"><input type="radio" name="deposit" checked={deposit === "REQUEST"} onChange={() => setDeposit("REQUEST")} /><span>Pedir anticipo{plan ? ` de ${money(depositAsked, locale, currency)}` : ""} <small>(la cita espera el pago {settings?.paymentHoldMinutes} min)</small></span></label>
               <label className="checkbox-line"><input type="radio" name="deposit" checked={deposit === "PAID"} onChange={() => setDeposit("PAID")} /><span>Ya pagó el anticipo</span></label>
               {deposit === "PAID" ? (
                 <div className="segmented small" role="group" aria-label="Cómo pagó">

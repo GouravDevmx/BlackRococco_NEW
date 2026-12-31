@@ -23,6 +23,11 @@ export async function PATCH(request: Request) {
     const parsed = schema.safeParse(await readJson(request));
     if (!parsed.success) throw new AppError("Revisa los datos de tu perfil.", 400, "INVALID_PROFILE_INPUT");
     const { name, allergies, birthMonth, birthDay } = parsed.data;
+    // 1.26: with a birthday discount, the date is the studio's to change (it decides when it applies).
+    if (customer.birthMonth && (birthMonth !== customer.birthMonth || birthDay !== customer.birthDay)) {
+      const gift = await db.customerDiscount.count({ where: { customerId: customer.id, kind: "BIRTHDAY", active: true } });
+      if (gift) throw new AppError("Tu cumpleaños tiene un descuento: para cambiar la fecha, escríbenos.", 409, "BIRTHDAY_LOCKED");
+    }
     const updated = await db.customer.update({
       where: { id: customer.id },
       data: { name, allergies: allergies || null, birthMonth, birthDay },

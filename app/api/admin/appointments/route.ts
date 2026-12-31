@@ -48,6 +48,8 @@ const createSchema = z.object({
   /** REQUEST (default): the salon's deposit rule; WAIVE: no deposit for this visit; PAID: received now. */
   deposit: z.enum(["REQUEST", "WAIVE", "PAID"]).default("REQUEST"),
   paymentMethod: z.enum(["CASH", "CARD", "TRANSFER"]).optional(),
+  /** 1.26: "auto" (default) takes off her best discount; "none" charges the full price. */
+  discount: z.enum(["auto", "none"]).default("auto"),
 });
 
 export async function GET(request: Request) {
@@ -134,7 +136,7 @@ export async function POST(request: Request) {
         "FORBIDDEN",
       );
     }
-    const { deposit, paymentMethod, ...visit } = parsed.data;
+    const { deposit, paymentMethod, discount, ...visit } = parsed.data;
     if (deposit === "PAID" && !paymentMethod) throw new AppError("Indica cómo pagó el anticipo.", 400, "INVALID_BOOKING_INPUT");
     if (deposit !== "REQUEST" && !hasPermission(user.role, "payments:write")) {
       throw new AppError("Solo quien registra pagos puede quitar o marcar el anticipo.", 403, "FORBIDDEN");
@@ -145,6 +147,7 @@ export async function POST(request: Request) {
       managementToken: randomToken(32),
       createdByStaffId: user.id,
       waiveDeposit: deposit === "WAIVE",
+      useDiscount: discount === "auto",
     });
     // Paid on the spot or by transfer already: record it now, which confirms the visit.
     if (deposit === "PAID" && result.created && result.appointment.paymentStatus === "PENDING") {
