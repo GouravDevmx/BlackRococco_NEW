@@ -29,6 +29,14 @@ BOOK_BUTTON = re.compile("Reservar mi cita")
 results: list[tuple[str, bool, str]] = []
 
 
+def skip_extras(page):
+    """1.30: choosing a service may open the window with its extras; close it and go on."""
+    page.wait_for_timeout(250)
+    if page.locator(".bk-sheet[open]").count():
+        page.locator(".bk-sheet-foot button").click()
+        page.wait_for_timeout(250)
+
+
 def sql(query: str) -> str:
     return subprocess.run(["psql", DB_URL, "-At", "-c", query], check=True, capture_output=True, text=True).stdout.strip()
 
@@ -1429,7 +1437,7 @@ def main():
             page.close()
         _()
 
-        @step("Extras show right under the chosen service (no separate tab, not repeated on the time step): ticking them changes the total and the times before choosing the hora")
+        @step("Extras open in a small window when a service is chosen (one line under it opens it again, Back closes it): ticking them changes the total and the times before choosing the hora")
         def _():
             visit_day = next_weekday(4, after=11)
             ctx = browser.new_context(**phone)
@@ -1440,7 +1448,22 @@ def main():
             expect(page.get_by_test_id("visit-length")).to_have_text("1 h")
             expect(page.get_by_role("tab", name=re.compile("^Extras"))).to_have_count(0)  # GS: a separate tab gets missed
             row = page.locator(".bk-item", has_text="Manicure gel")
-            extras = row.locator("fieldset.bk-extras").first
+            sheet = page.locator(".bk-sheet")
+            # Arriving with the service already chosen opens nothing by itself; choosing it does.
+            expect(sheet).to_be_hidden()
+            expect(row.get_by_test_id("extras-line")).to_have_text("+ Agregar extras")
+            row.locator(".bk-pick").click()
+            row.locator(".bk-pick").click()
+            expect(sheet).to_be_visible()
+            sheet.get_by_role("button", name="Seguir sin extras").click()
+            expect(sheet).to_be_hidden()
+            row.get_by_test_id("extras-line").click()
+            page.wait_for_timeout(300)
+            page.go_back()  # the phone's Back closes the window and stays in the booking
+            expect(sheet).to_be_hidden()
+            expect(row.locator(".bk-pick")).to_have_attribute("aria-pressed", "true")
+            row.get_by_test_id("extras-line").click()
+            extras = sheet.locator("fieldset.bk-extras").first
             expect(extras.locator("legend")).to_have_text("Agrega a tu Manicure gel")
             expect(extras).to_contain_text("+$150, +30 min")
             extras.get_by_label(re.compile("Retiro de gel previo")).check()
@@ -1448,12 +1471,18 @@ def main():
             expect(page.get_by_test_id("visit-length")).to_have_text("1 h 30 min")
             expect(page.locator(".bk-bar")).to_contain_text("+ Retiro de gel previo")
             # The whole-visit extras sit under the first chosen service, in the same place.
-            visit = row.locator("fieldset.bk-extras", has_text="Para toda tu visita")
+            visit = sheet.locator("fieldset.bk-extras", has_text="Para toda tu visita")
             visit.get_by_label(re.compile("Bebida de cortesía")).check()
             expect(page.locator(".bk-bar")).to_contain_text("Bebida de cortesía")
             expect(bar_total).to_have_text("$600")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal scrolling with extras"
             shot(page, "14c-booking-extras")
+            sheet.get_by_role("button", name="Listo", exact=True).click()
+            expect(row.get_by_test_id("extras-line")).to_contain_text("+ Retiro de gel previo, + Bebida de cortesía")
+            # A long list of names in the bar never makes the page wider than the phone.
+            page.locator(".bk-bar-text strong").evaluate("(el) => { el.dataset.was = el.textContent; el.firstChild.data = 'Manicura rusa con gelish y diseño + Spa manos y pies con parafina + 3 extras'; }")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "a long selection widens the page"
+            page.locator(".bk-bar-text strong").evaluate("(el) => { el.firstChild.data = el.dataset.was; }")
             page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
             # 1.17.1: the extras are not repeated above the days; the bar keeps them in its count.
             expect(page.get_by_test_id("extras-card")).to_have_count(0)
@@ -1472,8 +1501,12 @@ def main():
                 return option
             def toggle_retiro(on: bool):
                 page.locator(".bk-bar").get_by_role("button", name="Cambiar").click()
-                box = page.locator(".bk-item", has_text="Manicure gel").locator("fieldset.bk-extras").first.get_by_label(re.compile("Retiro de gel previo"))
+                row.get_by_test_id("extras-line").click()
+                box = sheet.locator("fieldset.bk-extras").first.get_by_label(re.compile("Retiro de gel previo"))
                 box.check() if on else box.uncheck()
+                sheet.get_by_role("button", name="Listo", exact=True).click()
+                expect(sheet).to_be_hidden()
+                page.wait_for_timeout(200)
                 page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
             toggle_retiro(False)
             expect(bar_total).to_have_text("$450")
@@ -1650,6 +1683,7 @@ def main():
             expect(page).to_have_url(re.compile(r"/booking\?oferta="))
             expect(page.get_by_test_id("booking-offer")).to_contain_text("10 % en tu primera cita")
             page.locator(".bk-pick").first.click()
+            skip_extras(page)
             page.get_by_role("button", name=re.compile(r"^Elegir horario")).click()
             page.locator(".visit-plan-option").first.click()
             expect(page.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)
@@ -1706,6 +1740,7 @@ def main():
             page = ctx.new_page()
             page.goto(f"{BASE}/booking")
             page.locator(".bk-pick").first.click()
+            skip_extras(page)
             page.get_by_role("button", name=re.compile(r"^Elegir horario")).click()
             page.locator(".visit-plan-option").first.click()
             expect(page.get_by_role("heading", name="Tus datos")).to_be_visible(timeout=15000)

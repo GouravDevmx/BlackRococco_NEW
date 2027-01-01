@@ -184,6 +184,25 @@ export default function BookingForm({
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [booked, setBooked] = useState(false);
+  // 1.30 (GS, 1 Jan): the extras of what she just chose open in a small window, so the list stays short.
+  const [extrasFor, setExtrasFor] = useState<string | null>(null);
+  const extrasWindow = useRef<HTMLDialogElement>(null);
+  const extrasTitle = useRef<HTMLHeadingElement>(null);
+  const ownBack = useRef(false);
+  useEffect(() => {
+    const box = extrasWindow.current;
+    if (!extrasFor || !box || box.open) return;
+    box.showModal();
+    extrasTitle.current?.focus({ preventScroll: true });
+    document.body.style.overflow = "hidden";
+    // The phone's Back button closes the window, not the booking.
+    window.history.pushState({ ...(window.history.state ?? {}), bkExtras: true }, "");
+  }, [extrasFor]);
+  function extrasClosed() {
+    document.body.style.overflow = "";
+    setExtrasFor(null);
+    if (window.history.state?.bkExtras) { ownBack.current = true; window.history.back(); }
+  }
   const [lightbox, setLightbox] = useState<{ photos: CatalogPhoto[]; label: string; index: number } | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const managementToken = useRef("");
@@ -299,6 +318,8 @@ export default function BookingForm({
   useEffect(() => {
     remember("service", "replace");
     const onPop = (event: PopStateEvent) => {
+      if (ownBack.current) { ownBack.current = false; return; }
+      if (extrasWindow.current?.open) { extrasWindow.current.close(); return; }
       if (!/^(\/en)?\/booking$/.test(window.location.pathname)) return; // leaving the page: the router handles it
       const wanted = (event.state?.bkStep as Step | undefined) || "service";
       // Forward to "Tus datos" after her time was let go (going back to services lets it go):
@@ -533,7 +554,9 @@ export default function BookingForm({
     setError("");
     if (inBundle.has(id)) return;
     if (!serviceIds.includes(id) && lines.length >= MAX_SERVICES) { setError(t("Puedes reservar hasta {n} servicios en una visita.", { n: MAX_SERVICES })); return; }
+    const adding = !serviceIds.includes(id);
     setServiceIds((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
+    if (adding && (offeredWith(id).length || (!lines.length && visitWide.length))) setExtrasFor(id);
   }
 
   function toggleExtra(line: { serviceId: string; bundleId: string | null }, extraId: string) {
@@ -559,6 +582,7 @@ export default function BookingForm({
     // A service already chosen on its own now comes inside the bundle.
     setServiceIds((current) => current.filter((id) => !bundle.serviceIds.includes(id)));
     setBundleIds((current) => [...current, bundle.id]);
+    if (bundle.serviceIds.some((id) => offeredWith(id).length) || (!lines.length && visitWide.length)) setExtrasFor(bundle.id);
   }
 
   async function selectPlan(plan: Plan) {
@@ -745,6 +769,20 @@ export default function BookingForm({
     setCategoryId(id);
     panelRef.current?.scrollIntoView({ block: "start" });
   }
+  // Under what she chose: one line with its extras, which opens the window again.
+  const extrasLine = (id: string, own: typeof lines) => {
+    const whole = visitWide.length > 0 && own.some(isFirst);
+    if (!whole && !own.some((line) => offeredWith(line.serviceId).length)) return null;
+    const names = own.flatMap((line) => extrasOf(line)).filter((extra) => whole || !extra.wholeVisit).map((extra) => extra.name);
+    return (
+      <button type="button" className={`bk-extras-line ${names.length ? "has" : ""}`} onClick={() => setExtrasFor(id)} data-testid="extras-line">
+        {names.length ? <><span>{names.map((name) => `+ ${name}`).join(", ")}</span><u>{t("Cambiar")}</u></> : <u>{t("+ Agregar extras")}</u>}
+      </button>
+    );
+  };
+  const extrasLines = extrasFor ? lines.filter((line) => line.bundleId === extrasFor || (!line.bundleId && line.serviceId === extrasFor)) : [];
+  const extrasName = extrasFor ? services.get(extrasFor)?.name ?? bundleById.get(extrasFor)?.name ?? "" : "";
+  const extrasChosen = extrasLines.flatMap((line) => extrasOf(line)).length;
   const serviceRow = (service: CatalogService) => {
     const chosen = serviceIds.includes(service.id) && !inBundle.has(service.id);
     const bundled = inBundle.get(service.id);
@@ -778,8 +816,7 @@ export default function BookingForm({
             {openInfo.includes(service.id) ? t("Ocultar detalles") : t("Ver detalles")}<span className="sr-only">: {service.name}</span>
           </button>
         ) : null}
-        {chosen ? extraChoices(lines.find((line) => line.serviceId === service.id && !line.bundleId)!, t("Agrega a tu {name}", { name: service.name })) : null}
-        {chosen && visitWide.length && isFirst({ serviceId: service.id, bundleId: null }) ? visitChoices() : null}
+        {chosen ? extrasLine(service.id, lines.filter((line) => line.serviceId === service.id && !line.bundleId)) : null}
       </li>
     );
   };
@@ -810,8 +847,7 @@ export default function BookingForm({
             {openInfo.includes(bundle.id) ? t("Ocultar detalles") : t("Ver detalles")}<span className="sr-only">: {bundle.name}</span>
           </button>
         ) : null}
-        {chosen ? lines.filter((line) => line.bundleId === bundle.id).map((line) => extraChoices(line, t("Agrega a {name}", { name: services.get(line.serviceId)?.name ?? t("este servicio") }))) : null}
-        {chosen && visitWide.length && firstLine?.bundleId === bundle.id ? visitChoices() : null}
+        {chosen ? extrasLine(bundle.id, lines.filter((line) => line.bundleId === bundle.id)) : null}
       </li>
     );
   };
@@ -1126,6 +1162,20 @@ export default function BookingForm({
         ) : null}
       </div>
 
+      <dialog ref={extrasWindow} className="bk-sheet" aria-labelledby="extras-title" onClose={extrasClosed} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+        {extrasFor ? (
+          <div className="bk-sheet-box">
+            <h2 id="extras-title" ref={extrasTitle} tabIndex={-1}>{t("¿Agregas un extra?")}</h2>
+            <p className="bk-sheet-for">{extrasName}</p>
+            {extrasLines.map((line) => extraChoices(line, extrasLines.length > 1 ? t("Agrega a {name}", { name: services.get(line.serviceId)?.name ?? t("este servicio") }) : t("Agrega a tu {name}", { name: services.get(line.serviceId)?.name ?? "" })))}
+            {visitWide.length && extrasLines.some(isFirst) ? visitChoices() : null}
+            <div className="bk-sheet-foot">
+              <p aria-live="polite"><strong><RollNumber value={money(listedTotal)} /></strong><span>{minutes(listedMinutes)}</span></p>
+              <button type="button" className="button" onClick={() => extrasWindow.current?.close()}>{extrasChosen ? t("Listo") : t("Seguir sin extras")}</button>
+            </div>
+          </div>
+        ) : null}
+      </dialog>
       {lightbox ? <PhotoLightbox photos={lightbox.photos} start={lightbox.index} label={lightbox.label} onClose={() => setLightbox(null)} /> : null}
     </form>
   );
