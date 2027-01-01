@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ServiceArt } from "@/components/NailArt";
 import { Icon } from "@/components/Icons";
 import { useI18n } from "@/components/LangProvider";
+import { RollNumber, shareElement } from "@/components/motion";
 import { formatMoney } from "@/lib/format-money";
 import type { DetailRules, ServiceDetail } from "@/lib/service-details";
+
+const cardPhoto = (link: Element | null) => link?.closest(".sm-card, .pr-card")?.querySelector<HTMLElement>(".sm-media, .pr-photo");
 
 type Times = { key: string; state: "loading" | "ready" | "error"; date: string; starts: string[] };
 const SHOWN_TIMES = 6;
@@ -49,7 +53,8 @@ export default function ServiceDialog({ services, rules }: { services: ServiceDe
       event.preventDefault();
       event.stopPropagation();
       opener.current = link;
-      show(id);
+      // The card's picture grows into the window's picture.
+      shareElement(cardPhoto(link), () => flushSync(() => show(id)), () => dialog.current?.querySelector<HTMLElement>(".sd-media"));
     };
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
@@ -61,6 +66,9 @@ export default function ServiceDialog({ services, rules }: { services: ServiceDe
     if (!open || !box) return;
     if (!box.open) box.showModal();
     document.body.style.overflow = "hidden";
+    // The page behind steps back from the middle of what she is looking at.
+    const page = box.closest("main");
+    page?.style.setProperty("--back-y", `${window.scrollY + window.innerHeight / 2 - page.offsetTop}px`);
     // On a phone the window fills the screen, so Back has to close it, not leave the page.
     window.history.pushState({ ...(window.history.state ?? {}), serviceWindow: true }, "");
     const onBack = () => box.close();
@@ -100,7 +108,14 @@ export default function ServiceDialog({ services, rules }: { services: ServiceDe
 
   const money = (cents: number) => formatMoney(cents, rules.locale, rules.currency);
   const dateLocale = lang === "en" ? "en-US" : rules.locale;
-  const close = () => dialog.current?.close();
+  const close = () => {
+    const box = dialog.current;
+    if (!box?.open) return;
+    const card = cardPhoto(opener.current);
+    const seen = card?.getBoundingClientRect();
+    const back = seen && seen.bottom > 0 && seen.top < window.innerHeight ? card : null;
+    shareElement(back ? box.querySelector<HTMLElement>(".sd-media") : null, () => box.close(), back ? () => back : undefined);
+  };
   const extras = current?.extras ?? [];
   const chosen = extras.filter((extra) => picked.includes(extra.id));
   const total = (current?.priceCents ?? 0) + chosen.reduce((sum, extra) => sum + extra.priceCents, 0);
@@ -131,7 +146,7 @@ export default function ServiceDialog({ services, rules }: { services: ServiceDe
           <button type="button" className="sd-close" onClick={close} aria-label={t("Cerrar")}>×</button>
           <p className="sd-top" aria-hidden="true">{current.name}</p>
           <div className="sd-scroll" ref={scroller}>
-            <div className={`sd-media ${current.photos.length ? "" : "drawn"}`}>
+            <div className={`sd-media lit ${current.photos.length ? "" : "drawn"}`}>
               {current.photos.length
                 ? <img src={current.photos[Math.min(photo, current.photos.length - 1)].url} alt={current.name} />
                 : <ServiceArt name={current.name} index={current.swatch} pack={current.booking.startsWith("paquete=")} eager />}
@@ -186,11 +201,11 @@ export default function ServiceDialog({ services, rules }: { services: ServiceDe
             <div className="sd-side">
               <section className="sd-times" aria-live="polite">
                 <h3>{t("Próximos horarios")}</h3>
-                {!fresh || fresh.state === "loading" ? <p className="sd-muted">{t("Buscando horarios…")}</p> : null}
+                {!fresh || fresh.state === "loading" ? <><p className="sr-only">{t("Buscando horarios…")}</p><ul className="skeleton" aria-hidden="true">{Array.from({ length: SHOWN_TIMES }, (_, index) => <li key={index} />)}</ul></> : null}
                 {fresh?.state === "ready" && fresh.starts.length ? (
                   <>
                     <p className="sd-day">{dayName(fresh.date)}</p>
-                    <ul>{fresh.starts.slice(0, SHOWN_TIMES).map((start) => <li key={start}><a href={link(`&date=${fresh.date}&hora=${encodeURIComponent(start)}`)}>{hour(start)}</a></li>)}</ul>
+                    <ul className="handoff">{fresh.starts.slice(0, SHOWN_TIMES).map((start) => <li key={start}><a href={link(`&date=${fresh.date}&hora=${encodeURIComponent(start)}`)}>{hour(start)}</a></li>)}</ul>
                     <a className="hm-link" href={link(`&date=${fresh.date}`)}>{t("Ver más días y horas")}</a>
                   </>
                 ) : null}
@@ -200,7 +215,7 @@ export default function ServiceDialog({ services, rules }: { services: ServiceDe
             </div>
           </div>
           <div className="sd-bar">
-            <p aria-live="polite"><strong>{money(total)}</strong><span>{length(minutes)}</span></p>
+            <p aria-live="polite"><strong><RollNumber value={money(total)} /></strong><span>{length(minutes)}</span></p>
             <a className="button large" href={link()}>{t("Reservar cita")}</a>
           </div>
         </div>

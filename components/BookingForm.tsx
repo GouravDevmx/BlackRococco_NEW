@@ -10,6 +10,7 @@ import { formatMoney } from "@/lib/format-money";
 import { shortDescription, splitDescription } from "@/lib/description";
 import { cancellationWindow, changePolicy } from "@/lib/policy-copy";
 import { useI18n } from "@/components/LangProvider";
+import { GlidePill, RollNumber, tick } from "@/components/motion";
 import { categoryServices, type BookingExtra, type CatalogBundle, type CatalogCategory, type CatalogPhoto, type CatalogService, type CatalogTechnician } from "@/lib/catalog-shape";
 import { Icon } from "@/components/Icons";
 import { userMessage } from "@/lib/user-message";
@@ -182,6 +183,7 @@ export default function BookingForm({
   const [email, setEmail] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [booked, setBooked] = useState(false);
   const [lightbox, setLightbox] = useState<{ photos: CatalogPhoto[]; label: string; index: number } | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const managementToken = useRef("");
@@ -676,6 +678,8 @@ export default function BookingForm({
       }
       if (!response.ok || !data.managePath) throw new Error(data.error || t("No fue posible crear la cita."));
       activeToken.current = "";
+      setBooked(true);
+      tick(18);
       // Replace, so Back from the confirmation never returns to this filled-in form.
       window.location.replace(lp(data.managePath));
     } catch (reason) {
@@ -844,6 +848,7 @@ export default function BookingForm({
               <h2 className="bk-title bk-title-service">{t("¿Qué te consentimos hoy?")}</h2>
               {tabs.length > 1 ? (
                 <div className="bk-cats" role="tablist" aria-label={t("Categorías")}>
+                  <GlidePill active={activeTab} />
                   {tabs.map((item) => (
                     <button type="button" role="tab" key={item.id} aria-selected={item.id === activeTab} onClick={() => setCategoryId(item.id)}>
                       {item.name}{item.chosen ? <span className="bk-count" aria-label={item.chosen === 1 ? t("1 elegido") : t("{n} elegidos", { n: item.chosen })}>{item.chosen}</span> : null}
@@ -893,6 +898,7 @@ export default function BookingForm({
               <fieldset className="bk-field">
                 <legend>{t("Qué día")}</legend>
                 <div className="bk-days">
+                  <GlidePill active={date} />
                   {days.map((day) => {
                     const kind = dayKinds.key === dotsKey ? dayKinds.kinds[day] : undefined;
                     const full = kind ? FULL_LABELS[kind] : undefined;
@@ -932,7 +938,7 @@ export default function BookingForm({
                 {availability === "ready" && shownPlans.length > 0 && shownPlans.length <= 4 ? (
                   <p className="bk-scarce">{shownPlans.length === 1 ? t("Solo queda 1 horario este día") : t("Solo quedan {n} horarios este día", { n: shownPlans.length })}</p>
                 ) : null}
-                {availability === "loading" ? <p className="bk-quiet"><span className="spinner" /> {t("Buscando horarios…")}</p> : null}
+                {availability === "loading" ? <><p className="sr-only">{t("Buscando horarios…")}</p><div className="time-grid skeleton" aria-hidden="true">{Array.from({ length: 9 }, (_, index) => <span key={index} />)}</div></> : null}
                 {(() => {
                   // NAIL-901 near miss: this day only fits one after the other; another day both at once.
                   if (availability !== "ready" || parts.length < 2 || dayKinds.key !== dotsKey || dayKinds.kinds[date] !== "sequential") return null;
@@ -968,7 +974,7 @@ export default function BookingForm({
                   return (
                     <div className="bk-period" key={label}>
                       <h3>{label}</h3>
-                      <div className="time-grid" role="group" aria-label={groupLabel}>
+                      <div className="time-grid handoff" role="group" aria-label={groupLabel}>
                         {group.map((plan) => (
                           <button type="button" key={plan.id} className={`visit-plan-option ${selectedPlanId === plan.id ? "selected" : ""}`} aria-pressed={selectedPlanId === plan.id} aria-busy={holdingPlanId === plan.id}
                             data-start={plan.startAt} data-technicians={plan.items.map((item) => item.technicianId).join(",")} onClick={() => selectPlan(plan)} disabled={holdingPlanId === plan.id}>
@@ -1041,9 +1047,9 @@ export default function BookingForm({
                       <dd>−{money(shownQuote!.discount.cents)}</dd>
                     </div>
                   ) : null}
-                  <div className="total"><dt>{t("Total")}<small>{t("lo pagas en el salón")}</small></dt><dd data-testid="final-total">{shownQuote!.discount ? <s>{money(heldQuote.totalCents)}</s> : null}{money(shownQuote!.totalCents)}</dd></div>
+                  <div className="total"><dt>{t("Total")}<small>{t("lo pagas en el salón")}</small></dt><dd data-testid="final-total">{shownQuote!.discount ? <s>{money(heldQuote.totalCents)}</s> : null}<RollNumber value={money(shownQuote!.totalCents)} /></dd></div>
                   {shownQuote!.depositCents > 0 ? (
-                    <div className="due-now"><dt>{t("Anticipo para confirmar")}</dt><dd data-testid="deposit-due">{money(shownQuote!.depositCents)}</dd></div>
+                    <div className="due-now"><dt>{t("Anticipo para confirmar")}</dt><dd data-testid="deposit-due"><RollNumber value={money(shownQuote!.depositCents)} /></dd></div>
                   ) : null}
                 </dl>
                 {!offerOn ? <p className="bk-quiet bk-deal-note">{t("Reservas sin descuento.")} <button type="button" className="text-button" onClick={() => setOfferOn(true)}>{t("Usar mi descuento")}</button></p> : null}
@@ -1067,7 +1073,8 @@ export default function BookingForm({
                 </div>
               </details>
               {/* 1.17.1: no checkbox to tick; the button itself accepts the policy, written right under it. */}
-              <button className="button large full" disabled={submitting}>{submitting ? t("Reservando…") : t("Reservar mi cita")}</button>
+              {/* 1.29: the button itself shows the progress, and a check once the visit is saved. */}
+              <button className={`button large full to-progress ${booked ? "done" : submitting ? "busy" : ""}`} disabled={submitting} aria-live="polite">{booked ? <><Icon name="check" />{t("¡Listo!")}</> : submitting ? t("Reservando…") : t("Reservar mi cita")}</button>
               <p className="hold-banner" role="timer">{t("Tu horario sigue apartado por {time} min.", { time: `${Math.floor(holdSeconds / 60)}:${String(holdSeconds % 60).padStart(2, "0")}` })}</p>
               <p className="bk-policy-line">{t("Al reservar aceptas la política del estudio: cancelas en línea {window}.", { window: cancellationWindow(settings.cancellationCutoffHours, lang) })} {changePolicy(lang)}</p>
             </section>
@@ -1089,7 +1096,7 @@ export default function BookingForm({
             <div className="bk-bar-text">
               <strong>{[...chosenBundles.map((bundle) => t("Paquete {name}", { name: bundle.name })), ...selected.map((service) => service.name)].join(" + ")}{extrasCount ? ` + ${extrasCount === 1 ? "1 extra" : `${extrasCount} extras`}` : ""}</strong>
               <span data-testid="visit-length">{minutes(listedMinutes)}{together ? t(", al mismo tiempo") : ""}</span>
-              <span className="bk-bar-total" data-testid="bar-total">{money(listedTotal)}</span>
+              <span className="bk-bar-total" data-testid="bar-total"><RollNumber value={money(listedTotal)} /></span>
             </div>
             {together && lines.length ? <p className="bk-bar-note">{t("{parts} al mismo tiempo, con dos especialistas.", { parts: parts.map(partName).join(t(" y ")) })}</p> : null}
             {expectedDeposit > 0 && lines.length ? <p className="bk-bar-note">{t("Anticipo para confirmar: {amount}", { amount: money(expectedDeposit) })}</p> : null}

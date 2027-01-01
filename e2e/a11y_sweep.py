@@ -18,6 +18,8 @@ problems = []
 def audit(page, label):
     page.add_script_tag(content=AXE)
     result = page.evaluate("""async () => {
+        // 1.29: judge the page at rest, not in the middle of a fade.
+        document.getAnimations().forEach((item) => { if (item.effect?.getComputedTiming().endTime < 20000 && item.timeline === document.timeline) item.finish(); });
         const r = await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] } });
         return r.violations.map(v => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 4).map(n => n.target.join(' ') + ' :: ' + (n.failureSummary || '').split('\\n').slice(1, 2).join('')) , count: v.nodes.length }));
     }""")

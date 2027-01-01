@@ -7,6 +7,7 @@ import WhatsAppButton from "@/components/WhatsAppButton";
 import { bookingMessage, displayPhone, telHref, whatsappLink } from "@/lib/contact";
 import { otherLangPath, stripLang } from "@/lib/i18n";
 import { useI18n } from "@/components/LangProvider";
+import { MotionLayer } from "@/components/motion";
 
 // 1.20 (GS): "Inicio" is a link of its own, so every page has an obvious way home.
 // 1.21 (GS): only the key pages in the main menu, next to the "Reservar" button. "Mi cita" and
@@ -169,6 +170,15 @@ export default function SiteChrome({
     return () => observer.disconnect();
   }, [pathname]);
 
+  // 1.29: on the home page the photo runs to the top edge, under a clear bar that darkens once she scrolls.
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 24);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
   if (isAdmin) return <>{children}</>;
 
   const waLink = whatsappLink(whatsapp, bookingMessage(lang));
@@ -187,7 +197,8 @@ export default function SiteChrome({
           ) : announcement.text}
         </p>
       ) : null}
-      <header className="site-header">
+      <MotionLayer path={fullPath} />
+      <header className={`site-header ${pathname === "/" && !scrolled && !menuOpen ? "over-photo" : ""}`}>
         <div className="container nav-inner">
           <div className="nav-brand" inert={menuOpen}><Wordmark name={salonName} /></div>
           <nav className="site-nav" aria-label={t("Navegación principal")} inert={menuOpen}>

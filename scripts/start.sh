@@ -68,10 +68,12 @@ if [ "${MIGRATE_ON_START:-true}" = "true" ]; then
   done
 fi
 
-# 2b. Test site only: the menu, prices and hours, the first time its database is empty.
+# 2b. Test site only: each new version starts from fresh data (staff logins stay); restarts of the same version keep it.
 if [ "$APP_STAGE" = "test" ]; then
-  node ./.migrator/node_modules/prisma/build/index.js db execute --file ./test-data.sql --schema ./prisma/schema.prisma \
-    && echo "start.sh: test site ready" || echo "start.sh: test data could not be loaded; the site starts without it"
+  release=$(cat ./test-version.txt 2>/dev/null || echo unknown)
+  { echo "BEGIN;"; cat ./test-reset-before.sql ./test-data.sql ./test-reset-after.sql; echo "COMMIT;"; } | sed "s/__VERSION__/$release/g" > /tmp/test-load.sql
+  node ./.migrator/node_modules/prisma/build/index.js db execute --file /tmp/test-load.sql --schema ./prisma/schema.prisma \
+    && echo "start.sh: test site ready, data of version $release" || echo "start.sh: test data could not be loaded; the site starts with what it had"
 fi
 
 # 3. Background jobs, then the web server ------------------------------------------

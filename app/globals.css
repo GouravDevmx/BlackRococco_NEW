@@ -3265,3 +3265,153 @@ body:has(> .site) { background: #f5efe0; }
 .site .bk-steps li.done button { text-decoration: none; }
 .site :is(.sm-flag, .bk-tag) { font-size: 0.8rem; }
 @media (max-width: 639px) { .site .hm20-highlights li.has-value > span, .site .hm20-highlights a > span { max-width: 11ch; font-size: 0.875rem; line-height: 1.25; } }
+
+/* ==========================================================================
+   1.29 (GS, 1 Jan): a scene with depth, and controls that answer the hand.
+   Order from far to near: glow, the salon's name, the hands, a nail out of focus, the words.
+   ========================================================================== */
+.site { --bar: 73px; --spring: linear(0, 0.32 11%, 0.72 21%, 1.02 32%, 1.1 41%, 1.07 52%, 0.99 68%, 0.985 78%, 1); }
+@media (max-width: 720px) { .site { --bar: 65px; } }
+
+/* Full-bleed first screen, under a clear bar */
+.site .site-header { transition: background 0.3s, border-color 0.3s; }
+.site .site-header.over-photo { border-bottom-color: transparent; background: linear-gradient(to bottom, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.site .hm23-hero { isolation: isolate; margin-top: calc(-1 * var(--bar)); background: #000; }
+.hm23-hero::before { content: ""; position: absolute; z-index: -2; inset: 0; background:
+  radial-gradient(7% 11% at 52% 78%, rgba(224, 178, 84, 0.22), transparent 70%),
+  radial-gradient(5% 8% at 94% 20%, rgba(224, 178, 84, 0.26), transparent 70%),
+  radial-gradient(9% 13% at 86% 86%, rgba(150, 20, 28, 0.3), transparent 72%),
+  radial-gradient(4% 7% at 40% 30%, rgba(224, 178, 84, 0.14), transparent 70%),
+  radial-gradient(44% 62% at 70% 46%, rgba(168, 118, 48, 0.3), transparent 72%), #000; }
+.hm23-shot { mix-blend-mode: normal; }
+.site .hm23-hero .hm23-light { z-index: 0; }
+.site .hm23-hero .hm20-hero-grid { z-index: 2; }
+.hero-brand { position: absolute; z-index: -1; top: calc(var(--bar) + 2px); left: 0; right: 0; margin: 0; font-family: var(--font-display); font-size: 15.7vw; font-weight: 560; font-variation-settings: "opsz" 40; line-height: 1.12; letter-spacing: -0.03em; text-align: center; white-space: nowrap; pointer-events: none; user-select: none; }
+.hero-brand span { display: inline-block; padding: 0 0.06em; color: #d4af37; background: linear-gradient(102deg, #8d6a1c 0%, #d4af37 22%, #fff0c0 44%, #d4af37 62%, #7d5d18 100%) 50% 0 / 220% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.hero-front { position: absolute; z-index: 1; right: -5%; bottom: -9%; width: min(23%, 380px); height: auto; opacity: 0.7; pointer-events: none; rotate: 18deg; }
+.hm23-light.has-own::after { content: ""; position: absolute; inset: 0; background: radial-gradient(62% 62% at 50% 45%, transparent 30%, rgba(0, 0, 0, 0.72) 100%); }
+.hm23-light.has-own > img { filter: brightness(0.86) contrast(1.12) saturate(1.05); }
+.hm23-light.has-own + .hero-brand { z-index: 1; mix-blend-mode: screen; opacity: 0.9; }
+@media (max-width: 899px) {
+  .hm23-light { height: min(92vw, 440px); margin-top: calc(var(--bar) + 7vw); }
+  .hero-front { top: min(56vw, 330px); bottom: auto; right: -13%; width: min(34%, 210px); }
+  .hero-pause { top: calc(var(--bar) + 20vw); }
+}
+@media (min-width: 900px) {
+  .hero-brand { top: calc(var(--bar) - 4px); left: max(20px, calc(50vw - 594px)); right: auto; font-size: min(13.6vw, 206px); line-height: 1.05; text-align: left; }
+  .hm23-light { -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent 100%); mask-image: linear-gradient(to bottom, #000 80%, transparent 100%); -webkit-mask-composite: source-over; mask-composite: add; }
+  .hm23-light { inset: 158px -2% 0 auto; }
+  .hm23-hero .hm20-hero-grid { min-height: 0; padding-top: calc(var(--bar) + min(13.6vw, 206px) * 1.02); padding-bottom: 32px; }
+  .site .hm23-hero h1 { font-size: clamp(2.5rem, 3.7vw, 3.3rem); }
+  .hero-pause { top: calc(var(--bar) + 16px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hero-brand span { animation: brand-light 2.6s cubic-bezier(0.3, 0.6, 0.2, 1) 0.2s both; }
+  @media (hover: hover) and (pointer: fine) {
+    .hero-brand, .hm23-shot, .hero-front { transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1); }
+    .hero-brand { transform: translate(calc(var(--px, 0) * 16px), calc(var(--py, 0) * 8px)); }
+    .hm23-shot { transform: translate(calc(var(--px, 0) * -14px), calc(var(--py, 0) * -9px)); }
+    .hero-front { transform: translate(calc(var(--px, 0) * -60px), calc(var(--py, 0) * -34px)); }
+  }
+  /* Scrolling: each plane leaves at its own speed, and the scene steps back as the page comes over it. */
+  @supports (animation-timeline: scroll()) {
+    .hm23-hero { animation: recede linear both; animation-timeline: scroll(root); animation-range: 0 90vh; }
+    .hero-brand { animation: plane-far linear both; animation-timeline: scroll(root); animation-range: 0 90vh; }
+    .hero-front { animation: plane-near linear both; animation-timeline: scroll(root); animation-range: 0 90vh; }
+  }
+}
+.hm > :not(.hm-hero, dialog) { position: relative; z-index: 1; }
+@keyframes brand-light { from { background-position: 100% 0; opacity: 0.25; filter: blur(6px); } to { background-position: 50% 0; opacity: 1; filter: blur(0); } }
+@keyframes recede { to { translate: 0 22%; scale: 0.93; border-radius: 28px; filter: brightness(0.45); } }
+@keyframes plane-far { to { translate: 0 90px; } }
+@keyframes plane-near { to { translate: 0 -170px; } }
+
+/* Low light and a shallow focus on every photo, also the ones the salon uploads */
+:is(.lit, .hm20-why-media, .hm-work-strip a) { position: relative; }
+:is(.lit, .hm20-why-media, .hm-work-strip a) > img { filter: brightness(0.95) contrast(1.07) saturate(1.04); }
+:is(.lit, .hm20-why-media, .hm-work-strip a)::before, :is(.lit, .hm20-why-media, .hm-work-strip a)::after { content: ""; position: absolute; z-index: 1; inset: 0; border-radius: inherit; pointer-events: none; }
+:is(.lit, .hm20-why-media, .hm-work-strip a)::after { background: radial-gradient(85% 85% at 50% 42%, transparent 42%, rgba(0, 0, 0, 0.5) 100%), linear-gradient(to top, rgba(0, 0, 0, 0.34), transparent 38%); }
+:is(.lit, .hm20-why-media, .hm-work-strip a)::before { -webkit-backdrop-filter: blur(2.5px); backdrop-filter: blur(2.5px); -webkit-mask: radial-gradient(66% 66% at 50% 48%, transparent 58%, #000 100%); mask: radial-gradient(66% 66% at 50% 48%, transparent 58%, #000 100%); }
+.lit > :is(.sm-flag, .pr-best, .sd-thumbs) { z-index: 2; }
+.pr-card > :not(.pr-photo) { position: relative; z-index: 2; }
+.sd-media:has(.sd-thumbs)::before, .sd-media:has(.sd-thumbs)::after { bottom: 68px; }
+
+/* Tab pill */
+.sm-tabs, .bk-cats, .bk-days { position: relative; }
+.glide { position: absolute; z-index: 1; top: 0; left: 0; border-radius: 999px; background: var(--noir); opacity: 0; pointer-events: none; }
+.bk-days .glide { border-radius: var(--radius); }
+.site .gliding > :is([aria-selected="true"], [aria-pressed="true"]) { position: relative; z-index: 2; border-color: transparent; background: transparent; }
+.bk-day-more { z-index: 3; }
+
+/* Liquid reactions */
+.site .button { transition: background 0.25s, color 0.25s, border-color 0.25s, box-shadow 0.25s, transform 0.25s, scale 0.55s var(--spring), width 0.4s cubic-bezier(0.3, 0.7, 0.2, 1); }
+.site :is(.visit-plan-option, .hm-cats a, .bk-check, .sm-tabs button, .bk-cats button, .bk-days button, .hero-offers a) { transition: background 0.2s, color 0.2s, border-color 0.2s, box-shadow 0.2s, scale 0.55s var(--spring); }
+.site :is(.button, .visit-plan-option, .hm-cats a, .sm-tabs button, .bk-cats button, .bk-days button, .hero-offers a):active:not(:disabled) { scale: 0.95; transition-duration: 0.12s; }
+.site [data-wave] { position: relative; }
+.site [data-wave]::after { content: ""; position: absolute; z-index: 0; inset: 0; border-radius: inherit; background: radial-gradient(circle at var(--rx, 50%) var(--ry, 50%), rgba(212, 175, 55, 0.55) 0, rgba(212, 175, 55, 0) var(--wave, 0px)); opacity: 0; pointer-events: none; }
+@property --wave { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.site [data-wave="a"]::after { animation: wave-a 0.65s ease-out; }
+.site [data-wave="b"]::after { animation: wave-b 0.65s ease-out; }
+@keyframes wave-a { from { --wave: 10px; opacity: 1; } to { --wave: 260px; opacity: 0; } }
+@keyframes wave-b { from { --wave: 10px; opacity: 1; } to { --wave: 260px; opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .bk-pick[aria-pressed="true"] .bk-check { animation: pop 0.5s var(--spring); }
+  .bk-days button[aria-pressed="true"] strong, .visit-plan-option.selected strong { animation: pop 0.45s var(--spring); }
+}
+@keyframes pop { from { scale: 0.6; } to { scale: 1; } }
+
+/* Velocity tilt */
+.pr-card { transform: perspective(900px) rotateY(calc(var(--tilt, 0deg) + var(--lx, 0deg))) rotateX(var(--ly, 0deg)); transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.hm-work-strip a { transform: perspective(900px) rotateY(var(--tilt, 0deg)); transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
+
+/* Number roll */
+.roll { display: inline-block; white-space: nowrap; }
+.site .roll, .site .roll :is(span, i) { color: inherit !important; font-size: inherit; font-weight: inherit; }
+.roll-c { position: relative; display: inline-block; overflow: clip; vertical-align: bottom; }
+.roll i { font-style: normal; }
+.roll-c > i { display: inline-block; animation: roll-in 0.5s cubic-bezier(0.25, 0.9, 0.3, 1) calc(var(--i) * 18ms) both; }
+.roll-c::before { content: attr(data-was); position: absolute; left: 0; animation: roll-out 0.5s cubic-bezier(0.25, 0.9, 0.3, 1) calc(var(--i) * 18ms) both; }
+.rolling.down { --dir: -1; }
+@keyframes roll-in { from { transform: translateY(calc(100% * var(--dir, 1))); } to { transform: none; } }
+@keyframes roll-out { to { transform: translateY(calc(-100% * var(--dir, 1))); } }
+
+/* Skeletons with the shape of what is coming, and a soft hand-over */
+.skeleton > * { display: block; min-height: 64px; border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(100deg, #f3ead7 30%, #fffdf7 48%, #f3ead7 66%) 100% 0 / 300% 100%; animation: shimmer 1.3s linear infinite; }
+.sd-times .skeleton > li { min-height: 46px; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .handoff > * { animation: handoff 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  .handoff > :nth-child(3n + 2) { animation-delay: 45ms; }
+  .handoff > :nth-child(3n) { animation-delay: 90ms; }
+}
+@keyframes handoff { from { opacity: 0.25; filter: blur(5px); } }
+
+/* Button to progress */
+.site .to-progress { overflow: hidden; margin-inline: auto; isolation: isolate; }
+.site .to-progress.busy:disabled, .site .to-progress.done:disabled { color: #fff; background: #000; cursor: progress; }
+.site .to-progress.busy { width: min(100%, 300px); }
+.site .to-progress.done { width: min(100%, 190px); }
+.site .to-progress.done:disabled { color: #000; background: var(--gold); }
+.to-progress.done .icon { width: 22px; height: 22px; stroke-width: 2.4; animation: pop 0.5s var(--spring); }
+.site .to-progress.busy::before, .site .button[data-going]::before { content: ""; position: absolute; z-index: -1; inset: 0; background: #7a5d14; transform-origin: 0 50%; animation: fill 7s cubic-bezier(0.1, 0.8, 0.3, 1) both; }
+.site .button[data-going] { position: relative; overflow: hidden; isolation: isolate; }
+.site .button[data-going]::before { background: rgba(212, 175, 55, 0.6); animation-duration: 3s; }
+.site .visit-plan-option[aria-busy="true"] { position: relative; overflow: hidden; }
+.site .visit-plan-option[aria-busy="true"]::before { content: ""; position: absolute; inset: auto 0 0; height: 4px; background: var(--gold); transform-origin: 0 50%; animation: fill 2s cubic-bezier(0.1, 0.8, 0.3, 1) both; }
+@keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(0.94); } }
+
+/* Shared picture, and the page stepping back behind the window */
+::view-transition-group(shared-photo) { animation-duration: 0.42s; animation-timing-function: cubic-bezier(0.3, 0.7, 0.2, 1); z-index: 2; }
+::view-transition-old(shared-photo), ::view-transition-new(shared-photo) { width: 100%; height: 100%; object-fit: cover; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.28s; }
+@media (prefers-reduced-motion: no-preference) {
+  .site main { transition: scale 0.45s cubic-bezier(0.3, 0.7, 0.2, 1), border-radius 0.45s; }
+  .site:has(.sd[open]) { background: #000; }
+  .site:has(.sd[open]) main { scale: 0.94; border-radius: 22px; transform-origin: 50% var(--back-y, 50vh); }
+}
+@media (max-width: 639px) { .site .sd-media.drawn { display: block; height: 168px; } .site .sd-scroll:has(.drawn) { padding-top: 0; } }
+@media (max-width: 899px) {
+  .hm23-hero::before { inset: 0 0 auto; height: min(118vw, 560px); -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent); mask-image: linear-gradient(to bottom, #000 55%, transparent); }
+  .hm23-hero .hm-hero-copy::before { height: 100%; bottom: auto; }
+}
+@media (min-width: 560px) and (max-width: 899px) { .hm23-light { margin-bottom: -112px; } }

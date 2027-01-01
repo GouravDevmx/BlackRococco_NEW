@@ -56,7 +56,9 @@ COPY --from=builder --chown=nextjs:nodejs /app/prisma/migrations ./prisma/migrat
 COPY --from=migrator --chown=nextjs:nodejs /migrator/node_modules ./.migrator/node_modules
 COPY --chown=nextjs:nodejs scripts/start.sh ./start.sh
 COPY --chown=nextjs:nodejs scripts/scheduler.mjs ./scheduler.mjs
-COPY --chown=nextjs:nodejs scripts/test-data.sql ./test-data.sql
+COPY --chown=nextjs:nodejs scripts/test-data.sql scripts/test-reset-before.sql scripts/test-reset-after.sql ./
+COPY --chown=nextjs:nodejs lib/version.ts ./test-version.ts
+RUN sed -n 's/.*"\([0-9][0-9.]*\)".*/\1/p' ./test-version.ts | head -1 > ./test-version.txt
 
 USER nextjs
 EXPOSE 3000

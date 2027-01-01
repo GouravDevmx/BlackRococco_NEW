@@ -5,7 +5,7 @@ import ReviewForm from "@/components/ReviewForm";
 import ServiceMenu, { type MenuTab } from "@/components/ServiceMenu";
 import FocusPhoto from "@/components/FocusPhoto";
 import { packageLook } from "@/components/NailArt";
-import HeroNail from "@/components/HeroNail";
+import HeroNail, { HeroBrand } from "@/components/HeroNail";
 import ServiceDialog from "@/components/ServiceDialog";
 import { bookingExtras } from "@/lib/booking/extras";
 import { db } from "@/lib/db";
@@ -261,10 +261,13 @@ export default async function HomePage() {
       <section className="hm-hero hm20-hero hm23-hero">
         {/* 1.23: the photo has no frame: its edges fall into the black of the page. */}
         {heroPhoto ? (
-          <div className="hm23-light">
+          <>
+          <div className="hm23-light has-own">
             <img className="own" src={heroPhoto.url} alt={t("{name}, estudio de uñas en Guadalajara", { name: salonName })} fetchPriority="high" width={heroPhoto.width ?? undefined} height={heroPhoto.height ?? undefined} />
           </div>
-        ) : <HeroNail alt={t("Manos con manicura en gelish rojo brillante")} season={season} />}
+          <HeroBrand brand={salonName} />
+          </>
+        ) : <HeroNail alt={t("Manos con manicura en gelish rojo brillante")} season={season} brand={salonName} />}
         <div className="container hm20-hero-grid">
           <div className="hm-hero-copy">
             {/* 1.25 (GS, 31 Dec): the salon's offers, on the photo and before anything else she reads. */}
@@ -354,7 +357,7 @@ export default async function HomePage() {
             <ul className="pr-grid">
               {promos.map((card) => (
                 <li className={`pr-card ${promoExtras.get(card.id)?.best ? "best" : ""}`} key={card.id}>
-                  <div className="pr-photo">
+                  <div className="pr-photo lit">
                     {card.photo
                       ? <img src={card.photo.url} alt="" loading="lazy" width={card.photo.width} height={card.photo.height} />
                       : <img src={`/scene/pk-${promoExtras.get(card.id)?.look ?? "gelish"}.webp`} alt="" loading="lazy" width={960} height={720} />}

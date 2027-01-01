@@ -361,6 +361,7 @@ export const en: Record<string, string> = {
   "Tu código de cita": "Your booking code",
   "Copiar": "Copy",
   "Copiado": "Copied",
+  "¡Listo!": "Done!",
   "Guárdalo: con él y tu teléfono puedes ver o cancelar tu cita.": "Keep it: with this code and your phone number you can see or cancel your appointment.",
   "Apartamos tu horario. Te avisaremos en cuanto el estudio la confirme.": "We're holding your time. We'll let you know as soon as the studio confirms it.",
   "Consulta abajo el estado actual de tu visita.": "See the current status of your visit below.",

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ServiceArt } from "@/components/NailArt";
 import { Icon, type IconName } from "@/components/Icons";
 import { useI18n } from "@/components/LangProvider";
+import { GlidePill } from "@/components/motion";
 
 export type MenuCard = {
   id: string;
@@ -56,6 +57,7 @@ export default function ServiceMenu({ tabs }: { tabs: MenuTab[] }) {
     <div className="sm">
       {tabs.length > 1 ? (
         <div className="sm-tabs" role="tablist" aria-label={t("Categorías de servicios")}>
+          <GlidePill active={active} />
           {tabs.map((tab, index) => (
             <button
               key={tab.id}
@@ -94,7 +96,7 @@ export default function ServiceMenu({ tabs }: { tabs: MenuTab[] }) {
               // A service card opens its page wherever it is tapped (its name is the link, stretched over
               // the card); "Reservar" sits above it and books.
               <li className={`sm-card ${card.detailsHref ? "has-page" : ""}`} key={card.id}>
-                <div className={`sm-media ${card.photo ? "" : "drawn"}`}>
+                <div className={`sm-media lit ${card.photo ? "" : "drawn"}`}>
                   {card.photo ? <img src={card.photo.url} alt="" loading="lazy" width={card.photo.width} height={card.photo.height} /> : <ServiceArt name={card.name} index={cardIndex} pack={Boolean(card.includes)} />}
                   {card.popular ? <span className="sm-flag">{t("Lo más pedido")}</span> : null}
                   {card.saving ? <span className="sm-flag sm-save">{t("Ahorras {amount}", { amount: card.saving })}</span> : null}
