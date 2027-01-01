@@ -680,6 +680,54 @@ def main():
             page.close()
         _()
 
+        @step("Every “Reservar” link shows what she chose at the top of the booking, on screen without scrolling")
+        def _():
+            on_screen = """() => { const row = document.querySelector('[data-testid="already-chosen"] .bk-pick[aria-pressed="true"] strong');
+                if (!row) return "not shown"; const box = row.getBoundingClientRect();
+                const hit = document.elementFromPoint(box.x + 12, box.y + box.height / 2);
+                return hit && (hit === row || row.parentElement.contains(hit)) ? "ok" : `hidden at ${Math.round(box.y)} of ${innerHeight}`; }"""
+            page = guest_ctx.new_page()
+            links = set()
+            for start in ("/", "/en", "/servicios"):
+                page.goto(f"{BASE}{start}", wait_until="networkidle")
+                hrefs = lambda: page.eval_on_selector_all("a[href]", "els => els.map(e => e.getAttribute('href'))")
+                found = hrefs()
+                if start != "/servicios":  # the other tab of the menu
+                    for index in range(page.locator(".sm-tabs [role=tab]").count()):
+                        page.locator(".sm-tabs [role=tab]").nth(index).click()
+                        found += hrefs()
+                links |= {href for href in found if re.search(r"/booking\?(.*&)?(service|paquete)=", href)}
+                for detail in {href for href in found if re.search(r"/servicios/[^#?]+$", href)}:
+                    html = page.request.get(f"{BASE}{detail}").text()
+                    links |= set(re.findall(r'href="((?:/en)?/booking\?(?:service|paquete)=[^"&]+)"', html))
+            assert len(links) >= 8, links
+            bad = []
+            for width, height in ((360, 640), (390, 844), (820, 1180), (1366, 768)):
+                page.set_viewport_size({"width": width, "height": height})
+                for href in sorted(links):
+                    page.goto(f"{BASE}{href}", wait_until="load")
+                    page.locator(".bk-bar").wait_for()
+                    if (result := page.evaluate(on_screen)) != "ok":
+                        bad.append(f"{width}px {href}: {result}")
+            assert not bad, f"{len(bad)} of {4 * len(links)}: " + "; ".join(bad[:8])
+            # Chosen from the menu, then back from the times: her choice comes first too, and only once.
+            page.goto(f"{BASE}/booking", wait_until="networkidle")
+            expect(page.get_by_test_id("already-chosen")).to_have_count(0)
+            last = page.locator(".bk-pick").last
+            name = last.locator("strong").inner_text()
+            last.click()
+            skip_extras(page)
+            page.locator(".bk-bar").get_by_role("button", name="Elegir horario").click()
+            page.locator(".bk-bar").get_by_role("button", name="Cambiar").click()
+            expect(page.get_by_test_id("already-chosen")).to_contain_text(name)
+            expect(page.locator(".bk-pick strong", has_text=re.compile(f"^{re.escape(name)}$"))).to_have_count(1)
+            # Taken off, it goes back to its place in the menu.
+            page.get_by_test_id("already-chosen").locator(".bk-pick").click()
+            expect(page.get_by_test_id("already-chosen")).to_have_count(0)
+            expect(page.locator(".bk-pick[aria-pressed=true]")).to_have_count(0)
+            page.close()
+        _()
+
         # ---------------- Journey 3: staff work the booking ----------------
         print("Journey 3 · Staff confirm the deposit, the client cancels")
 
@@ -1108,7 +1156,7 @@ def main():
             expect(when).to_be_visible()
             expect(page.locator(".hold-banner")).to_be_visible()  # her time is still set aside
             page.go_back()
-            expect(page.get_by_role("heading", name="¿Qué te consentimos hoy?")).to_be_visible()
+            expect(page.get_by_role("heading", name="Ya elegiste")).to_be_visible()
             expect(page.locator(".bk-panel button[aria-pressed='true']")).to_have_count(1)
             page.go_forward()
             expect(when).to_be_visible()
@@ -1619,7 +1667,7 @@ def main():
             expect(page.locator(".crumbs")).to_contain_text("Home")
             page.get_by_role("link", name="See times and book").click()
             expect(page).to_have_url(re.compile(r"/en/booking\?service="))
-            expect(page.get_by_role("heading", name="What can we pamper you with today?")).to_be_visible()
+            expect(page.get_by_role("heading", name="Already chosen")).to_be_visible()
             expect(page.locator(".bk-item.chosen")).to_contain_text("Spa pedicure")
             page.get_by_role("button", name="Choose a time").click()
             expect(page.get_by_role("heading", name="When shall we expect you?")).to_be_visible(timeout=15000)

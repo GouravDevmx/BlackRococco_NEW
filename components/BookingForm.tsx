@@ -135,6 +135,11 @@ export default function BookingForm({
   const [categoryId, setCategoryId] = useState(preselectedBundles.length ? BUNDLES_TAB : preselected[0] ? services.get(preselected[0])!.categoryId : categories[0]?.id ?? "");
   const [serviceIds, setServiceIds] = useState<string[]>(preselected);
   const [bundleIds, setBundleIds] = useState<string[]>(preselectedBundles);
+  // 1.31 (GS, 1 Jan): what she had already chosen when this step opened goes first, not lost down the
+  // menu. What she taps in the menu stays where it is, so nothing moves under her finger.
+  const [onTop, setOnTop] = useState<string[]>([...preselectedBundles, ...preselected]);
+  const chosenNow = [...bundleIds, ...serviceIds];
+  if (step !== "service" && onTop.join() !== chosenNow.join()) setOnTop(chosenNow);
   // 1.15 extras: those ticked for each line (see lineKey), and those for the whole visit.
   const [extraPicks, setExtraPicks] = useState<Record<string, string[]>>(() => Object.fromEntries(preselected.map((serviceId) => [lineKey({ serviceId, bundleId: null }), extras.filter((extra) => !extra.wholeVisit && extra.serviceIds.includes(serviceId) && initialExtraIds.includes(extra.id)).map((extra) => extra.id)])));
   const [visitExtraIds, setVisitExtraIds] = useState<string[]>(() => extras.filter((extra) => extra.wholeVisit && initialExtraIds.includes(extra.id)).map((extra) => extra.id));
@@ -204,7 +209,7 @@ export default function BookingForm({
     if (window.history.state?.bkExtras) { ownBack.current = true; window.history.back(); }
   }
   const [lightbox, setLightbox] = useState<{ photos: CatalogPhoto[]; label: string; index: number } | null>(null);
-  const panelRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLHeadingElement>(null);
   const managementToken = useRef("");
   const idempotencyKey = useRef("");
   const requestVersion = useRef(0);
@@ -783,6 +788,10 @@ export default function BookingForm({
   const extrasLines = extrasFor ? lines.filter((line) => line.bundleId === extrasFor || (!line.bundleId && line.serviceId === extrasFor)) : [];
   const extrasName = extrasFor ? services.get(extrasFor)?.name ?? bundleById.get(extrasFor)?.name ?? "" : "";
   const extrasChosen = extrasLines.flatMap((line) => extrasOf(line)).length;
+  const topBundles = chosenBundles.filter((bundle) => onTop.includes(bundle.id));
+  const topServices = selected.filter((service) => onTop.includes(service.id));
+  const hasTop = topBundles.length + topServices.length > 0;
+  const notOnTop = (item: { id: string }) => !topServices.some((service) => service.id === item.id) && !topBundles.some((bundle) => bundle.id === item.id);
   const serviceRow = (service: CatalogService) => {
     const chosen = serviceIds.includes(service.id) && !inBundle.has(service.id);
     const bundled = inBundle.get(service.id);
@@ -880,8 +889,14 @@ export default function BookingForm({
       <div className="bk-layout">
         <div className="bk-main">
           {step === "service" ? (
-            <section className="bk-panel" ref={panelRef}>
-              <h2 className="bk-title bk-title-service">{t("¿Qué te consentimos hoy?")}</h2>
+            <section className="bk-panel">
+              {hasTop ? (
+                <div className="bk-yours" data-testid="already-chosen">
+                  <h2>{t("Ya elegiste")}</h2>
+                  <ul className="bk-list">{topBundles.map(bundleRow)}{topServices.map(serviceRow)}</ul>
+                </div>
+              ) : null}
+              <h2 className={`bk-title ${hasTop ? "bk-title-more" : "bk-title-service"}`} ref={panelRef}>{hasTop ? t("¿Quieres agregar algo más?") : t("¿Qué te consentimos hoy?")}</h2>
               {tabs.length > 1 ? (
                 <div className="bk-cats" role="tablist" aria-label={t("Categorías")}>
                   <GlidePill active={activeTab} />
@@ -895,21 +910,21 @@ export default function BookingForm({
               {showingBundles ? (
                 <div className="bk-sub">
                   <p className="bk-quiet">{t("Servicios juntos a un precio especial. Manos y pies se hacen al mismo tiempo, con dos especialistas.")}</p>
-                  <ul className="bk-list">{bundles.map(bundleRow)}</ul>
+                  <ul className="bk-list">{bundles.filter(notOnTop).map(bundleRow)}</ul>
                 </div>
               ) : (
                 <>
                   {/* Groups first; services without a subcategory last, under their own heading. */}
-                  {category.subcategories.map((sub) => (
+                  {category.subcategories.filter((sub) => sub.services.some(notOnTop)).map((sub) => (
                     <div className="bk-sub" key={sub.id}>
                       <h3>{sub.name}</h3>
-                      <ul className="bk-list">{sub.services.map(serviceRow)}</ul>
+                      <ul className="bk-list">{sub.services.filter(notOnTop).map(serviceRow)}</ul>
                     </div>
                   ))}
-                  {category.services.length ? (
+                  {category.services.some(notOnTop) ? (
                     <div className="bk-sub">
                       {category.subcategories.length ? <h3>{t("Más servicios")}</h3> : null}
-                      <ul className="bk-list">{category.services.map(serviceRow)}</ul>
+                      <ul className="bk-list">{category.services.filter(notOnTop).map(serviceRow)}</ul>
                     </div>
                   ) : null}
                 </>
@@ -1139,7 +1154,7 @@ export default function BookingForm({
             {savedCents > 0 ? <p className="bk-bar-note bk-saving">{t("Ahorras {amount} con tu paquete.", { amount: money(savedCents) })}</p> : null}
             {/* One suggestion at a time, always here: the bundle that saves her money, else the other zona. */}
             {step === "service" && offer ? (
-              <button type="button" className="bk-nudge" onClick={() => toggleBundle(bundleById.get(offer.bundle.id)!)}>
+              <button type="button" className="bk-nudge" onClick={() => { setOnTop((current) => [...current, offer.bundle.id]); toggleBundle(bundleById.get(offer.bundle.id)!); }}>
                 {offer.kind === "switch"
                   ? t("Ahorra {amount}: cambia al paquete {name}", { amount: money(offer.savingCents), name: offer.bundle.name })
                   : t("+ {names} por solo {extra} (ahorras {saving})", { names: nameList(offer.missingIds), extra: money(offer.extraCents), saving: money(offer.savingCents) })}

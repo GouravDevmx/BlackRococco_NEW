@@ -3443,3 +3443,12 @@ body:has(> .site) { background: #f5efe0; }
 @keyframes sheet-dim { from { opacity: 0; } }
 .bk-sheet-foot p > span { white-space: nowrap; }
 @media (max-width: 899px) { .bk, .bk-layout { grid-template-columns: minmax(0, 1fr); } .bk-main, .bk-bar { min-width: 0; } }
+
+/* 1.31 (GS, 1 Jan): what she already chose comes first in the booking */
+.bk-yours { display: grid; gap: 4px; padding: 14px 16px 2px; border: 1px solid var(--gold); border-radius: 16px; background: #fffefa; }
+.bk-yours h2 { margin: 0; font-size: 1.35rem; font-weight: 400; }
+.bk-yours .bk-item:last-child { border-bottom: 0; }
+.site .bk-yours .bk-item.chosen { background: none; }
+.bk-title-more { font-size: clamp(1.45rem, 3vw, 1.8rem); scroll-margin-top: 88px; }
+.bk-title-service { scroll-margin-top: 88px; }
+@media (max-width: 899px) { .bk-yours { padding: 12px 12px 2px; } }
